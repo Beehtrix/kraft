@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>Coverage for src/kraft/adapters/forge/git.py: 96%</title>
+    <title>Coverage for src/kraft/adapters/forge/git.py: 95%</title>
     <link rel="icon" sizes="32x32" href="favicon_32_cb_c827f16f.png">
     <link rel="stylesheet" href="style_cb_4667309f.css" type="text/css">
     <script src="coverage_html_cb_54cfdca1.js" defer></script>
@@ -12,7 +12,7 @@
     <div class="content">
         <h1>
             <span class="text">Coverage for </span><b>src<span class="sep">/</span>kraft<span class="sep">/</span>adapters<span class="sep">/</span>forge<span class="sep">/</span>git.py</b>:
-            <span class="pc_cov">96%</span>
+            <span class="pc_cov">95%</span>
         </h1>
         <aside id="help_panel_wrapper">
             <input id="help_panel_state" type="checkbox">
@@ -55,8 +55,8 @@
         </aside>
         <h2>
             <span class="text">293 statements &nbsp;</span>
-            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">280<span class="text"> run</span></button>
-            <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">13<span class="text"> missing</span></button>
+            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">279<span class="text"> run</span></button>
+            <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">14<span class="text"> missing</span></button>
             <button type="button" class="exc show_exc button_toggle_exc" value="exc" data-shortcut="x" title="Toggle lines excluded">0<span class="text"> excluded</span></button>
         </h2>
         <p class="text">
@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_0ef1867aa7884983_git_auth_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-01 19:22 +0000
+            created at 2026-12-02 18:49 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -692,7 +692,7 @@
     <p class="run"><span class="n"><a id="t610" href="#t610">610</a></span><span class="t">        <span class="key">await</span> <span class="nam">run_git</span><span class="op">(</span><span class="nam">repo</span><span class="op">,</span> <span class="op">[</span><span class="str">&quot;git&quot;</span><span class="op">,</span> <span class="op">*</span><span class="nam">ignore_args</span><span class="op">,</span> <span class="str">&quot;add&quot;</span><span class="op">,</span> <span class="str">&quot;-A&quot;</span><span class="op">,</span> <span class="str">&quot;--&quot;</span><span class="op">,</span> <span class="op">*</span><span class="nam">pathspec</span><span class="op">]</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t611" href="#t611">611</a></span><span class="t">        <span class="key">try</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t612" href="#t612">612</a></span><span class="t">            <span class="key">await</span> <span class="nam">run_git</span><span class="op">(</span><span class="nam">repo</span><span class="op">,</span> <span class="op">[</span><span class="str">&quot;git&quot;</span><span class="op">,</span> <span class="str">&quot;commit&quot;</span><span class="op">,</span> <span class="str">&quot;-m&quot;</span><span class="op">,</span> <span class="nam">message</span><span class="op">]</span><span class="op">,</span> <span class="nam">env</span><span class="op">=</span><span class="nam">env</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t613" href="#t613">613</a></span><span class="t">        <span class="key">except</span> <span class="nam">ForgeError</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
+    <p class="mis show_mis"><span class="n"><a id="t613" href="#t613">613</a></span><span class="t">        <span class="key">except</span> <span class="nam">ForgeError</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t614" href="#t614">614</a></span><span class="t">            <span class="com"># A commit hook that reformats what it is given exits non-zero with the</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t615" href="#t615">615</a></span><span class="t">            <span class="com"># files rewritten under it. Re-adding takes its edits; --no-verify then</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t616" href="#t616">616</a></span><span class="t">            <span class="com"># refuses to let a second opinion cost us the work, which is the whole</span>&nbsp;</span><span class="r"></span></p>
@@ -1127,7 +1127,7 @@
             <a class="nav" href="z_0ef1867aa7884983_git_auth_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-01 19:22 +0000
+            created at 2026-12-02 18:49 +0000
         </p>
     </div>
 </footer>
