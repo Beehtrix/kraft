@@ -92,7 +92,7 @@ dev = [
     # hour of counting progress characters to find one nested test run.
     "pytest-timeout>=2.3",
     "jsonschema>=4",  # test-only: validates the exported config schemas
-    "vale==3.27.0.0",  # the docs style check: .vale.ini, `just vale`
+    "vale==3.28.1.0",  # the docs style check: .vale.ini, `just vale`
 ]
 
 [project.scripts]
