@@ -75,6 +75,28 @@ CORPUS: dict[str, tuple[str, object]] = {
     "quoted_with_colon": ('a: "src/**: x"\n', {"a": "src/**: x"}),
     "quoted_key": ("\"src/**\": x\n'b c': y\n", {"src/**": "x", "b c": "y"}),
     "quoted_keeps_hash": ("a: 'x # y'\nb: \"p # q\"  # note\n", {"a": "x # y", "b": "p # q"}),
+    "quoted_single_two_lines": ("a: 'x\n  y'\nb: 1\n", {"a": "x y", "b": 1}),
+    "quoted_blank_line_inside": ("a: 'x  \n\n  y\n\n\n  z'\n", {"a": "x\ny\n\nz"}),
+    "quoted_doubled_quote_across_a_break": ("a: 'it''s\n  ''ok'''\n", {"a": "it's 'ok'"}),
+    "quoted_double_escaped_break": ('a: "x \\\n  y\\\n\n  z"\n', {"a": "x y\nz"}),
+    "quoted_double_n_escape_and_break": ('a: "x\\n\n  y"\n', {"a": "x\n y"}),
+    "quoted_multiline_sequence_item": ("- 'x\n  y'\n- \"p\n  q\"\n", ["x y", "p q"]),
+    "quoted_multiline_mapping_value": ("a:\n  b: 'x\n y'\n  c: 1\n", {"a": {"b": "x y", "c": 1}}),
+    "quoted_multiline_tab_in_text": ("a: 'x\ty\n\tz'\n", {"a": "x\ty z"}),
+    "quoted_multiline_in_flow": ("a: ['x\n y', \"p\n q\"]\n", {"a": ["x y", "p q"]}),
+    "quoted_multiline_steering_instructions": (
+        "steering:\n  README:\n    instructions: 'Write the README.\n\n      Keep it short:\n"
+        "      one line, don''t pad.\n\n      Done.'\n    after: build\n",
+        {
+            "steering": {
+                "README": {
+                    "instructions": "Write the README.\nKeep it short: one line, don't pad.\nDone.",
+                    "after": "build",
+                }
+            }
+        },
+    ),
+    "quoted_doubled_quote_before_a_break": ("a: 'it''\n''s'\n", {"a": "it' 's"}),
     "quoted_stays_a_string": ("a: '3'\nb: \"true\"\nc: ''\n", {"a": "3", "b": "true", "c": ""}),
     "apostrophe_in_plain": ("a: it's fine\n", {"a": "it's fine"}),
     "trailing_comment": ("a: 1  # note\n", {"a": 1}),
@@ -140,9 +162,12 @@ REFUSALS: dict[str, tuple[str, int, str]] = {
     "stray_deeper_line": ("a: 1\n  b: 2\n", 2, "indent"),
     "sequence_item_in_a_mapping": ("a: 1\n- b\n", 2, "sequence"),
     "second_root": ("- a\nb: 1\n", 2, "indent"),
-    "multiline_quoted": ('a: "x\n  y"\n', 1, "quoted"),
     "unterminated_flow": ("a: [x, y\nb: 1\n", 1, "flow"),
+    "nel_in_quoted": ("a: 'x\x85y'\n", 1, "NEL"),
+    "line_separator_in_quoted": ('a: "x\u2028y"\n', 1, "U+2028"),
+    "paragraph_separator_in_quoted": ("a: 'x\n  y\u2029z'\n", 2, "U+2029"),
     "unterminated_quote": ("a: 'x\n", 1, "quoted"),
+    "unterminated_multiline_quote": ("a: 'x\n  y\nb: 2\n", 1, "quoted"),
     "missing_colon": ("a: 1\nb\n", 2, "mapping"),
     "nested_inline_mapping": ("a: b: c\n", 1, "mapping"),
     "unknown_escape": ('a: "\\q"\n', 1, "escape"),
@@ -164,6 +189,10 @@ REFUSALS: dict[str, tuple[str, int, str]] = {
 #: scalar starting with an indicator, and a tab anywhere but in a quoted or
 #: block scalar's text or a comment.
 SAFE_LOAD_REFUSES: dict[str, tuple[str, int, str]] = {
+    "text_after_multiline_quote": ("a: 'x\n  y' z\n", 2, "after the value"),
+    "multiline_quoted_key": ("'k\ny': 1\n", 2, "after the value"),
+    "multiline_quoted_flow_key": ("a: {'k\ny': 1}\n", 2, "key's line"),
+    "document_marker_in_multiline_quote": ("a: 'x\n---\ny'\n", 2, "document"),
     "question_value": ("a: ? b\n", 1, "cannot start with '?'"),
     "question_alone": ("a: ?\n", 1, "cannot start with '?'"),
     "percent_value": ("a: %x\n", 1, "cannot start with '%'"),

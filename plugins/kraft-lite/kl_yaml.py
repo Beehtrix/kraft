@@ -7,13 +7,15 @@ only holds if this reader agrees with `safe_load` on everything it accepts, and
 refuses, with the line it stopped at, everything it cannot be sure to agree on.
 
 Supported: block mappings and sequences; plain, single- and double-quoted
-scalars; literal (`|`) and folded (`>`) block scalars with their chomping and
+scalars, the quoted ones over several lines, folded as `safe_load` folds them;
+literal (`|`) and folded (`>`) block scalars with their chomping and
 indent indicators; flow sequences and mappings, nested and over several lines;
 comments; one optional leading `---`. Plain scalars resolve as PyYAML's
 YAML 1.1 core does (`30s` stays a string, `yes` and `on` are booleans).
 
 Refused: anchors, aliases, tags, more than one document, complex keys
-(`? a`), multi-line quoted scalars, plain scalars that `safe_load` would turn
+(`? a`), U+0085, U+2028 and U+2029 inside a quoted scalar (`safe_load` reads them
+as line breaks), plain scalars that `safe_load` would turn
 into a timestamp or a base-60 number (quote them), and, where `safe_load`
 raises too: a tab anywhere but inside a quoted scalar, a block scalar's text
 or a comment; and a plain scalar starting with an indicator (`%`, `,`, `]`,
@@ -140,6 +142,8 @@ _COMMENT = re.compile(r"\s+#")
 _FLOW_STOP = ",[]{}"
 #: What a plain scalar cannot start with, in any context: `safe_load` raises.
 _NOT_PLAIN_START = "%,]}"
+#: Line breaks to `safe_load` that this reader would read as text: refused in a quoted scalar.
+_EXOTIC_BREAKS = {"\x85": "a NEL (U+0085)", "\u2028": "U+2028", "\u2029": "U+2029"}
 _TAB = "a tab is only allowed inside a quoted or block scalar's text or a comment"
 
 
@@ -381,8 +385,9 @@ class _Reader:
             return self.flow_value(line, col)
         if first in "\"'":
             value, end = self.quoted(self.starts[line] + col)
-            self.expect_end(line, end - self.starts[line])
-            self.take(line)
+            last = line + self.text.count("\n", self.starts[line], end)
+            self.expect_end(last, end - self.starts[last])
+            self.take(last)
             return value
         if first in "@`" + _NOT_PLAIN_START or text[col : col + 2] in ("?", "? "):
             raise self.fail(f"a plain scalar cannot start with {first!r}; quote it", line)
@@ -458,23 +463,42 @@ class _Reader:
     # -- quoted scalars ----------------------------------------------------
 
     def quoted(self, offset: int) -> tuple[str, int]:
-        """The quoted scalar at `offset` and the offset after its closing quote."""
+        """The quoted scalar at `offset` and the offset after its closing quote.
+
+        Over several lines it folds as `safe_load` does: a line break between
+        text is one space, each blank line one `\\n`, and the whitespace around
+        a break goes (an escaped `\\` break joins with no space). `safe_load`
+        checks no indent on the continuation lines, so neither does this."""
         text = self.text
         quote = text[offset]
         out: list[str] = []
+        keep = 0  # len(out) without the trailing spaces and tabs a break would drop
         p = offset + 1
         while True:
-            if p >= len(text) or text[p] == "\n":
-                raise self.fail_at(
-                    "unterminated quoted scalar (a quoted scalar must close on its own line)",
-                    offset,
-                )
+            if p >= len(text):
+                raise self.fail_at("unterminated quoted scalar", offset)
             ch = text[p]
+            if ch in _EXOTIC_BREAKS:
+                raise self.fail_at(f"{_EXOTIC_BREAKS[ch]} in a quoted scalar is not supported", p)
+            if ch == "\n" or (quote == '"' and text[p : p + 2] == "\\\n"):
+                if ch == "\n":
+                    del out[keep:]
+                else:
+                    p += 1
+                p += 1
+                blanks = 0
+                while p < len(text) and text[p] in " \t\n":
+                    blanks += text[p] == "\n"
+                    p += 1
+                out.append(("\n" * blanks or " ") if ch == "\n" else "\n" * blanks)
+                keep = len(out)
+                continue
             if quote == "'":
                 if ch == "'":
                     if text[p + 1 : p + 2] == "'":
                         out.append("'")
                         p += 2
+                        keep = len(out)
                         continue
                     return "".join(out), p + 1
                 out.append(ch)
@@ -498,9 +522,13 @@ class _Reader:
                     p += 2 + width
                 else:
                     raise self.fail_at(f"unknown escape `\\{esc}` in a quoted scalar", p)
+                keep = len(out)
+                continue
             else:
                 out.append(ch)
                 p += 1
+            if ch not in " \t":
+                keep = len(out)
 
     # -- block scalars -----------------------------------------------------
 
@@ -636,13 +664,14 @@ class _Reader:
                 return (items if opener == "[" else pairs), p + 1
             if text[p] == ",":
                 raise self.fail_at(f"an empty entry in a {what}", p)
+            node_start = p
             node, p = self.flow_node(p)
             if opener == "{" and isinstance(node, (dict, list)):
                 raise self.fail_at("a flow mapping key must be a scalar", start)
             if opener == "{":
                 key_end, p = p, self.skip(p)
                 value: object = None
-                if p < len(text) and text[p] == ":" and "\n" in text[key_end:p]:
+                if p < len(text) and text[p] == ":" and "\n" in text[node_start:p]:
                     # `safe_load` keeps a key and its `:` on one line.
                     raise self.fail_at("a flow mapping's `:` must be on its key's line", key_end)
                 if p < len(text) and text[p] == ":":
