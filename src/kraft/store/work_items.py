@@ -505,13 +505,16 @@ def recently_stopped(
 
 def folder_holder(conn: sqlite3.Connection, folder: str, other_than: str) -> str | None:
     """The in-place item, other than `other_than`, working in `folder`: one
-    that is `active`, or has a live session, or one whose row has stopped
-    but whose processes are not yet gone, still writing in the checkout.
+    that is `active`, or has a live session, or a person has taken over
+    (`kraft item takeover`, whose lock writes neither), or one whose row has
+    stopped but whose processes are not yet gone, still writing in the checkout.
 
     Read from the rows and the process table, not kept in a lock of its own,
     so a restart neither loses nor doubles it. The folder is compared as
     itself (`_folder`): two spellings of one checkout are one lease."""
-    folder = _folder(folder)
+    from kraft.takeover import lock_live  # it imports the store
+
+    path, folder = folder, _folder(folder)
     working = conn.execute(
         "SELECT * FROM work_items w WHERE id != ? AND (status = ? OR EXISTS ("
         "SELECT 1 FROM worker_sessions s WHERE s.work_item_id = w.id "
@@ -525,13 +528,17 @@ def folder_holder(conn: sqlite3.Connection, folder: str, other_than: str) -> str
 
     # shortcut: parses each working item's chain inside the writer; fine for a
     # board of tens of items, a stored `in_place` column when it is hundreds.
-    return next((o["id"] for o in working if here(o)), None) or next(
-        (
-            o["id"]
-            for o in stopping
-            if here(o) and _group_alive(o["session_pid"], o["session_started"])
-        ),
-        None,
+    return (
+        next((o["id"] for o in working if here(o)), None)
+        or next((o["id"] for o in folder_takeovers(conn, path, other_than) if lock_live(o)), None)
+        or next(
+            (
+                o["id"]
+                for o in stopping
+                if here(o) and _group_alive(o["session_pid"], o["session_started"])
+            ),
+            None,
+        )
     )
 
 

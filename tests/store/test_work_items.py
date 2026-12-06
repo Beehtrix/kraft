@@ -513,18 +513,6 @@ async def test_a_parked_in_place_item_holds_no_checkout(item_on, run_dirs, datab
     )
 
 
-async def test_a_live_escalation_session_holds_the_checkout(item_on, run_dirs, database):
-    chain = v1_named_chain(run_dirs.base / "t")
-    a = await item_on(chain, "implementation", wid="a", target=IN_PLACE)
-    await item_on(chain, wid="b", target=IN_PLACE)
-    await database.write(lambda c: store.mark_needs_human(c, "a", "n", "stop", kind="failed"))
-    await a.session("esc", "escalation", running=(os.getpid(), 0.0))
-    await database.write(lambda c: store.pause_work_item(c, "b", []))
-
-    assert not await database.write(lambda c: store.claim_for_run(c, "b", from_statuses=["paused"]))
-    assert database.read(lambda c: store.checkout_holder(c, "b")) == "a"
-
-
 async def test_an_active_item_keeps_its_own_checkout(item_on, run_dirs, database):
     """B's live session in the checkout does not stop A, which is already
     working there, from skipping a node or passing a gate mid-walk."""

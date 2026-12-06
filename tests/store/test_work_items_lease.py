@@ -82,3 +82,40 @@ async def test_the_lease_is_the_folder_not_its_spelling(
         monkeypatch.setattr(work_items.os, "stat", folded)
 
     assert database.read(lambda c: store.checkout_holder(c, "b")) == "a"
+
+
+async def _escalation_running(a):
+    await a.session("esc", "escalation", running=(os.getpid(), 0.0))
+
+
+async def _taken_over(a):
+    # `kraft item takeover`'s lock, held by this live process: no status or session says so.
+    me = os.getpid(), psutil.Process().create_time()
+    await a.database.write(
+        lambda c: store.take_takeover_lock(
+            c,
+            "a",
+            pid=me[0],
+            pid_start=me[1],
+            session_id="U0",
+            resumed_from=None,
+            branch="b",
+            tip="t",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "holding", [_escalation_running, _taken_over], ids=["escalation-session", "taken-over"]
+)
+async def test_a_live_escalation_session_holds_the_checkout(item_on, run_dirs, database, holding):
+    """Moved from test_work_items.py, which is at its line budget."""
+    chain = v1_named_chain(run_dirs.base / "t")
+    a = await item_on(chain, "implementation", wid="a", target=IN_PLACE)
+    await item_on(chain, wid="b", target=IN_PLACE)
+    await database.write(lambda c: store.mark_needs_human(c, "a", "n", "stop", kind="failed"))
+    await holding(a)
+    await database.write(lambda c: store.pause_work_item(c, "b", []))
+
+    assert not await database.write(lambda c: store.claim_for_run(c, "b", from_statuses=["paused"]))
+    assert database.read(lambda c: store.checkout_holder(c, "b")) == "a"
