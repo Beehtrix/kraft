@@ -16,12 +16,12 @@ from pathlib import Path
 import pytest
 from support.harness import entry_of, fake_docker_bin, git
 from support.sandbox_image import build_git_image
-from support.workspace import repositories
-from templates.test_workspace_publication import (
-    _PUBLISH,
-    _LandingForge,
-    _publishable,
-    _repos,
+from support.workspace import (
+    PUBLISH,
+    LandingForge,
+    publishable_item,
+    repo_states,
+    repositories,
 )
 
 from kraft import events, executor, store
@@ -103,13 +103,13 @@ async def test_a_sandboxed_workspace_item_walks_to_merged_with_its_pointer_bumpe
     )
     worker = {"id": "w", "kind": "subprocess", "command": "sh worker.sh"}
     work = {"id": "work", "kind": "exec", "tasks": [worker]}
-    row, wt, origin = await _publishable(
+    row, wt, origin = await publishable_item(
         database,
         run_dirs,
         tmp_path,
         pointer="bump",
         untouched=("pkg",),
-        nodes=[work, *_PUBLISH],
+        nodes=[work, *PUBLISH],
         effective_policy=policy,
         repository_policies={"ws": policy, "pkg": policy},
     )
@@ -123,7 +123,7 @@ async def test_a_sandboxed_workspace_item_walks_to_merged_with_its_pointer_bumpe
     script = _script(wt, branch, fake if name == "fake" else [])
     (wt / "worker.sh").write_text(script)
     mains = {r: git(r, "rev-parse", "main") for r in (m, Path(row["repo"]))}
-    landing = _LandingForge()
+    landing = LandingForge()
     monkeypatch.setattr(forge.run, "resolve", lambda _name: landing)
 
     status = None
@@ -143,7 +143,7 @@ async def test_a_sandboxed_workspace_item_walks_to_merged_with_its_pointer_bumpe
             break
 
     assert status == "completed", _stopped(database, row)
-    assert _repos(database, row) == {"root": "merged", "submodule": "merged"}
+    assert repo_states(database, row) == {"root": "merged", "submodule": "merged"}
     assert [e for e in landing.order if e[0] == "merge"] == [("merge", "pkg"), ("merge", wt.name)]
     merged = git(tmp_path / "pkg", "rev-parse", "main")
     # Each branch reached its origin and landed there, the worker's commits in it.

@@ -7,140 +7,30 @@ the forge is `FakeForge`."""
 from __future__ import annotations
 
 import asyncio
-import dataclasses
-import os
 from pathlib import Path
 
 import pytest
-from support.harness import commit_all, entry_of, git, v1_task
-from support.workspace import ROOT_EMAIL, only_the_root_has_an_identity, workspace_item
+from support.harness import commit_all, entry_of, git
+from support.workspace import (
+    PUBLISH,
+    ROOT_EMAIL,
+    LandingForge,
+    only_the_root_has_an_identity,
+    publishable_item,
+    repo_states,
+    run_forge_task,
+    walk_with_forge,
+)
 
 from kraft import events, store
 from kraft.adapters import forge
 from kraft.adapters.forge.git import CliUnavailable
-from kraft.executor.context import LaunchContext
 from kraft.templates.models import DEFAULT_WAIT
 
 NO_SETUP = entry_of({"setup_command": ""})
 
 
 # ── publication order ──
-
-
-class _LandingForge(forge.FakeForge):
-    """A `FakeForge` whose merge really lands the branch on its repository's
-    origin `main` -- past a branch protection, as a forge's own merge does --
-    and which records, in order, every merge, every approval read and every
-    readiness -- the root's with the member pointer its head carried then.
-    `awaiting` holds a repository's approval pending for that many reads."""
-
-    def __init__(
-        self,
-        refuse: str | None = None,
-        raise_on_merge: bool = False,
-        awaiting: dict[str, int] | None = None,
-        merge_delay: int = 0,
-    ):
-        super().__init__(ci_states=["success"], merge_delay=merge_delay)
-        self.order: list[tuple] = []
-        self.refuse = refuse
-        self.raise_on_merge = raise_on_merge
-        self.awaiting = dict(awaiting or {})
-
-    async def approval_state(self, *, repo, branch):
-        name = Path(repo).name
-        self.order.append(("approval", name))
-        if self.awaiting.get(name, 0) > 0:
-            self.awaiting[name] -= 1
-            return "pending"
-        return "approved"
-
-    async def ci_status(self, *, repo, mr, branch="", pipeline_id=""):
-        status = await super().ci_status(repo=repo, mr=mr, branch=branch, pipeline_id=pipeline_id)
-        if Path(repo).name != self.refuse or self.raise_on_merge:
-            return status
-        return dataclasses.replace(status, block_reason="not_approved", merge_detail="1 approval")
-
-    async def merge(self, *, repo, branch="", mr, head=""):
-        if self.raise_on_merge and Path(repo).name == self.refuse:
-            raise forge.ForgeError("merge refused: the branch is protected")
-        await super().merge(repo=repo, branch=branch, mr=mr, head=head)
-        git(repo, "push", "-q", "origin", "HEAD:main", env={**os.environ, "FORGE_LANDS": "1"})
-        self.order.append(("merge", Path(repo).name))
-
-    async def mark_ready(self, *, repo, branch, mr):
-        await super().mark_ready(repo=repo, branch=branch, mr=mr)
-        root = not Path(repo).name.startswith("pkg")
-        pointer = git(repo, "rev-parse", "HEAD:repos/pkg") if root else None
-        self.order.append(("ready", Path(repo).name, pointer))
-
-
-async def _publishable(
-    database,
-    run_dirs,
-    tmp_path,
-    *,
-    pointer,
-    root_denies_push=False,
-    root_source=False,
-    untouched=(),
-    **item,
-):
-    """A workspace item whose root and member each have an origin that takes a
-    push (the member's is its source repository), the member carrying a
-    commit, and the root one too when `root_source`. `root_denies_push`
-    protects the root's `main` from every push but the forge's own merge.
-    A member named in `untouched` is selected but gets no commit. `item`
-    goes to `workspace_item`. Returns `(row, worktree, root_origin)`."""
-    row, _, worktree = await workspace_item(
-        database, run_dirs, tmp_path, [v1_task("t")], pointer=pointer, **item
-    )
-    root = Path(row["repo"])
-    members = ["pkg", "pkg2"] if item.get("second") else ["pkg"]
-    origin = tmp_path / "root-origin.git"
-    if not origin.exists():
-        git(tmp_path, "clone", "-q", "--bare", str(root), str(origin))
-        git(root, "remote", "add", "origin", str(origin))
-    if root_denies_push:
-        hook = origin / "hooks" / "pre-receive"
-        hook.write_text(
-            "#!/bin/sh\n[ -n \"$FORGE_LANDS\" ] && exit 0\necho 'protected branch' >&2\nexit 1\n"
-        )
-        hook.chmod(0o755)
-    git(worktree, "fetch", "-q", "origin")
-    for member in members:
-        git(tmp_path / member, "config", "receive.denyCurrentBranch", "updateInstead")
-        if member in untouched:
-            continue
-        (worktree / "repos" / member / "lib.py").write_text("x = 1\n")
-        commit_all(worktree / "repos" / member, "member change")
-    if root_source:
-        (worktree / "root.txt").write_text("root source\n")
-        git(worktree, "add", "root.txt")
-        git(worktree, "commit", "-qm", "root source change")
-    return row, worktree, origin
-
-
-async def _run(database, run_dirs, row, worktree, fake, monkeypatch, handler, **kw):
-    monkeypatch.setattr(forge.run, "resolve", lambda name: fake)
-    return await forge.run_task(
-        database,
-        run_dirs,
-        session_id=f"s-{handler}",
-        work_item_id=row["id"],
-        node_id=handler,
-        hook_point=f"{handler}.main.t",
-        handler=handler,
-        backend="fake",
-        repo=worktree,
-        branch=store.branch_for(row),
-        title="t",
-        **kw,
-    )
-
-
-def _repos(database, row) -> dict[str, str]:
-    return {r["role"]: r["state"] for r in database.read(lambda c: store.repos_for(c, row["id"]))}
 
 
 @pytest.mark.parametrize(
@@ -156,13 +46,19 @@ async def test_child_merge_precedes_workspace_pointer_update(
     (`workspace-pointer-bump-prefers-direct-push`): after the member has
     merged, naming the member's merged revision. An item filed before
     workspaces keeps the pointer policy it was filed with (Kraft-zvqwl)."""
-    row, worktree, origin = await _publishable(
+    row, worktree, origin = await publishable_item(
         database, run_dirs, tmp_path, pointer=pointer, legacy=legacy
     )
-    fake = _LandingForge()
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr") == "done"
+    fake = LandingForge()
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+        == "done"
+    )
 
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "done"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+        == "done"
+    )
 
     assert fake.order == [("merge", "pkg")]
     merged = git(tmp_path / "pkg", "rev-parse", "main")
@@ -170,7 +66,7 @@ async def test_child_merge_precedes_workspace_pointer_update(
     assert len(fake.opened) == 1, "the member's merge request only; the bump needed none"
 
 
-class _OvertakenForge(_LandingForge):
+class _OvertakenForge(LandingForge):
     """Someone else lands a commit on a member's origin right after the
     item's merge, before the root's turn."""
 
@@ -191,14 +87,14 @@ async def test_the_pointer_bump_moves_only_merged_members_and_to_what_merged(
     built. A selected member the item never changed keeps its pointer. Its
     commit names the pointers alone: anything else staged in the root stays
     out of the commit Kraft repins and pushes."""
-    row, worktree, origin = await _publishable(
+    row, worktree, origin = await publishable_item(
         database, run_dirs, tmp_path, pointer="bump", second=True, untouched=("pkg2",)
     )
     untouched = git(origin, "rev-parse", "main:repos/pkg2")
     git(tmp_path / "pkg2", "commit", "-q", "--allow-empty", "-m", "upstream, never built here")
     merged = git(worktree / "repos" / "pkg", "rev-parse", "HEAD")
     fake = _OvertakenForge()
-    await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+    await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
     if staged:
         (worktree / "unseen.txt").write_text("nobody reviewed this\n")
         git(worktree, "add", "unseen.txt")
@@ -208,7 +104,10 @@ async def test_the_pointer_bump_moves_only_merged_members_and_to_what_merged(
         assert await bump(fake, database, worktree, store.branch_for(row), row["id"]) == []
         assert git(worktree, "rev-parse", "HEAD") == head
 
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "done"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+        == "done"
+    )
 
     assert git(tmp_path / "pkg", "rev-parse", "main") != merged, "someone landed after it"
     assert git(origin, "rev-parse", "main:repos/pkg") == merged
@@ -222,11 +121,11 @@ async def test_a_workspace_items_base_branch_is_its_roots_and_members_keep_their
     """Kraft-v9gbi: the item's base branch names the root only. The member's
     merge request targets the member's own default branch, and the bump
     lands on the root's base branch, leaving its default alone."""
-    row, worktree, origin = await _publishable(
+    row, worktree, origin = await publishable_item(
         database, run_dirs, tmp_path, pointer="bump", base_branch="release"
     )
     before = git(origin, "rev-parse", "main")
-    fake = _LandingForge()
+    fake = LandingForge()
     compared = []
     source_changed = forge.run.git.source_changed
 
@@ -235,9 +134,12 @@ async def test_a_workspace_items_base_branch_is_its_roots_and_members_keep_their
         return await source_changed(repo, branch, base=base, exclude=exclude)
 
     monkeypatch.setattr(forge.run.git, "source_changed", recorded)
-    await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+    await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
 
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "done"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+        == "done"
+    )
 
     assert set(compared) == {"release"}, "the root's own changes are against its base"
     assert fake.opened_base == {1: "main"}, "the member's merge request, into its own default"
@@ -305,7 +207,7 @@ async def test_a_members_conflict_is_rebased_onto_its_own_origin(
     cannot lose it. Kraft-tx0dz: a node with no base-change
     restart to re-verify the rebased head waits for that head's own CI
     instead -- the pipeline here still answers for the head before the rebase."""
-    row, worktree, _ = await _publishable(
+    row, worktree, _ = await publishable_item(
         database, run_dirs, tmp_path, pointer="ignore", root_source=root_source
     )
     (tmp_path / "pkg" / "moved.txt").write_text("landed meanwhile\n")
@@ -319,7 +221,7 @@ async def test_a_members_conflict_is_rebased_onto_its_own_origin(
         mergeable=False,
         merge_detail="conflict",
     )
-    await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+    await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
     base_ref = _base_ref(database, row)
     # J3: the rebase commits as the root, whose identity is the only one.
     only_the_root_has_an_identity(monkeypatch, tmp_path, row)
@@ -341,7 +243,7 @@ async def test_a_members_conflict_is_rebased_onto_its_own_origin(
         monkeypatch.setattr(fake, "ci_status", fails_on_the_root)
 
     try:
-        result = await _run(
+        result = await run_forge_task(
             *(database, run_dirs, row, worktree, fake, monkeypatch, handler),
             orig_repo=Path(row["repo"]),
             has_rebase_bounce=bounce,
@@ -368,10 +270,10 @@ async def test_a_member_dropped_from_its_merge_train_stays_open(
     node's merge-rejection recovery rather than recorded `failed`. The drop's
     rebase moved the member, and that never turns it into a plain base move,
     which would skip the recovery and keep the approved gates."""
-    row, worktree, _ = await _publishable(database, run_dirs, tmp_path, pointer="ignore")
+    row, worktree, _ = await publishable_item(database, run_dirs, tmp_path, pointer="ignore")
     drop = forge.QueueRead(kind="train", state="dropped", cause="conflict", reason="conflict")
     fake = forge.FakeForge(queue_kind="train", queue_drops=[drop], ci_states=["success"])
-    await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+    await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
     only_the_root_has_an_identity(monkeypatch, tmp_path, row)
     (tmp_path / "pkg" / "moved.txt").write_text("landed meanwhile\n")
     git(tmp_path / "pkg", "add", "moved.txt")
@@ -380,7 +282,7 @@ async def test_a_member_dropped_from_its_merge_train_stays_open(
     base_ref = _base_ref(database, row)
 
     results = [
-        await _run(
+        await run_forge_task(
             *(database, run_dirs, row, worktree, fake, monkeypatch, "merge"),
             orig_repo=Path(row["repo"]),
             has_rebase_bounce=bounce,
@@ -391,7 +293,7 @@ async def test_a_member_dropped_from_its_merge_train_stays_open(
     assert results == ["waiting", "merge_rejected"]
     assert git(worktree / "repos" / "pkg", "merge-base", "--is-ancestor", moved, "HEAD") == ""
     assert _base_ref(database, row) == base_ref, "the member's head is not the root's base"
-    assert _repos(database, row)["submodule"] == "open"
+    assert repo_states(database, row)["submodule"] == "open"
     seen = database.read(lambda c: events.read_after(c, 0, row["id"]))
     assert "base_move_held" not in [e["type"] for e in seen], "the drop has its own restart"
 
@@ -406,14 +308,17 @@ async def test_the_default_root_pointer_policy_leaves_the_root_unchanged(
 ):
     """`workspace-root-pointer-update-defaults-to-ignore`; a legacy `skip` is
     the same decision."""
-    row, worktree, origin = await _publishable(
+    row, worktree, origin = await publishable_item(
         database, run_dirs, tmp_path, pointer=pointer, legacy=legacy
     )
     before = git(origin, "rev-parse", "main")
-    fake = _LandingForge()
-    await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+    fake = LandingForge()
+    await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
 
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "done"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+        == "done"
+    )
 
     assert fake.order == [("merge", "pkg")]
     assert git(origin, "rev-parse", "main") == before
@@ -426,14 +331,17 @@ async def test_pointer_bump_falls_back_to_merge_request_when_push_is_denied(
     default branch refuses the direct push gets the same bump as a merge
     request, from the item's own branch in the root. (Its approval is held
     here: what follows it to its merge is the test after the next.)"""
-    row, worktree, origin = await _publishable(
+    row, worktree, origin = await publishable_item(
         database, run_dirs, tmp_path, pointer="bump", root_denies_push=True
     )
     before = git(origin, "rev-parse", "main")
-    fake = _LandingForge(awaiting={row["id"]: 1})
-    await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+    fake = LandingForge(awaiting={row["id"]: 1})
+    await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
 
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "waiting"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+        == "waiting"
+    )
 
     assert git(origin, "rev-parse", "main") == before, "the refused push changed nothing"
     (pointer_mr,) = [n for n, r in fake._opened_repo.items() if r == str(worktree)]
@@ -445,7 +353,7 @@ async def test_pointer_bump_falls_back_to_merge_request_when_push_is_denied(
     assert git(worktree, "rev-parse", "HEAD:repos/pkg") == git(
         tmp_path / "pkg", "rev-parse", "main"
     )
-    assert _repos(database, row)["root"] == "open"
+    assert repo_states(database, row)["root"] == "open"
 
 
 async def test_root_mr_not_ready_until_child_mrs_have_merged(
@@ -456,17 +364,26 @@ async def test_root_mr_not_ready_until_child_mrs_have_merged(
     run-early`), but it is not marked ready until the member has merged and
     the root names the member's merged revision
     (`root-source-merge-request-readiness-waits-for-child-merges`)."""
-    row, worktree, _ = await _publishable(
+    row, worktree, _ = await publishable_item(
         database, run_dirs, tmp_path, pointer="ignore", root_source=True
     )
-    fake = _LandingForge()
+    fake = LandingForge()
 
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr") == "done"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+        == "done"
+    )
     assert len(fake.opened) == 2 and all(fake.opened_draft.values())
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "mark_ready") == "done"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "mark_ready")
+        == "done"
+    )
     assert fake.order == [("ready", "pkg", None)], "the root stays a draft"
 
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "done"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+        == "done"
+    )
 
     merged = git(tmp_path / "pkg", "rev-parse", "main")
     root = row["id"]
@@ -494,11 +411,14 @@ async def test_a_workspace_merges_only_what_the_final_review_approved(
     from kraft import reviewed_head
     from kraft.executor.context import UNREVIEWED_HEAD
 
-    row, worktree, _ = await _publishable(
+    row, worktree, _ = await publishable_item(
         database, run_dirs, tmp_path, pointer="ignore", root_source=True
     )
-    fake = _LandingForge()
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr") == "done"
+    fake = LandingForge()
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+        == "done"
+    )
     tips = reviewed_head.tips(database, row["id"], row, worktree)
     pin = {"gate": "final", "by": "human", "tips": tips}
     await database.write(lambda c: events.append(c, row["id"], "gate_approved", pin))
@@ -506,7 +426,7 @@ async def test_a_workspace_merges_only_what_the_final_review_approved(
         (worktree / changed / "unseen.txt").write_text("nobody reviewed this\n")
         commit_all(worktree / changed, "after the approval")
 
-    status = await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+    status = await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
 
     assert status == ("done" if changed is None else UNREVIEWED_HEAD)
     names = {"pkg": "pkg", row["id"]: "root"}
@@ -528,12 +448,15 @@ async def test_a_pointer_only_root_bump_pushes_nothing_the_final_review_did_not_
     from kraft import reviewed_head
     from kraft.executor.context import UNREVIEWED_HEAD
 
-    row, worktree, origin = await _publishable(
+    row, worktree, origin = await publishable_item(
         database, run_dirs, tmp_path, pointer="bump", second=True, untouched=("pkg2",)
     )
     before = git(origin, "rev-parse", "main")
-    fake = _LandingForge()
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr") == "done"
+    fake = LandingForge()
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+        == "done"
+    )
     tips = reviewed_head.tips(database, row["id"], row, worktree)
     pin = {"gate": "final", "by": "human", "tips": tips}
     await database.write(lambda c: events.append(c, row["id"], "gate_approved", pin))
@@ -543,7 +466,7 @@ async def test_a_pointer_only_root_bump_pushes_nothing_the_final_review_did_not_
     git(worktree, "add", "repos/pkg2")
     git(worktree, "commit", "-qm", "move pkg2 after the approval")
 
-    status = await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+    status = await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
 
     assert status == UNREVIEWED_HEAD
     assert fake.order == [("merge", "pkg")], "the member, reviewed, merged; the root did not"
@@ -557,48 +480,20 @@ async def test_a_root_merge_request_opened_for_source_since_reverted_is_still_me
     open: a root whose source changes were reverted after its merge request
     opened has no source left, but it has a merge request, and `merge`
     follows it through -- even under the `ignore` pointer policy."""
-    row, worktree, _ = await _publishable(
+    row, worktree, _ = await publishable_item(
         database, run_dirs, tmp_path, pointer="ignore", root_source=True
     )
-    fake = _LandingForge()
-    await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+    fake = LandingForge()
+    await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
     git(worktree, "revert", "--no-edit", "HEAD")
 
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "done"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+        == "done"
+    )
 
     assert fake.order[-1] == ("merge", row["id"])
-    assert _repos(database, row)["root"] == "merged"
-
-
-#: Publication as a chain walks it: draft, approval, ready, merge.
-_PUBLISH = [
-    {"id": id, "kind": "exec", "tasks": [{"id": id, "kind": "forge", "target": f"mr.{target}"}]}
-    for id, target in [
-        ("draft", "open_draft"),
-        ("approval", "external_approval"),
-        ("ready", "mark_ready"),
-        ("merge", "merge"),
-    ]
-]
-
-
-async def _walk(database, run_dirs, row, fake, monkeypatch) -> str:
-    """`executor.run` on the item from its own cursor, re-entered as the wait
-    scheduler would, with every forge task answered by `fake`."""
-    from kraft import executor
-
-    monkeypatch.setattr(forge.run, "resolve", lambda name: fake)
-    # Every item here is active or waiting, and a waiting one is re-entered.
-    await database.write(lambda c: store.mark_reentered(c, row["id"]))
-    return await executor.run(
-        database,
-        run_dirs,
-        work_item_id=row["id"],
-        policy=None,
-        launch=LaunchContext(
-            repo_entry=entry_of({"setup_command": "", "forge": "github"}),
-        ),
-    )
+    assert repo_states(database, row)["root"] == "merged"
 
 
 def _pending(database, row, task="merge.main.merge") -> list[str]:
@@ -620,16 +515,16 @@ async def test_a_root_merge_request_awaits_its_own_approval_then_merges_then_the
     node -- and the merge node waits on it, then on its merge landing,
     through the one wait scheduler. The item completes only once the root
     merged. The forge lands every merge a read late."""
-    row, worktree, _ = await _publishable(
-        database, run_dirs, tmp_path, pointer="ignore", root_source=True, nodes=_PUBLISH
+    row, worktree, _ = await publishable_item(
+        database, run_dirs, tmp_path, pointer="ignore", root_source=True, nodes=PUBLISH
     )
     root = row["id"]
-    fake = _LandingForge(awaiting={root: 1}, merge_delay=1)
+    fake = LandingForge(awaiting={root: 1}, merge_delay=1)
 
     for _ in range(3):
-        assert await _walk(database, run_dirs, row, fake, monkeypatch) == "waiting"
-    assert ("merge", root) in fake.order and _repos(database, row)["root"] == "open"
-    assert await _walk(database, run_dirs, row, fake, monkeypatch) == "completed"
+        assert await walk_with_forge(database, run_dirs, row, fake, monkeypatch) == "waiting"
+    assert ("merge", root) in fake.order and repo_states(database, row)["root"] == "open"
+    assert await walk_with_forge(database, run_dirs, row, fake, monkeypatch) == "completed"
 
     merged = git(tmp_path / "pkg", "rev-parse", "main")
     root_reads = [e for e in fake.order if e[1] == root]
@@ -638,10 +533,13 @@ async def test_a_root_merge_request_awaits_its_own_approval_then_merges_then_the
     assert [e for e in fake.order if e[0] == "merge"] == [("merge", "pkg"), ("merge", root)]
     assert fake.order[-1] == ("merge", root), "readied or re-read after its merge was asked"
     assert _pending(database, row) == ["merge", "external_approval", "merge"]
-    assert _repos(database, row)["root"] == "merged"
+    assert repo_states(database, row)["root"] == "merged"
     # A later pass over a landed root only reads it: its source branch may be
     # gone with the merge, and nothing is pushed to it again.
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "done"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+        == "done"
+    )
     assert fake.order[-1] == ("merge", root)
 
 
@@ -653,14 +551,16 @@ async def test_an_untouched_selected_member_gets_no_merge_request_and_the_item_c
     request -- not an empty one whose CI never runs, and not a refusal that
     stops the item (Kraft-vz8e, Kraft-j14jn) -- and the item completes on
     the changed one alone."""
-    kw = {"pointer": "ignore", "second": True, "untouched": ("pkg2",), "nodes": _PUBLISH}
-    row, _, _ = await _publishable(database, run_dirs, tmp_path, **kw)
+    kw = {"pointer": "ignore", "second": True, "untouched": ("pkg2",), "nodes": PUBLISH}
+    row, _, _ = await publishable_item(database, run_dirs, tmp_path, **kw)
     # Lands a read late: by then the member's branch reads empty against its
     # base, and its open merge request must still be followed to "merged".
-    fake = _LandingForge(merge_delay=1)
+    fake = LandingForge(merge_delay=1)
 
     for _ in range(6):
-        if (status := await _walk(database, run_dirs, row, fake, monkeypatch)) != "waiting":
+        if (
+            status := await walk_with_forge(database, run_dirs, row, fake, monkeypatch)
+        ) != "waiting":
             break
 
     assert status == "completed"
@@ -677,16 +577,16 @@ async def test_a_root_approval_that_never_comes_times_out_for_a_human(
     """`external-wait-timeout-needs-human`, for the root's own approval: the
     wait runs out, the item stops for a person, and the root is left
     unmerged -- the item never completes over it."""
-    row, worktree, _ = await _publishable(
-        database, run_dirs, tmp_path, pointer="ignore", root_source=True, nodes=_PUBLISH
+    row, worktree, _ = await publishable_item(
+        database, run_dirs, tmp_path, pointer="ignore", root_source=True, nodes=PUBLISH
     )
     root = row["id"]
-    fake = _LandingForge(awaiting={root: 10**6})
+    fake = LandingForge(awaiting={root: 10**6})
 
-    assert await _walk(database, run_dirs, row, fake, monkeypatch) == "waiting"
+    assert await walk_with_forge(database, run_dirs, row, fake, monkeypatch) == "waiting"
     wait_clock.advance(DEFAULT_WAIT.timeout.total_seconds())
 
-    assert await _walk(database, run_dirs, row, fake, monkeypatch) == "needs_human"
+    assert await walk_with_forge(database, run_dirs, row, fake, monkeypatch) == "needs_human"
 
     item = database.read(lambda c: events.read_after(c, 0, row["id"]))
     (stop,) = [e for e in item if e["type"] == "work_item_needs_human"]
@@ -694,7 +594,7 @@ async def test_a_root_approval_that_never_comes_times_out_for_a_human(
         "timed out" in stop["payload"]["reason"] and "merge.main.merge" in stop["payload"]["reason"]
     )
     assert _pending(database, row) == ["external_approval"] * 2, "the last one at the deadline"
-    assert ("merge", root) not in fake.order and _repos(database, row)["root"] == "open"
+    assert ("merge", root) not in fake.order and repo_states(database, row)["root"] == "open"
 
 
 async def test_a_fallback_pointer_merge_request_is_followed_to_its_merge(
@@ -704,21 +604,21 @@ async def test_a_fallback_pointer_merge_request_is_followed_to_its_merge(
     merge request, and the item does not complete with it open -- it is
     readied, its approval awaited, and it is merged, like any root merge
     request (`external-wait-covers-merge-request-lifecycle`)."""
-    row, worktree, origin = await _publishable(
-        database, run_dirs, tmp_path, pointer="bump", root_denies_push=True, nodes=_PUBLISH
+    row, worktree, origin = await publishable_item(
+        database, run_dirs, tmp_path, pointer="bump", root_denies_push=True, nodes=PUBLISH
     )
     root = row["id"]
-    fake = _LandingForge(awaiting={root: 1})
+    fake = LandingForge(awaiting={root: 1})
 
-    assert await _walk(database, run_dirs, row, fake, monkeypatch) == "waiting"
+    assert await walk_with_forge(database, run_dirs, row, fake, monkeypatch) == "waiting"
     (pointer_mr,) = [n for n, r in fake._opened_repo.items() if r == str(worktree)]
     assert fake.opened_draft[pointer_mr] is False, "the pointer merge request was never readied"
-    assert await _walk(database, run_dirs, row, fake, monkeypatch) == "completed"
+    assert await walk_with_forge(database, run_dirs, row, fake, monkeypatch) == "completed"
 
     assert pointer_mr in fake.merged
     assert git(origin, "rev-parse", "main:repos/pkg") == git(tmp_path / "pkg", "rev-parse", "main")
     assert _pending(database, row) == ["external_approval"]
-    assert _repos(database, row)["root"] == "merged"
+    assert repo_states(database, row)["root"] == "merged"
 
 
 @pytest.mark.parametrize(
@@ -740,18 +640,21 @@ async def test_blocked_child_merge_leaves_the_root_unchanged(
     has no recovery of its own, so the item stops for a person. A missing
     approval is an ordinary wait (`missing-external-approval-is-normal-
     pending-state`), and the root waits with it."""
-    row, worktree, origin = await _publishable(
+    row, worktree, origin = await publishable_item(
         database, run_dirs, tmp_path, pointer="bump", second=second, root_source=root_source
     )
     before = git(origin, "rev-parse", "main")
-    fake = _LandingForge(refuse="pkg2" if second else "pkg", raise_on_merge=refused)
-    await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+    fake = LandingForge(refuse="pkg2" if second else "pkg", raise_on_merge=refused)
+    await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
 
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == status
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+        == status
+    )
 
     assert fake.order == landed
     assert git(origin, "rev-parse", "main") == before
-    assert _repos(database, row)["root"] != "merged"
+    assert repo_states(database, row)["root"] != "merged"
 
 
 @pytest.mark.parametrize(
@@ -766,7 +669,7 @@ async def test_a_restart_mid_the_root_merge_asks_the_forge_to_merge_it_once(
     pointer merge request: a restart after the root's merge was asked for
     reads the queued merge off the forge. Nothing asks again, and nothing
     readies or pushes the root again either."""
-    row, worktree, _ = await _publishable(
+    row, worktree, _ = await publishable_item(
         database,
         run_dirs,
         tmp_path,
@@ -775,11 +678,12 @@ async def test_a_restart_mid_the_root_merge_asks_the_forge_to_merge_it_once(
         root_denies_push=root_denies_push,
     )
     root = row["id"]
-    fake = _LandingForge(merge_delay=3)
-    await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+    fake = LandingForge(merge_delay=3)
+    await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
     for _ in range(5):  # the member lands, then the root is asked for
         assert (
-            await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "waiting"
+            await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+            == "waiting"
         )
         if ("merge", root) in fake.order:
             break
@@ -787,10 +691,16 @@ async def test_a_restart_mid_the_root_merge_asks_the_forge_to_merge_it_once(
     assert ("merge", root) in fake.order
     await database.write(lambda c: events.append(c, root, "work_item_retried", {}))
 
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "waiting"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+        == "waiting"
+    )
 
     assert fake.order.count(("merge", root)) == 1 and fake.order[-1] == ("merge", root)
     for _ in range(5):
-        if await _run(database, run_dirs, row, worktree, fake, monkeypatch, "merge") == "done":
+        if (
+            await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "merge")
+            == "done"
+        ):
             break
-    assert fake.order.count(("merge", root)) == 1 and _repos(database, row)["root"] == "merged"
+    assert fake.order.count(("merge", root)) == 1 and repo_states(database, row)["root"] == "merged"

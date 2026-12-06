@@ -12,8 +12,7 @@ from pathlib import Path
 import pytest
 from support.addons import with_origin
 from support.harness import commit_all, entry_of, git, write
-from support.workspace import only_the_root_has_an_identity
-from templates.test_workspace_publication import _publishable, _run
+from support.workspace import only_the_root_has_an_identity, publishable_item, run_forge_task
 
 from kraft import builtins as _builtins
 from kraft import events, executor, reviewed_head, store
@@ -413,9 +412,12 @@ async def test_a_members_rebase_the_forge_refuses_goes_back_for_review_holding_n
     """A member's conflict rebase at the merge, after the final review pinned the heads, that the
     forge refuses (it holds a commit Kraft did not push) goes back to that review. No base-change
     restart is held for it: a hold would restart the span again once the merge lands."""
-    row, worktree, _ = await _publishable(database, run_dirs, tmp_path, pointer="ignore")
+    row, worktree, _ = await publishable_item(database, run_dirs, tmp_path, pointer="ignore")
     fake = forge.FakeForge(ci_states=["success"], mergeable=False, merge_detail="conflict")
-    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr") == "done"
+    assert (
+        await run_forge_task(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr")
+        == "done"
+    )
     pin = {
         "gate": "final",
         "by": "human",
@@ -435,7 +437,7 @@ async def test_a_members_rebase_the_forge_refuses_goes_back_for_review_holding_n
 
     monkeypatch.setattr(fake, "push", refuses_the_rebased_head)
 
-    status = await _run(
+    status = await run_forge_task(
         *(database, run_dirs, row, worktree, fake, monkeypatch, "merge"),
         orig_repo=Path(row["repo"]),
         has_rebase_bounce=True,

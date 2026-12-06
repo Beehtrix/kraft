@@ -9,9 +9,12 @@ import subprocess
 import pytest
 from support.harness import IN_PLACE, commit_all, git, v1_node, write
 from support.item_walk import NO_SETUP, approve, walk_once
-from support.workspace import only_the_root_has_an_identity
-from templates.test_workspace_publication import _PUBLISH, _publishable
-from templates.test_workspace_publication import _walk as _publish_walk
+from support.workspace import (
+    PUBLISH,
+    only_the_root_has_an_identity,
+    publishable_item,
+    walk_with_forge,
+)
 
 from kraft import events, executor, inplace, store
 from kraft import policy as _policy
@@ -177,8 +180,8 @@ async def test_a_members_move_restarts_the_span_once(
         ],
         **RESTART,
     }
-    nodes = [v1_node("verify", tasks=[_sub("check")]), _PUBLISH[0], feedback]
-    row, worktree, _ = await _publishable(
+    nodes = [v1_node("verify", tasks=[_sub("check")]), PUBLISH[0], feedback]
+    row, worktree, _ = await publishable_item(
         database, run_dirs, tmp_path, pointer="ignore", nodes=nodes
     )
     write(tmp_path / "pkg", "moved.txt", "landed meanwhile\n")
@@ -193,9 +196,9 @@ async def test_a_members_move_restarts_the_span_once(
         approval_states=["pending"],
     )
 
-    assert await _publish_walk(database, run_dirs, row, conflicted, monkeypatch) == "waiting"
+    assert await walk_with_forge(database, run_dirs, row, conflicted, monkeypatch) == "waiting"
     assert git(member, "merge-base", "--is-ancestor", moved, "HEAD") == ""
-    assert await _publish_walk(database, run_dirs, row, forge.FakeForge(), monkeypatch) == (
+    assert await walk_with_forge(database, run_dirs, row, forge.FakeForge(), monkeypatch) == (
         "completed"
     )
     seen = database.read(lambda c: events.read_after(c, 0, row["id"]))
