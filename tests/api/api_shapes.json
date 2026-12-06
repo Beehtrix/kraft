@@ -706,6 +706,7 @@
       "status": "_",
       "step": "_",
       "stop": "_",
+      "takeover": "_",
       "title": "_",
       "updated_at": "_",
       "worktree_exists": "_"
@@ -855,6 +856,7 @@
      "nodes_total": "_",
      "step": "_"
     },
+    "takeover": "_",
     "takeover_branch": "_",
     "takeover_pid": "_",
     "takeover_pid_start": "_",

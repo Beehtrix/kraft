@@ -1,4 +1,7 @@
 /** Wording that the desktop and phone trees both show: one source, imported by each. */
+import { sinceTime } from "../../format";
+import type { WorkItem } from "../../types";
+
 export const LIMIT_REACHED = "A limit was reached";
 export const APPLY_AND_START = "Apply and start";
 export const BUDGET_IN_DOLLARS = "Budget in dollars";
@@ -33,3 +36,8 @@ export const NO_REASON_GIVEN = "no reason given";
 export const REMOVE_FROM_QUEUE = "Remove from queue";
 export const REMOVE_FROM_QUEUE_TITLE = "Remove this item from the queue?";
 export const REMOVE_FROM_QUEUE_TEXT = "It is waiting for a free slot and has not started. It stays paused until you resume it.";
+
+/** A taken-over item's banner, the desktop's and the phone card's: who holds it since when, and how it comes back.
+ *  The server's 409 says the same (`api/deps.py`). */
+export const takenOverText = (item: Pick<WorkItem, "id" | "takeover">, now?: Date) =>
+  `A person has this item's session open${(t => (t ? ` since ${t}` : ""))(item.takeover && sinceTime(item.takeover.since, now))}. Exiting it hands the item back; if that terminal is gone, run \`kraft item takeover ${item.id} --release\`.`;

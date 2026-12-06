@@ -49,6 +49,7 @@ DISPLAY_COLORS = total(
         DisplayStatus.RUNNING: "\033[34m",
         DisplayStatus.NEEDS_YOU: "\033[33m",
         DisplayStatus.ESCALATED: "\033[33m",
+        DisplayStatus.TAKEN_OVER: "\033[33m",
         DisplayStatus.FAILED: "\033[31m",
         DisplayStatus.DONE: "\033[32m",
         DisplayStatus.PAUSED: DIM,

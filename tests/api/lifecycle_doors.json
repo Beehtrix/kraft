@@ -28,6 +28,13 @@
       "paused_agent": true,
       "worktree": true
     },
+    "taken_over": {
+      "status": "paused",
+      "node": "implementation",
+      "paused_agent": true,
+      "worktree": true,
+      "takeover": true
+    },
     "paused_after_abandoned": {
       "status": "paused",
       "node": "implementation",

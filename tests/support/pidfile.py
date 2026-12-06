@@ -15,6 +15,7 @@ from __future__ import annotations
 import fcntl
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -53,3 +54,16 @@ def exec_landed(proc: subprocess.Popen) -> subprocess.Popen:
         assert time.monotonic() < deadline, f"{proc.args[0]} never exec'd"
         time.sleep(0.01)
     return proc
+
+
+def dead_pid() -> tuple[int, float]:
+    """A pid that ran and is gone, with the start time it had."""
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    started = psutil.Process(proc.pid).create_time()
+    proc.wait()
+    return proc.pid, started
+
+
+def this_pid() -> tuple[int, float]:
+    """This process's pid and start time: a takeover CLI still running."""
+    return os.getpid(), psutil.Process().create_time()

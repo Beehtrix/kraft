@@ -36,7 +36,7 @@ export const sizeOf = (c?: Content) =>
   c ? (c.files.reduce((a, [, ins, del]) => a + ins + del + 10, 0) / 150) * (c.files.every(([p]) => isDocsPath(p)) ? 0.5 : 1) : 1;
 export const statusOf = (f: File) => (f.slice(3).includes("new") ? "new" : f.slice(3).includes("deleted") ? "deleted" : null);
 
-/** By bead: the 24 board rows. Merge request numbers count up with the item's age; none is in 150-159, which the
+/** By bead: the 25 board rows. Merge request numbers count up with the item's age; none is in 150-159, which the
  *  walk gives an item it has no entry for (`transitions.mrOpened`). */
 export const CONTENT: Record<string, Content> = {
   "kraft-cb59": { mr: 142, description: "Search re-embeds every candidate document on every query, so a large repository waits two to four seconds for each search. Cache the embeddings keyed by each document's content hash, drop an entry when reindex sees a new hash, and keep the cache to a fixed size. The search API stays as it is.",
@@ -91,6 +91,8 @@ export const CONTENT: Record<string, Content> = {
     files: [["plugins/search/index_store.py", 47, 9], ["plugins/search/plugin.py", 11, 4], ["plugins/search/staleness.py", 29, 0, "new"], ["tests/search/test_index_store.py", 52, 0, "new"]] },
   "kraft-6a2f": { mr: 146, description: "The extension's settings are listed in the order they were added, three of them say almost the same thing, and two have no description. Group them, merge the duplicates, and give every setting a line that says what it changes.",
     files: [["package.json", 46, 38], ["src/settings.ts", 21, 14], ["src/migrateSettings.ts", 27, 0, "new"], ["src/test/settings.test.ts", 18, 4], ["README.md", 9, 6, "late"]] },
+  "kraft-9e14": { mr: 139, description: "Resuming a worker session takes four flags that overlap, and two of them are read in different places with different defaults. Fold them into one resume option, read in one place, and keep the old flags working with a warning that names the new one.",
+    files: [["kraft/worker/resume.py", 38, 41], ["kraft/worker/cli.py", 12, 19], ["kraft/worker/flags.py", 26, 0, "new"], ["tests/worker/test_resume.py", 47, 8], ["tests/worker/test_cli.py", 9, 2, "late"]] },
   "kraft-9a02": { mr: 72, description: "The default chain's prompts grew a paragraph at every fix, and the implementer's now repeats what its skill already says. Cut each prompt back to what its task needs, and move the shared rules into one steering file.",
     files: [["plugins/chains/default/prompts.yaml", 18, 64], ["plugins/chains/steering/shared.md", 27, 0, "new"], ["plugins/chains/default/chain.yaml", 3, 3], ["tests/chains/test_prompts.py", 12, 4]] },
   "kraft-d7e4": { mr: 64, description: "kraft admin reload rereads the library, policy.yaml and intake.yaml without a restart, but the docs mention it only in passing. Give it a section in the CLI reference that says what it rereads, what it leaves alone, and when to restart instead.",

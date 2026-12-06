@@ -17,6 +17,8 @@ class DisplayStatus(StrEnum):
     NEEDS_YOU = "needs_you"
     ESCALATED = "escalated"
     FAILED = "failed"
+    #: A person has the item's agent session open (`kraft item takeover`).
+    TAKEN_OVER = "taken_over"
 
 
 class GroupPhase(StrEnum):

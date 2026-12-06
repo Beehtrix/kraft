@@ -246,6 +246,9 @@ class DoorFacts:
     #: A parent whose slice group has forked and not yet joined: its children
     #: are not all ended, whatever status it reads.
     group_unjoined: bool = False
+    #: A person holds its takeover lock, and the CLI that took it still runs:
+    #: every door answers 409 until it is handed back.
+    taken_over: bool = False
 
 
 def open_doors(f: DoorFacts) -> tuple[ItemAction, ...]:
@@ -253,6 +256,8 @@ def open_doors(f: DoorFacts) -> tuple[ItemAction, ...]:
     order: the status half (`admitting`) and each route's second facts.
     Who is asking, transient races and request bodies are not item state, so
     not here. `tests/api/lifecycle_doors.json` holds it to the routes."""
+    if f.taken_over:
+        return ()
     s = f.status
     held = s in (S.QUEUED, S.BLOCKED)
 

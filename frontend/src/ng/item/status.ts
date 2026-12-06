@@ -28,6 +28,7 @@ const TONE: Record<DisplayStatus, Tone> = {
   blocked: "muted",
   needs_you: "warn",
   escalated: "warn",
+  taken_over: "warn",
   failed: "bad",
   done: "ok",
   paused: "muted",
@@ -195,6 +196,8 @@ export function headerState(item: Pick<WorkItem, "display_status" | "stop" | "cu
   const status = item.display_status ?? "running";
   const first = (ways: Main[]) => ways.find((m) => mainAdmitted(item, m)) ?? null;
   if (neverStarted(item)) return { badge: "NOT STARTED", tone: "muted", main: first(["start"]), panel: admits(item, "cancel", true) ? ["cancel"] : [] };
+  // A person holds its session: the lock refuses every door until they hand it back.
+  if (status === "taken_over") return { badge: "TAKEN OVER", tone: TONE[status], main: null, panel: [] };
   // Its door is the review's approve, not /resume, which refuses it until then; its badge stays its stop's.
   const main = strandedOneOff(item) ? "start" : first(
     status === "paused" ? ["resume"]

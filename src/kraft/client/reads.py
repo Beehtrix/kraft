@@ -123,6 +123,7 @@ def trim_work_items(items: list[dict], status: str | None = None) -> list[dict]:
             # `.get`: an older server sends none, and the CLI then prints `status`.
             "display_status": item.get("display_status"),
             "progress": item.get("progress"),
+            "takeover": item.get("takeover"),
         }
         children = item.get("children") or []
         if status is not None and not _status_matches(item, status):

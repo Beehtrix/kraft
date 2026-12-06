@@ -32,6 +32,9 @@ export const REREAD_EVENTS: ReadonlySet<EventType> = new Set<EventType>([
   "node_started",
   // An escalation turn going live or ending flips escalated, which the reducer never patches.
   "escalation_message",
+  // A person taking an item's session over, or handing it back, moves only display_status, takeover and actions.
+  "takeover_started",
+  "takeover_ended",
   "worker_session_paused",
   "session_unknown",
   "worker_session_exited",

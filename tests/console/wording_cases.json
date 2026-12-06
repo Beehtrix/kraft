@@ -205,6 +205,13 @@
       "marks": ["done", "done", "hot", "todo", "todo"]
     },
     {
+      "name": "taken-over",
+      "row": { "display_status": "taken_over", "status": "needs_human", "current_node_id": "plan", "stop": { "kind": "stuck", "node": "plan", "reason": "changed nothing" }, "takeover": { "since": "2026-10-15T14:02:00" } },
+      "group": "running",
+      "tail": "taken over since 14:02",
+      "marks": ["done", "done", "current", "todo", "todo"]
+    },
+    {
       "name": "merged",
       "row": { "display_status": "done", "current_node_id": "implement", "mr_ref": { "number": 42, "url": "https://example.com/mr/42" } },
       "group": "done",

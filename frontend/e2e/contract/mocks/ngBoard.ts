@@ -122,6 +122,15 @@ function waitsForCheckout(i: any, b: ItemBundle) {
   Object.assign(i, { in_place: true, worktree_path: i.repo, queued: { ...i.queued, ...held } });
 }
 
+/** A paused item whose session a person opened in their terminal (`kraft item takeover`): `takeover.prepare`'s event,
+ *  and what the board reads off the live lock. Its stored status stays paused; every door refuses it until they exit. */
+function takenOver(i: any, b: ItemBundle) {
+  const last = b.events.at(-1)!;
+  const at = new Date(Date.parse(last.created_at) + 60_000).toISOString();
+  b.events.push({ ...last, seq: last.seq + 1, type: "takeover_started", payload: { session_id: "takeover-1", resumed_from: b.sessions.at(-1)?.id ?? null }, created_at: at });
+  Object.assign(i, { display_status: "taken_over", takeover: { since: at } });
+}
+
 const ROWS: Row[] = [
   { sc: "needs-gate", title: "Design the caching layer for document search", repo: "kraft-plugins", bead: "kraft-cb59", age: 4 },
   { sc: "capped", title: "Fix flaky retry test in the worker pool", repo: "kraft-core", bead: "kraft-7d21", age: 22 },
@@ -145,6 +154,7 @@ const ROWS: Row[] = [
   { sc: "blocked", title: "Tail worker logs in the console", repo: "kraft-core", bead: "kraft-b2e7", age: 9 },
   { sc: "capped", title: "Cache the search index in place", repo: "kraft-plugins", bead: "kraft-e3c1", age: 17, tweak: checkoutMoved },
   { sc: "queued", title: "Tidy the extension's settings page", repo: "kraft-vscode", bead: "kraft-6a2f", age: 2, tweak: waitsForCheckout },
+  { sc: "paused", title: "Untangle the session resume flags", repo: "kraft-core", bead: "kraft-9e14", age: 8, tweak: takenOver },
 ];
 
 const ARCHIVED: Row[] = [

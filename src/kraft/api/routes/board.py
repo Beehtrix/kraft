@@ -17,6 +17,7 @@ from kraft import (
     reviewed_head,
     storage,
     store,
+    takeover,
 )
 from kraft import config as config_mod
 from kraft import policy as policy_mod
@@ -199,10 +200,12 @@ def display_status(
     escalated: bool,
     pending_gate: str | None,
     slices: dict | None = None,
+    *,
+    taken_over: bool = False,
 ) -> DisplayStatus:
     """The design vocabulary's status badge (Kraft Design Decisions §1, §14):
     exactly one of `archived`, `done`, `cancelled`, `paused`, `running`,
-    `waiting`, `needs_you`, `escalated`, `failed`. The stored `status` column
+    `waiting`, `needs_you`, `escalated`, `failed`, `taken_over`. The stored `status` column
     (`kraft.store.work_items`) is unchanged by this -- `display_status` is a
     read-side view over it, `stop_kind`, whether an escalation is live, and
     whether a gate is pending.
@@ -218,9 +221,14 @@ def display_status(
     `slices` is the parent's `slices_summary`: a slice that needs a person
     puts its parent under Needs you, whatever the parent's own status. The
     list and the detail both pass it, so they show the same badge.
+
+    `taken_over` is `takeover.lock_live(row)`: a person holds the item's
+    agent session, whatever it stopped on.
     """
     if row["archived_at"] is not None:
         return DisplayStatus.ARCHIVED
+    if taken_over:
+        return DisplayStatus.TAKEN_OVER
     if slices and slices["needs_you"]:
         return DisplayStatus.NEEDS_YOU
     shown = TRAITS[WorkItemStatus(row["status"])].display
@@ -322,6 +330,7 @@ def item_actions(
     dead_dependency: bool,
     must_fix_open: bool,
     chain=store.UNREAD,
+    taken_over: bool = False,
 ) -> list[str]:
     """`actions`: the doors `open_doors` finds open on the facts the routes
     check. The caller reads the per-item facts (the list from its grouped
@@ -362,6 +371,7 @@ def item_actions(
         must_fix_open=must_fix_open,
         chainless=asks and chain is None,
         group_unjoined=store.group_unjoined(row),
+        taken_over=taken_over,
     )
     return [str(a) for a in open_doors(facts)]
 
@@ -548,7 +558,7 @@ async def list_work_items(request: Request):
             and _turn_live(last["session_status"], last["created_at"])
         )
 
-    def _list_shown(r, summary: dict | None = None) -> DisplayStatus:
+    def _list_shown(r, taken: bool, summary: dict | None = None) -> DisplayStatus:
         """`display_status` from the grouped reads, for a row and a child alike."""
         return display_status(
             r,
@@ -561,17 +571,22 @@ async def list_work_items(request: Request):
             _list_escalated(r["id"]),
             pending.get(r["id"]),
             summary,
+            taken_over=taken,
         )
 
     kids_by_parent: dict[str, list] = {}
     views_by_parent: dict[str, list] = {}
+    taken_kids: set[str] = set()
     for kid, view in zip(doors["children"], doors["child_views"], strict=True):
         kids_by_parent.setdefault(kid["parent_id"], []).append(kid)
+        taken = takeover.lock_live(kid)
+        if taken:
+            taken_kids.add(kid["id"])
         views_by_parent.setdefault(kid["parent_id"], []).append(
-            {**view, "display_status": _list_shown(kid)}
+            {**view, "display_status": _list_shown(kid, taken), "takeover": _takeover(kid, taken)}
         )
 
-    def _list_actions(r, mr_ref: dict | None, chain) -> list[str]:
+    def _list_actions(r, mr_ref: dict | None, chain, taken: bool) -> list[str]:
         wid, status = r["id"], r["status"]
         sessions = doors["latest"].get(wid, []) if status == WorkItemStatus.PAUSED else []
         paused = {s["hook_point"] for s in sessions if s["status"] == SessionStatus.PAUSED}
@@ -589,6 +604,7 @@ async def list_work_items(request: Request):
             dead_dependency=WorkItemStatus.ABANDONED in unmet,
             must_fix_open=wid in doors["must_fix"],
             chain=chain,
+            taken_over=taken,
         )
 
     def _item(r) -> dict:
@@ -599,8 +615,9 @@ async def list_work_items(request: Request):
             root_mr_by_item.get(r["id"]),
             mr_event_by_item.get(r["id"]),
         )
-        summary = slices_summary(r, kids_by_parent.get(r["id"], []))
-        shown = _list_shown(r, summary)
+        summary = slices_summary(r, kids_by_parent.get(r["id"], []), taken_kids)
+        taken = takeover.lock_live(r)
+        shown = _list_shown(r, taken, summary)
         return {
             "id": r["id"],
             "title": r["title"],
@@ -635,7 +652,8 @@ async def list_work_items(request: Request):
             "step": _step_of(r, chains[r["id"]], task_by_item.get(r["id"]), with_task=True),
             "mr_ref": mr_ref,
             # The doors a request would be admitted through now (`open_doors`).
-            "actions": _list_actions(r, mr_ref, parsed[r["id"]]),
+            "actions": _list_actions(r, mr_ref, parsed[r["id"]], taken),
+            "takeover": _takeover(r, taken),
             # One `is_dir` per row: the VS Code board offers Open Worktree only
             # while the directory is there, without a detail fetch per row.
             "worktree_exists": folder.is_dir(),
@@ -692,19 +710,30 @@ def _child_views(c, children: list[dict]) -> list[dict]:
     ]
 
 
-def _child_display_status(st, kid) -> DisplayStatus:
+def _child_display_status(st, kid, taken: bool) -> DisplayStatus:
     """A child's badge on its parent's detail, by the rule its own detail uses."""
     pending = _pending_gate(st, kid["id"])
     stop_payload, escalated = _stop_episode(st, kid["id"])
     return display_status(
-        kid, _stop_kind(kid["stop_kind"], kid["status"], pending, stop_payload), escalated, pending
+        kid,
+        _stop_kind(kid["stop_kind"], kid["status"], pending, stop_payload),
+        escalated,
+        pending,
+        taken_over=taken,
     )
 
 
-def slices_summary(row, children: list) -> dict | None:
+def _takeover(row, taken: bool) -> dict | None:
+    """`takeover`: when a person took the item's session, while the CLI that
+    took it still runs (`takeover.lock_live`); None otherwise."""
+    return {"since": row["takeover_started_at"]} if taken else None
+
+
+def slices_summary(row, children: list, taken: set[str] | frozenset = frozenset()) -> dict | None:
     """`{done, needs_you, paused, running, queued, dropped, total}` over the
     children of the parent's current generation, or None for an item with no
-    children. The generation is the parent's own group state."""
+    children. The generation is the parent's own group state. `taken` is the
+    ids of the children a person has taken over (`takeover.lock_live`)."""
     if not children:
         return None
     state = store.GroupState.from_json(row["group_state"]) if row["group_state"] else None
@@ -715,7 +744,9 @@ def slices_summary(row, children: list) -> dict | None:
         if generation is not None and kid["slice_generation"] != generation:
             continue
         total += 1
-        counts[_SLICE_COUNT.get(WorkItemStatus(kid["status"]), "running")] += 1
+        # A slice a person has taken over needs no one else: it counts as running.
+        shown = "running" if kid["id"] in taken else None
+        counts[shown or _SLICE_COUNT.get(WorkItemStatus(kid["status"]), "running")] += 1
     return {**counts, "total": total} if total else None
 
 
@@ -1531,6 +1562,7 @@ async def get_work_item(wid: str, request: Request):
         if status in (*admitting(Verb.UNBLOCK), *admitting(Verb.RETRY))
         else []
     )
+    taken = takeover.lock_live(row)
     actions = item_actions(
         request.app,
         row,
@@ -1544,15 +1576,21 @@ async def get_work_item(wid: str, request: Request):
         dead_dependency=any(d["status"] == WorkItemStatus.ABANDONED for d in unmet),
         must_fix_open=pending is not None
         and bool(st.db.read(lambda c: store.open_must_fix(c, wid))),
+        taken_over=taken,
     )
     children = st.db.read(lambda c: store.children_of(c, wid))
-    slices = slices_summary(row, children)
+    taken_kids = {k["id"] for k in children if takeover.lock_live(k)}
+    slices = slices_summary(row, children, taken_kids)
     return {
         # The override columns decoded, as every action and gate echo has them.
         **payload,
         # A parent lists the children of its current generation; a child names its parent.
         "children": [
-            {**view, "display_status": _child_display_status(st, kid)}
+            {
+                **view,
+                "display_status": _child_display_status(st, kid, kid["id"] in taken_kids),
+                "takeover": _takeover(kid, kid["id"] in taken_kids),
+            }
             for kid, view in zip(
                 children, st.db.read(lambda c: _child_views(c, children)), strict=True
             )
@@ -1699,7 +1737,10 @@ async def get_work_item(wid: str, request: Request):
             escalated,
             pending,
             slices,
+            taken_over=taken,
         ),
+        # While a person has its session open (`kraft item takeover`): since when.
+        "takeover": _takeover(row, taken),
         "stop": _stop(st, row, sessions, pending, stop_payload),
         "test_result": _test_result(st, row),
         "scope_runs": _scope_runs(st, row, passes),

@@ -1,4 +1,4 @@
-import { until } from "../../format";
+import { sinceTime, until } from "../../format";
 import type { ChainNode, ItemAction, SliceChild, SliceSummary, TaskProgress, WorkItem } from "../../types";
 import type { GlyphKind, GlyphState } from "../graph/types";
 import { within } from "../item/cursor";
@@ -8,7 +8,7 @@ import { gateOf, groupOf, stopOf } from "./model";
 /** What a board row says and offers (W6 brief B.4, B.5, B.7), from the
  *  server's `display_status` and `stop` and the raw row, one table each. */
 
-type Row = Pick<WorkItem, "display_status" | "stop" | "current_node_id" | "progress" | "step" | "mr_ref" | "fallback" | "pending_gate" | "chain_definition" | "retry_at" | "queued"> & { status?: WorkItem["status"] };
+type Row = Pick<WorkItem, "display_status" | "stop" | "current_node_id" | "progress" | "step" | "mr_ref" | "fallback" | "pending_gate" | "chain_definition" | "retry_at" | "queued" | "takeover"> & { status?: WorkItem["status"] };
 
 const nodeOf = (i: Row) => i.stop?.node ?? i.current_node_id ?? "";
 
@@ -127,6 +127,7 @@ export function reasonTail(i: Row, now = Date.now()): string {
       case "queued": return waitingForCheckout(i.queued) ?? "waiting to start";
       case "blocked": return "waiting on another item";
       case "escalated": return "escalation running";
+      case "taken_over": { const t = i.takeover && sinceTime(i.takeover.since, new Date(now)); return t ? `taken over since ${t}` : "taken over"; }
       case "done": return i.mr_ref ? `merged ${mrRefText(i.mr_ref)}` : "completed";
       case "cancelled": return "cancelled";
       default: return "";
@@ -248,7 +249,8 @@ export function glyphOf(i: Pick<Row, "display_status" | "current_node_id" | "sta
   const state: GlyphState = (() => {
     switch (i.display_status) {
       case "failed": return "failed";
-      case "escalated": return "esc";
+      // Someone other than Kraft is on it, a person here as an agent there.
+      case "escalated": case "taken_over": return "esc";
       case "done": return "done";
       case "cancelled": return "ghost";
       case "archived": return i.status === "abandoned" ? "ghost" : "done";

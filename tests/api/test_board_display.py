@@ -1,11 +1,16 @@
 import itertools
+import json
+from pathlib import Path
 
 import pytest
+from support.api import _in_state, _orchestrator_db, _take_lock
+from support.pidfile import dead_pid, this_pid
 
 from kraft.api.routes.board import display_status
 from kraft.vocab import FAILURE_KINDS, DisplayStatus, StopKind, WorkItemStatus
 
 S = WorkItemStatus
+DOORS = json.loads((Path(__file__).parent / "lifecycle_doors.json").read_text())
 
 
 def row(status, archived=False):
@@ -63,4 +68,34 @@ def test_archived_wins_and_every_badge_is_reachable():
         for g in (None, "p")
     }
     seen.add(DisplayStatus.ARCHIVED)
+    seen.add(display_status(row(S.PAUSED), None, False, None, taken_over=True))
     assert seen == set(DisplayStatus)
+
+
+@pytest.mark.parametrize(
+    ("taker", "live"), [(this_pid, True), (dead_pid, False)], ids=["live", "dead"]
+)
+def test_a_takeover_shows_on_the_list_and_the_detail(client, repo, taker, live):
+    """A live lock reads `taken_over`, with when it started and no doors; a lock
+    whose CLI is gone reads as the stored stop. Neither read releases it."""
+    client.portal.call(client.app.state.queue_task.cancel)  # its tick would release a dead lock
+    wid = _in_state(client, repo, DOORS["states"]["failed_agent"])
+    before = client.get(f"/api/work-items/{wid}").json()
+    with _orchestrator_db() as c, c:
+        _take_lock(c, wid, taker())
+    with _orchestrator_db() as c:
+        lock = "SELECT takeover_pid, takeover_started_at FROM work_items WHERE id = ?"
+        _pid, since = c.execute(lock, (wid,)).fetchone()
+
+    listed = next(i for i in client.get("/api/work-items").json()["items"] if i["id"] == wid)
+    detail = client.get(f"/api/work-items/{wid}").json()
+
+    want = (
+        ("taken_over", {"since": since}, [])
+        if live
+        else (before["display_status"], None, before["actions"])
+    )
+    for got in (listed, detail):
+        assert (got["display_status"], got["takeover"], got["actions"]) == want
+    with _orchestrator_db() as c:
+        assert c.execute(lock, (wid,)).fetchone() == (_pid, since)  # the reads wrote nothing

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { agentsIn, ago, cleanTitle, docBody, docTitle, dollars, dollarsText, elapsed, elapsedBetween, inAgent, logLineText, nodeRunSpan, plural, shortId, tokenText, tokenTip, tokenTotal, tokens, until, usd } from "./format";
+import { agentsIn, ago, cleanTitle, docBody, docTitle, dollars, dollarsText, elapsed, elapsedBetween, inAgent, logLineText, nodeRunSpan, plural, shortId, sinceTime, tokenText, tokenTip, tokenTotal, tokens, until, usd } from "./format";
 import type { KraftEvent, LogLine, WorkerSession } from "./types/work_item";
 import type { EventType } from "./types/vocab.generated";
 
@@ -177,6 +177,17 @@ describe("until", () => {
     expect(until(inMs(-1000), now)).toBe("expired");
     expect(until(null, now)).toBe("");
   });
+});
+
+describe("sinceTime", () => {
+  // Built from local parts, so the rows hold in any time zone the suite runs in.
+  const now = new Date(2026, 10, 27, 18, 0);
+  it.each([
+    ["today", new Date(2026, 10, 27, 14, 2), "14:02"],
+    ["yesterday", new Date(2026, 10, 26, 14, 2), "2026-11-26 14:02"],
+    ["midnight today", new Date(2026, 10, 27, 0, 5), "00:05"],
+  ])("%s", (_, at, want) => expect(sinceTime(at.toISOString(), now)).toBe(want));
+  it("invalid", () => expect(sinceTime("not-a-time", now)).toBe(""));
 });
 
 describe("logLineText", () => {

@@ -261,6 +261,16 @@ export function clock(iso: string): string {
 /** HH:MM in the viewer's time zone. */
 export const localTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
+/** When something started, in the viewer's time zone: `HH:MM` today, `YYYY-MM-DD HH:MM` on an earlier day
+ *  (`kraft.takeover.since_text`, which the server's own refusal uses). */
+export function sinceTime(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  return d.toDateString() === now.toDateString() ? hm : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${hm}`;
+}
+
 /** A session's or a rollup's token columns, as the API sends them. */
 export interface TokenUse {
   tokens_in?: number | null;

@@ -469,6 +469,7 @@ describe.each<[string, () => Scenario, boolean]>([["the default sample", () => b
       "kraft-7c40": "FAILED tests/index/test_service.py::test_service - AssertionError",
       "kraft-b2e7": "FAILED tests/console/test_app.py::test_app - AssertionError",
       "kraft-6a2f": "FAILED README.md::README.md",
+      "kraft-9e14": "FAILED tests/worker/test_cli.py::test_cli - AssertionError",
       ...(!sample && { [FRESH_TITLES[0]]: "FAILED tests/forge/test_run.py::test_run - AssertionError" }),
     };
     const got = Object.fromEntries(board.flatMap((b) => {

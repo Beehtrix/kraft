@@ -77,6 +77,7 @@ def test_list_work_items_is_trimmed(wired, tmp_path):
         "current_node_id",
         "pending_gate",
         "progress",
+        "takeover",
     }
 
 
@@ -126,6 +127,16 @@ _BOARD = [
 def test_the_status_filter_rule(status, listed):
     rows = client.trim_work_items(_BOARD, status)
     assert [(r["id"], [k["id"] for k in r.get("children", [])]) for r in rows] == listed
+
+
+@pytest.mark.parametrize(
+    ("sent", "kept"),
+    [({"takeover": {"since": "t0"}}, {"since": "t0"}), ({}, None)],
+    ids=["taken-over", "an-older-server-sends-none"],
+)
+def test_a_row_keeps_its_takeover(sent, kept):
+    (row,) = client.trim_work_items([{**_ROW, "id": "t", "status": "paused", **sent}])
+    assert row["takeover"] == kept
 
 
 def test_cancelled_and_archived_items_are_reachable_on_request(wired, tmp_path):

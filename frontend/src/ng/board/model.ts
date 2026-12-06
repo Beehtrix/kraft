@@ -25,6 +25,8 @@ const GROUP: Record<DisplayStatus, GroupKey | null> = {
   needs_you: "needs", failed: "needs", paused: null, blocked: null /* by current node, in groupOf */,
   done: "done", cancelled: "done", archived: "done",
   running: "running", waiting: "running", escalated: "running", queued: "running",
+  // A person holds its session: they are working on it, so it needs nobody else.
+  taken_over: "running",
 };
 
 export function groupOf(i: Pick<WorkItem, "display_status" | "current_node_id">): GroupKey {

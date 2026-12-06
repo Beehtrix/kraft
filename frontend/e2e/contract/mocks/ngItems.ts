@@ -154,7 +154,7 @@ export function buildNgItem(sc: NgScenario, seed: number, variant: Variant, temp
     worktree_path: `/Users/dev/.kraft/run/worktrees/${id}`, head_sha: hex(seed + 77).slice(0, 40), review_head: null,
     repos: [], attachments: [], mr_ref: null, progress: null, rate_limit: null,
     escalation_threads: [], concerns: [], deferred_findings: [],
-    display_status: "running", stop: null,
+    display_status: "running", stop: null, takeover: null,
     summary: { nodes_done: 0, nodes_total: nodes.length, gates_passed: 0, step: null },
   };
 

@@ -531,6 +531,20 @@ def run_with_app(api, scenario):
     return asyncio.run(wrapper())
 
 
+def _take_lock(c, wid: str, pid_of: tuple[int, float]) -> None:
+    """A person's takeover lock on `wid`, held by the pid `pid_of` names."""
+    store.take_takeover_lock(
+        c,
+        wid,
+        pid=pid_of[0],
+        pid_start=pid_of[1],
+        session_id=f"take-{wid}",
+        resumed_from=None,
+        branch="b",
+        tip="t",
+    )
+
+
 def _create_escalation_session(
     wid: str,
     session_id: str,
@@ -629,6 +643,10 @@ def _in_state(client, repo, state: dict, **body) -> str:
             )
         if state.get("archived"):
             c.execute("UPDATE work_items SET archived_at = datetime('now') WHERE id = ?", (wid,))
+        if state.get("takeover"):
+            from support.pidfile import this_pid
+
+            _take_lock(c, wid, this_pid())
         if state.get("mr"):
             events.append(c, wid, "mr_opened", {"number": 7, "url": "u"}, node_id=state["node"])
     if state.get("worktree") and not body.get("in_place"):

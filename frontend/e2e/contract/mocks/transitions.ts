@@ -31,6 +31,7 @@ const no = (status: number, detail: string): Result => ({ status, body: { detail
  *  stop's: a pending gate needs you, a live escalation turn is escalated, a failure kind failed. */
 export function displayStatus(item: any): DisplayStatus {
   if (item.archived_at) return "archived";
+  if (item.takeover) return "taken_over";
   const shown = WORK_ITEM_TRAITS[item.status as WorkItemStatus]?.display;
   if (shown) return shown;
   if (item.pending_gate) return "needs_you";

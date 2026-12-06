@@ -100,9 +100,9 @@ def build() -> MCPServer:
         """List Kraft work items — the board. Optionally filter by one exact
         status: "paused", "active", "queued", "blocked", "waiting", "rate_limited",
         "needs_human", "completed" or "abandoned", or by one only the board's badge
-        shows: "running", "needs_you", "escalated", "failed", "done" or "cancelled".
-        A word both have ("paused", "queued", "blocked", "waiting") means the stored
-        status. Abandoned items, cancelled ones included, are listed only when you
+        shows: "running", "needs_you", "escalated", "failed", "taken_over", "done"
+        or "cancelled". A word both have ("paused", "queued", "blocked", "waiting")
+        means the stored status. Abandoned items, cancelled ones included, are listed only when you
         ask for "abandoned" or "cancelled". Returns id, title, repo,
         status, display status (the board's badge word), current node, and any
         gate waiting on a human."""

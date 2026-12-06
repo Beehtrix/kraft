@@ -138,13 +138,41 @@ def test_stop_kind_for_a_row(stored, status, gate, payload, want):
             "needs_you",
             id="kind-null",
         ),
+        # A live takeover lock (`taken_over` in the row) wins over all but archived.
+        pytest.param(
+            {"archived_at": None, "status": "paused", "taken_over": True},
+            None,
+            False,
+            None,
+            "taken_over",
+            id="taken-over-paused",
+        ),
+        pytest.param(
+            {"archived_at": None, "status": "needs_human", "taken_over": True},
+            "stuck",
+            True,
+            None,
+            "taken_over",
+            id="taken-over-beats-escalated",
+        ),
+        pytest.param(
+            {"archived_at": "t", "status": "paused", "taken_over": True},
+            None,
+            False,
+            None,
+            "archived",
+            id="archived-beats-taken-over",
+        ),
     ],
 )
 def test_display_status_branches(row, stop_kind, escalated, pending_gate, expected):
     """One case per branch of B.1 rule 1, plus the three ordering cases
     (archived-wins, gate-wins, escalated-wins) that prove the `if`s are
     checked in the stated order rather than independently."""
-    assert board.display_status(row, stop_kind, escalated, pending_gate) == expected
+    row = dict(row)
+    taken_over = row.pop("taken_over", False)
+    got = board.display_status(row, stop_kind, escalated, pending_gate, taken_over=taken_over)
+    assert got == expected
 
 
 # ── stop (B.3/B.4) and B6's rate-limit facts ───────────────────────────────

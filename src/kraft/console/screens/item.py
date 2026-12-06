@@ -64,6 +64,11 @@ LIT_S = 1.5
 LOG_POINTER = "The Log tab holds the session it failed in."
 
 
+def redraw_key(row: dict) -> tuple:
+    """What a changed row must differ in for the item to read again."""
+    return (row.get("updated_at"), tuple(row.get("actions") or ()), row.get("display_status"))
+
+
 class Item(ChainTab, MenuActions, View):
     label = "Item"
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -274,7 +279,7 @@ class Item(ChainTab, MenuActions, View):
                 newer = self._activity_newer if self.tab == "activity" else self._chain_newer
                 self.run_worker(newer, group="tab", exclusive=True)
         row = next((r for r in rows if r["id"] == self.work_item_id), None)
-        key = (row.get("updated_at"), tuple(row.get("actions") or ())) if row else None
+        key = redraw_key(row) if row else None
         if events and key == self._key:
             return
         self._read()
@@ -293,7 +298,7 @@ class Item(ChainTab, MenuActions, View):
         if item.get("id") != self.work_item_id:  # an answer for another item
             return
         self.item = item
-        self._key = (item.get("updated_at"), tuple(item.get("actions") or ()))
+        self._key = redraw_key(item)
         if self._approved and self._approved != (item["id"], item.get("pending_gate")):
             self._approved = None
             self._light()

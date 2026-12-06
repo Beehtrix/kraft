@@ -23,6 +23,7 @@ it.each([
   ["queued", item({ display_status: "queued" }), "watch", "running"],
   ["blocked", item({ display_status: "blocked", current_node_id: null }), "watch", "not_started"],
   ["escalated", item({ display_status: "escalated" }), "comment-discussion", "running"],
+  ["taken over", item({ display_status: "taken_over" }), "comment-discussion", "running"],
   ["done", item({ display_status: "done" }), "check", "done"],
   ["cancelled", item({ display_status: "cancelled", status: "abandoned" }), "circle-slash", "done"],
   ["newer server", item({ display_status: "someday" as never }), "circle-filled", "running"],
@@ -184,6 +185,11 @@ it.each([
   ["a detail with neither", item(), {}, "K-1 — implementation"],
 ])("tooltip with detail: %s", (_, it_, detail, want) => {
   expect(tooltipOf(it_, detail)).toBe(want);
+});
+
+it("tooltip: a taken-over row says so, not the stop it was taken over from", () => {
+  const taken = item({ display_status: "taken_over", takeover: { since: "2026-10-01T09:30:00Z" }, stop: { kind: "stuck", node: "implementation", reason: "changed nothing", resume_at: null } });
+  expect(tooltipOf(taken)).toMatch(/^K-1 — taken over since \d\d:\d\d$|^K-1 — taken over since \d{4}-\d\d-\d\d \d\d:\d\d$/);
 });
 
 it("tooltip: a row alone has no spend line", () => expect(tooltipOf(item())).not.toContain("Spent"));

@@ -24,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 #: The Herdr workspace every item tab lives in, and the identity a report
@@ -63,6 +64,7 @@ DEFAULT_CONFIG = {"notify": False, "kraft": "kraft"}
 STATES: dict[str, str] = {
     "running": "working",
     "escalated": "working",
+    "taken_over": "working",
     "needs_you": "blocked",
     "failed": "blocked",
     "paused": "idle",
@@ -79,6 +81,7 @@ STATES: dict[str, str] = {
 _LABELS: dict[str, str] = {
     "running": "running",
     "escalated": "helper agent",
+    "taken_over": "taken over",
     "needs_you": "needs you",
     "failed": "failed",
     "paused": "paused",
@@ -95,6 +98,18 @@ _LABELS: dict[str, str] = {
 UNKNOWN = "unknown"
 
 
+def _now() -> datetime:
+    return datetime.now()
+
+
+def _since_text(iso: str, now: datetime | None = None) -> str:
+    """Local time of a takeover: `HH:MM` today, `YYYY-MM-DD HH:MM` earlier
+    (the same rule as `kraft.takeover.since_text`; this file imports no Kraft)."""
+    t = datetime.fromisoformat(iso).astimezone()
+    today = (now or _now()).astimezone().date()
+    return t.strftime("%H:%M" if t.date() == today else "%Y-%m-%d %H:%M")
+
+
 def state_for(item: dict) -> tuple[str, str]:
     """`(herdr_state, label)` for one row of `kraft view list --json`."""
     status = item.get("display_status") or ""
@@ -104,6 +119,11 @@ def state_for(item: dict) -> tuple[str, str]:
         label = str(item["current_node_id"])
     elif status == "needs_you" and item.get("pending_gate"):
         label = str(item["pending_gate"])
+    elif status == "taken_over" and (item.get("takeover") or {}).get("since"):
+        try:
+            label = f"taken over since {_since_text(item['takeover']['since'])}"
+        except ValueError:
+            pass  # a malformed time must not break every item's reconcile
     return state, label
 
 

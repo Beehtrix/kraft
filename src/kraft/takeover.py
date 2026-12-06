@@ -20,6 +20,7 @@ import sqlite3
 import subprocess
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from kraft import escalate, events, proc_identity, store
@@ -96,9 +97,24 @@ def _latest_agent_session(db, row, node):
     return session, {t.path: t for t in node.tasks()}
 
 
+def since_text(iso: str, now: datetime | None = None) -> str:
+    """When a takeover started, in this machine's local time: `HH:MM` today,
+    `YYYY-MM-DD HH:MM` on an earlier day."""
+    t = datetime.fromisoformat(iso).astimezone()
+    today = (now or datetime.now()).astimezone().date()
+    return t.strftime("%H:%M" if t.date() == today else "%Y-%m-%d %H:%M")
+
+
 def since(lock) -> str:
-    started = lock["takeover_started_at"] or ""
-    return started[11:16] or "earlier"
+    started = lock["takeover_started_at"]
+    return since_text(started) if started else "earlier"
+
+
+def lock_live(row) -> bool:
+    """Whether the row's takeover lock is held by a CLI still running. Read-only:
+    a dead lock is left for `live` (or the start queue's sweep) to release."""
+    pid = row["takeover_pid"]
+    return pid is not None and proc_identity.identity_ok(pid, row["takeover_pid_start"])
 
 
 def _live_worker(conn: sqlite3.Connection, wid: str) -> bool:

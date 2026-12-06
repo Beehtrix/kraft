@@ -62,6 +62,8 @@ describe("headerState: every display status, from the server's fields only", () 
     ["needs_you", "budget", "NEEDS YOU", "warn", "raise", NO_ESC],
     ["needs_you", "budget", "NEEDS YOU", "warn", "retry", NO_ESC, "daily"],
     ["escalated", undefined, "ESCALATED", "warn", "retry", NO_ESC],
+    // A person holds its session: every door would 409 until they hand it back, so there is nothing to press.
+    ["taken_over", "stuck", "TAKEN OVER", "warn", null, []],
     ["failed", "failed", "FAILED", "bad", "retry", FULL],
     ["paused", undefined, "PAUSED", "muted", "resume", FULL],
     ["done", undefined, "DONE", "ok", "archive", []],
@@ -241,6 +243,8 @@ const CASES: [string, Partial<ItemDetail>, string][] = [
   // At its cap on merge-request CI: the server lists rerun_ci, which the banner and the phone bar offer beside the raise.
   ["cap on CI", { display_status: "needs_you", status: "needs_human", stop: S("cap"), worker_sessions: session("failed"), actions: serverActions("cap_on_ci") }, "cap_on_ci"],
   ["escalated", { display_status: "escalated", status: "needs_human", stop: S("stuck"), worker_sessions: session("failed") }, "escalated"],
+  // A person took its paused session over (`kraft item takeover`): the lock refuses every door.
+  ["taken over", { display_status: "taken_over", status: "paused", takeover: { since: "2026-11-27T14:02:00+00:00" }, worker_sessions: session("paused") }, "taken_over"],
   ["failed", { display_status: "failed", status: "needs_human", stop: S("failed"), worker_sessions: session("failed") }, "failed"],
   ["infra", { display_status: "failed", status: "needs_human", stop: S("infra"), worker_sessions: session("failed") }, "infra"],
   // A `ci.pipeline` wait's red or broken pipeline: the server lists rerun_ci, which the header, the card and the phone bar lead with.

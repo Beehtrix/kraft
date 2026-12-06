@@ -5,6 +5,7 @@ import { chainGraph } from "../../item/graph";
 import { detail, sliced } from "../../item/testkit";
 import { BROKEN_BASE_TEXT, FORGE_LOGIN_HINT, FORGE_ACCOUNT_SSO_HINT, FORGE_SSO_HINT, FORGE_TOKEN_HINTS } from "../../item/cause";
 import { cardOf, kebabOf, nodeSub, pairOf } from "./model";
+import { sinceTime } from "../../../format";
 
 const stop = (kind: WorkItemStop["kind"], over: Partial<WorkItemStop> = {}): WorkItemStop => ({ kind, node: "verification", resume_at: null, reason: null, ...over });
 const mk = (display_status: DisplayStatus, s: WorkItemStop | null = null, over = {}) => detail({ display_status, stop: s, ...over });
@@ -22,6 +23,8 @@ describe("pairOf (C.5): one pair, by status and stop kind", () => {
     ["running", mk("running"), [ "pause", "steer"]],
     // R11b-01: /pause and /steer refuse a live escalation; a human's Retry outranks its turn.
     ["escalated", mk("escalated"), [null, "retry"]],
+    // A person holds its session: every door would 409 until they hand it back.
+    ["taken over", mk("taken_over", stop("stuck"), { status: "needs_human", takeover: { since: "2026-11-27T14:02:00+00:00" } }), [null, null]],
     ["paused mid-chain", mk("paused"), ["steer", "resume"]],
     ["not started", mk("paused", null, { current_node_id: null }), [null, "start"]],
     ["gate", mk("needs_you", stop("gate", { node: "plan_approval" })), ["reject", "review"]],
@@ -152,6 +155,12 @@ describe("cardOf: the words of the desktop's cards, from `stop` only", () => {
     expect(cardOf(mk("failed", stop("failed", { reason: "exit 1", task: "verification.review.code_review", attempt: 2 })))).toMatchObject({ tone: "bad", title: "Failed", text: "exit 1", where: "verification › review › code_review · attempt 2" });
     expect(cardOf(mk("waiting", stop("rate_limit", { facts: { harness: "claude", fallback_allowed: ["codex"] } })))?.text).toMatch(/claude hit its rate limit/);
     expect(cardOf(mk("waiting", stop("wait")))).toMatchObject({ title: "Waiting on CI", text: undefined });
+    // A person holds its session: the desktop banner's words, and how the item comes back.
+    const since = new Date(2026, 10, 27, 14, 2).toISOString();
+    // Why it stopped stays in view while a person holds it; a paused item has no stop, so nothing extra.
+    expect(cardOf(mk("taken_over", stop("stuck", { reason: "changed nothing" }), { takeover: { since } }))?.facts).toEqual([["reason", "changed nothing"]]);
+    expect(cardOf(mk("taken_over", null, { status: "paused", takeover: { since } }))?.facts).toEqual([]);
+    expect(cardOf(mk("taken_over", stop("stuck"), { takeover: { since } }))).toMatchObject({ tone: "warn", title: "Taken over", text: `A person has this item's session open since ${sinceTime(since)}. Exiting it hands the item back; if that terminal is gone, run \`kraft item takeover w1 --release\`.`, facts: [] });
     // A parent waiting on its slices: nothing to do here, unless a slice needs the person.
     const slices = { done: 1, needs_you: 0, paused: 0, running: 1, queued: 0, dropped: 0, total: 2 };
     expect(cardOf(mk("waiting", stop("slices"), { status: "waiting", slices }))?.text).toMatch(/nothing needs doing/);
@@ -271,6 +280,8 @@ describe("nodeSub: a chain row's words", () => {
     // R11b-04: a waiting node says what it waits on, not "running".
     expect(nodeSub(graph(mk("waiting", stop("wait"))).find((n) => n.id === "verification")!).text).toMatch(/^waiting on CI/);
     expect(nodeSub(graph(mk("waiting", stop("rate_limit"))).find((n) => n.id === "verification")!).text).toMatch(/^waiting · rate limit/);
+    // A person holds its session: its node runs nothing of Kraft's, and needs nobody else.
+    expect(nodeSub(graph(mk("taken_over", stop("stuck"), { status: "needs_human" })).find((n) => n.id === "verification")!)).toMatchObject({ text: expect.stringMatching(/^taken over/), tone: "muted" });
     // Blue is running; escalated is amber, as on the board; a waiting node is neither.
     expect(nodeSub(graph(mk("running")).find((n) => n.id === "verification")!).tone).toBe("info");
     expect(nodeSub(graph(mk("escalated")).find((n) => n.id === "verification")!)).toMatchObject({ text: expect.stringMatching(/^escalated/), tone: "warn" });

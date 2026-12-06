@@ -9,8 +9,10 @@ from support.api import (
     _paused,
     _seed_session,
     _statements,
+    _take_lock,
 )
 from support.frozen import v1_frozen
+from support.pidfile import dead_pid, this_pid
 
 from kraft import events, item_paths, store
 
@@ -87,38 +89,61 @@ def test_the_list_reads_children_in_one_pass(client, repo, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("stop", "shown"),
+    ("stop", "shown", "parent_needs_you"),
     [
-        ("failed", "failed"),
-        ("escalated", "escalated"),
-        ("gate", "needs_you"),
-        ("question", "needs_you"),
-        ("active", "running"),
+        ("failed", "failed", True),
+        ("escalated", "escalated", True),
+        ("gate", "needs_you", True),
+        ("question", "needs_you", True),
+        ("active", "running", False),
+        # A person has the slice's session open: it needs no one else.
+        ("taken-over", "taken_over", False),
+        # The CLI that took it was killed: the stored stop shows again.
+        ("dead-takeover", "failed", True),
     ],
-    ids=["failure-kind", "live-escalation", "pending-gate", "non-failure-kind", "running"],
+    ids=[
+        "failure-kind",
+        "live-escalation",
+        "pending-gate",
+        "non-failure-kind",
+        "running",
+        "taken-over",
+        "dead-takeover",
+    ],
 )
-def test_a_slice_shows_its_own_stop_on_the_list_and_the_detail(client, repo, stop, shown):
+def test_a_slice_shows_its_own_stop_on_the_list_and_the_detail(
+    client, repo, stop, shown, parent_needs_you
+):
     """A slice's badge follows the rule a parent row's does: a failed slice
-    reads `failed`, one an escalation turn is working on `escalated`."""
+    reads `failed`, one an escalation turn is working on `escalated`, one a
+    person has taken over `taken_over`, which puts its parent under no one."""
     parent, (kid,) = _family(client, repo, ("paused",))
+    taker = {"taken-over": this_pid, "dead-takeover": dead_pid}.get(stop)
     with _orchestrator_db() as c, c:
         if stop == "gate":
             store.request_gate(c, kid, "plan_review", "plan")
         elif stop == "active":
             c.execute("UPDATE work_items SET status = 'active' WHERE id = ?", (kid,))
         else:
-            kind = "failed" if stop == "escalated" else stop
+            kind = "question" if stop == "question" else "failed"
             store.mark_needs_human(c, kid, "implement", "r", kind=kind)
         if stop == "escalated":
             events.append(c, kid, "escalation_message", {"session_id": "e1"})
+        if taker:
+            _take_lock(c, kid, taker())
     if stop == "escalated":
         # Its own connection: inside the block above it would wait on the lock.
         _create_escalation_session(kid, "e1", "implement")
 
     rows = {i["id"]: i for i in client.get("/api/work-items").json()["items"]}
     detail = client.get(f"/api/work-items/{parent}").json()
-    assert [k["display_status"] for k in rows[parent]["children"]] == [shown]
-    assert [k["display_status"] for k in detail["children"]] == [shown]
+    for parent_view in (rows[parent], detail):
+        assert [k["display_status"] for k in parent_view["children"]] == [shown]
+        assert [k["takeover"] is not None for k in parent_view["children"]] == [
+            shown == "taken_over"
+        ]
+        assert (parent_view["slices"]["needs_you"] > 0) is parent_needs_you
+        assert (parent_view["display_status"] == "needs_you") is parent_needs_you
 
 
 #: A chain whose implementation and verification revision wrapped in a group.

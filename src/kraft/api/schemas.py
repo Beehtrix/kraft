@@ -67,6 +67,7 @@ class WorkItemRow(_Shape):
     mr_ref: MrRef | None = None
     actions: list[str] = []
     worktree_exists: bool | None = None
+    takeover: dict[str, Any] | None = None
 
 
 class WorkItemList(_Shape):

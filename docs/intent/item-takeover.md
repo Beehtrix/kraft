@@ -95,3 +95,11 @@ WHEN a paused task whose row carries a takeover's session resumes, the system
 SHALL resume that session and SHALL tell the agent a person worked in it.
 enforced-by: tests/executor/test_steer_targets.py::test_a_paused_agent_task_resumes_its_own_session[a-takeover-left-one]
 origin: src/kraft/executor/dispatch.py §_resumable_session
+
+## REQ takeover-shows-on-every-surface
+
+IF a person holds a live takeover lock on an item, THEN the board list, the item
+detail and its children SHALL show it as `taken_over` with `takeover.since` and
+no actions, AND a dead lock SHALL show the stored badge.
+enforced-by: tests/api/test_board_display.py::test_a_takeover_shows_on_the_list_and_the_detail[live], tests/api/test_board_display.py::test_a_takeover_shows_on_the_list_and_the_detail[dead], tests/test_start_queue.py::test_tick_releases_a_takeover_whose_cli_is_gone[dead]
+origin: src/kraft/takeover.py §lock_live

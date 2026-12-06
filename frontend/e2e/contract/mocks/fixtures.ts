@@ -463,6 +463,8 @@ function buildItem(state: DisplayState, seed: number, variant: Variant): ItemBun
     // Kraft UI v2 · B1, hand-derived per case below (`board.display_status`'s
     // rules): the UI's board groups, badges and buttons read these two.
     display_status: "running", stop: null,
+    // Set only while a person holds its session (`board._takeover`); ngBoard.ts's taken-over row does.
+    takeover: null,
     // Kraft UI v2 · B13: the item page's chain pane reads these.
     summary: {
       nodes_done: Math.max(cur, 0),

@@ -551,6 +551,19 @@ def test_the_item_reads_again_only_when_shown_and_its_row_changed(board, monkeyp
     assert console.run(scenario) == (1, 1)
 
 
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ({"display_status": "running"}, {"display_status": "taken_over"}, False),
+        ({"actions": ["pause"]}, {"actions": []}, False),
+        ({"updated_at": "t"}, {"updated_at": "t"}, True),
+    ],
+    ids=["status-alone", "actions", "nothing-changed"],
+)
+def test_redraw_key(a, b, same):
+    assert (item_view.redraw_key(a) == item_view.redraw_key(b)) is same
+
+
 @pytest.mark.parametrize("again", [False, True], ids=["first-read", "same-gate-pends-again"])
 def test_approve_waits_for_the_document_it_would_approve(board, monkeypatch, again):
     """Review Focus 1: `a` is shut, and sends nothing, while the document is

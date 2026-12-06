@@ -328,6 +328,9 @@ describe("applyEvent", () => {
     ["work_item_completed", "w1", "work_item_completed", {}],
     ["work_item_cancelled", "w1", "work_item_cancelled", { reason: "r" }],
     ["work_item_queued", "w1", "work_item_queued", {}],
+    // A takeover moves only display_status, takeover and actions: no reducer patch and no updated_at bump.
+    ["takeover_started", "w1", "takeover_started", { session_id: "s1" }],
+    ["takeover_ended", "w1", "takeover_ended", { session_id: "s1" }],
     // A must-fix thread resolved elsewhere moves the approve door in `actions`.
     ["thread_updated", "w1", "thread_updated", { thread_id: "t1", state: "resolved" }],
     ["review_submitted", "w1", "review_submitted", { review_id: "r1", gate: "spec_approval", outcome: "comment" }],

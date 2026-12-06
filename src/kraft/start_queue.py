@@ -37,7 +37,7 @@ import logging
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from kraft import events, storage, store, when_free
+from kraft import events, storage, store, takeover, when_free
 from kraft.store._common import joined
 from kraft.vocab import WorkItemEvent, WorkItemStatus
 
@@ -78,6 +78,13 @@ async def tick(app) -> list[str]:
     st = app.state
     if when_free.claimed():
         return []  # an update holds the moment: nothing starts until the restart
+    # A lock whose CLI was killed is released here, so every surface hears
+    # `takeover_ended`; the board's reads only ever look.
+    for wid in st.db.read(store.takeover_locked_ids):
+        try:
+            await takeover.held(st.db, st.run_dirs, wid)
+        except Exception:  # noqa: BLE001 -- one item's sweep must not stop the queue
+            logger.exception("start queue: could not check %s's takeover", wid)
     limit = st.policy.max_concurrent if st.policy else 1
     # Before the queue: an item whose dependencies have all completed joins
     # it, and is started in this same pass when a slot is free.

@@ -13,7 +13,7 @@ import { spendLine, timeLine } from "./spend";
  *  that never started apart from one paused mid-chain. */
 export type ItemState =
   | "gate" | "question" | "budget" | "cap" | "needs_you" | "failed" | "paused" | "not_started"
-  | "running" | "waiting" | "queued" | "blocked" | "escalated" | "done" | "cancelled" | "archived" | "unknown";
+  | "running" | "waiting" | "queued" | "blocked" | "escalated" | "taken_over" | "done" | "cancelled" | "archived" | "unknown";
 
 /** Glyphs differ wherever colour differs (failed `error`, capped `stop-circle`),
  *  so no state is told by colour alone. Running is static: a spinner on every
@@ -32,6 +32,7 @@ const ICONS: Record<ItemState, string> = {
   queued: "watch",
   blocked: "watch",
   escalated: "comment-discussion",
+  taken_over: "comment-discussion",
   done: "check",
   cancelled: "circle-slash",
   archived: "archive",
@@ -39,7 +40,7 @@ const ICONS: Record<ItemState, string> = {
 };
 
 const SPLIT_STOPS = new Set(["gate", "question", "budget", "cap"]);
-const AS_IS = new Set<string>(["failed", "running", "waiting", "queued", "blocked", "escalated", "done", "cancelled", "archived"]);
+const AS_IS = new Set<string>(["failed", "running", "waiting", "queued", "blocked", "escalated", "taken_over", "done", "cancelled", "archived"]);
 
 export function stateOf(item: WorkItem): ItemState {
   const d = item.display_status;
@@ -210,7 +211,7 @@ export const questionText = (reason: string) => reason.replace(/^needs_context:\
 export function tooltipOf(item: WorkItem, detail?: Pick<WorkItemDetail, "budget_cap" | "running_time">): string {
   const reason = item.stop?.reason;
   const first = `${item.id} — ${
-    reason
+    reason && item.display_status !== "taken_over"
       ? item.stop?.kind === "question" ? questionText(reason) : reason
       : reasonTail(item) || item.display_status || item.status}`;
   if (!detail) return first;

@@ -1319,6 +1319,11 @@ def takeover_lock(conn: sqlite3.Connection, work_item_id: str) -> sqlite3.Row | 
     return row if row is not None and row["takeover_pid"] is not None else None
 
 
+def takeover_locked_ids(conn: sqlite3.Connection) -> list[str]:
+    """The items a takeover lock is on, live or not."""
+    return [r[0] for r in conn.execute("SELECT id FROM work_items WHERE takeover_pid IS NOT NULL")]
+
+
 def clear_takeover_lock(conn: sqlite3.Connection, work_item_id: str) -> None:
     conn.execute(
         "UPDATE work_items SET takeover_pid = NULL, takeover_pid_start = NULL, "

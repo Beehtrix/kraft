@@ -52,6 +52,9 @@ describe("reasonTail", () => {
       [row("failed", { current_node_id: null, stop: stop("failed", { node: undefined }) }), "failed"],
       [row("paused", { current_node_id: null, stop: stop("failed", { node: undefined }) }), "created paused"],
       [row("escalated"), "escalation running"],
+      // A person holds its session (`kraft item takeover`): when they took it, in local time.
+      [row("taken_over", { takeover: { since: new Date(2026, 8, 13, 14, 2).toISOString() } }), "taken over since 14:02"],
+      [row("taken_over", { takeover: { since: "not-a-time" } }), "taken over"],
       [row("done"), "completed"],
       [row("done", { mr_ref: { number: 139, url: "https://forge.example/mr/139" } }), "merged !139"],
       // A GitHub pull request reads #N; a GitLab merge request still reads !N (issue #1405).
@@ -97,7 +100,7 @@ describe("rowAction", () => {
     expect(a(row("needs_you", { stop: stop("checkout") }))).toEqual({ label: "Retry…", kind: "peek", tab: "overview" });
     expect(a(row("failed", { stop: stop("failed") }))).toMatchObject({ label: "Retry…", kind: "peek" });
     expect(a(row("paused"))).toEqual({ label: "Resume", kind: "resume" });
-    for (const s of ["running", "waiting", "escalated", "done", "cancelled"] as DisplayStatus[]) expect(a(row(s)), s).toBeNull();
+    for (const s of ["running", "waiting", "escalated", "taken_over", "done", "cancelled"] as DisplayStatus[]) expect(a(row(s)), s).toBeNull();
     expect(a(row("paused", { current_node_id: null }))).toBeNull();
   });
 });
@@ -129,6 +132,8 @@ describe("glyphOf and ticksOf", () => {
     expect(glyphOf(row("needs_you", { current_node_id: "plan_approval" }))).toMatchObject({ kind: "gate", state: "amber" });
     expect(glyphOf(row("failed")).state).toBe("failed");
     expect(glyphOf(row("escalated")).state).toBe("esc");
+    // A person working in its session is drawn as an escalation is: someone other than Kraft is on it.
+    expect(glyphOf(row("taken_over")).state).toBe("esc");
     expect(glyphOf(row("cancelled"))).toMatchObject({ state: "ghost", icon: "ban" });
     expect(glyphOf(row("done"))).toMatchObject({ state: "done", icon: "check" });
     expect(glyphOf(row("archived"))).toMatchObject({ state: "done", icon: "check" });
@@ -149,6 +154,8 @@ describe("glyphOf and ticksOf", () => {
     expect(states(row("running"))).toBe("ddrt");
     expect(states(row("waiting"))).toBe("ddct");
     expect(states(row("needs_you", { stop: stop("cap") }))).toBe("ddht");
+    // A person is in its session: it waits on nobody else, so its node is not hot.
+    expect(states(row("taken_over", { status: "needs_human", stop: stop("stuck") }))).toBe("ddct");
     expect(states(row("done"))).toBe("dddd");
     expect(states(row("archived"))).toBe("dddd");
     expect(ticksOf(row("done")).map((t) => t.gate)).toEqual([false, true, false, false]);

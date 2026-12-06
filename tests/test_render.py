@@ -23,6 +23,7 @@ from kraft.vocab import DisplayStatus
             (s, render.DIM)
             for s in ("paused", "waiting", "queued", "blocked", "cancelled", "archived")
         ],
+        ("taken_over", "\033[33m"),
     ],
 )
 def test_each_display_status_has_its_colour(status, code):

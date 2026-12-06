@@ -42,7 +42,8 @@ const NODE_DOOR: Record<NodeActId, ItemAction | null> = { pause: "pause", resume
 function nodeTable(item: ItemDetail, node: ApiNode, graph: ChainNode): { secondary: NodeAct | null; primary: NodeAct | null } {
   const none = { secondary: null, primary: null };
   const status = item.display_status ?? "running";
-  if (status === "done" || status === "cancelled" || status === "archived") return none;
+  // Taken over: a person holds its session, and the lock refuses every door.
+  if (status === "done" || status === "cancelled" || status === "archived" || status === "taken_over") return none;
   // Queued: /skip and /retry refuse it until it is out of the queue.
   if (status === "queued" || status === "blocked") return none;
   if (node.kind === "gate") return item.pending_gate === node.id ? { secondary: null, primary: a("review", "Review") } : none;

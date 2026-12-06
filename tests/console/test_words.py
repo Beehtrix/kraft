@@ -85,3 +85,35 @@ def test_chain_marks_find_the_current_node_inside_a_group():
         ("slices", "current"),
         ("review", "todo"),
     ]
+
+
+TAKEN_OVER = {
+    "id": "k7f2e9a0",
+    "display_status": "taken_over",
+    "takeover": {"since": "2026-10-15T14:02:00"},
+}
+
+
+@pytest.mark.parametrize(
+    ("stop", "extra"),
+    [(None, ""), ({"kind": "stuck", "reason": "changed nothing"}, "\nChanged nothing.")],
+    ids=["no-stop", "with-the-stops-reason"],
+)
+def test_a_taken_over_item_reads_as_on_the_web(stop, extra):
+    item = TAKEN_OVER | {"stop": stop}
+    assert words.status_words(item) == "Taken over"
+    assert words.banner_line(item, NOW) == (
+        "A person has this item's session open since 14:02. Exiting it hands the item back; "
+        "if that terminal is gone, run `kraft item takeover k7f2e9a0 --release`." + extra
+    )
+    assert not words.is_hot(item)
+
+
+def test_a_taken_over_banner_with_no_time_drops_the_since_part():
+    assert words.banner_line(TAKEN_OVER | {"takeover": None, "stop": None}, NOW).startswith(
+        "A person has this item's session open. Exiting it"
+    )
+
+
+def test_a_taken_over_row_with_no_time_says_no_time():
+    assert words.reason_tail(TAKEN_OVER | {"takeover": None}, NOW) == "taken over"

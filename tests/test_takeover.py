@@ -7,12 +7,13 @@ import asyncio
 import json
 import os
 import shutil
-import subprocess
-import sys
+import time
+from datetime import datetime, timedelta, timezone
 
 import psutil
 import pytest
 from support.harness import git, write
+from support.pidfile import dead_pid
 
 from kraft import executor, harness, store, takeover
 from kraft.executor import dispatch
@@ -35,14 +36,6 @@ TWO_TASKS = """
 TASK = "work.main.impl"
 LAUNCH = executor.LaunchContext(repo_entry=None)
 ME = (os.getpid(), psutil.Process().create_time())
-
-
-def _dead_pid() -> tuple[int, float]:
-    """A pid that ran and is gone, with the start time it had."""
-    proc = subprocess.Popen([sys.executable, "-c", "pass"])
-    started = psutil.Process(proc.pid).create_time()
-    proc.wait()
-    return proc.pid, started
 
 
 async def _item(item_on, *, status="paused", chain=CHAIN, session="paused", worktree=True):
@@ -312,7 +305,7 @@ async def test_only_one_of_two_concurrent_prepares_wins(item_on):
 async def test_live_releases_a_stale_lock(item_on):
     """The CLI was killed hard: the next check finds its pid gone and frees the item."""
     it = await _item(item_on)
-    await _prepare(it, pid_of=_dead_pid())
+    await _prepare(it, pid_of=dead_pid())
     assert _lock(it) is not None
 
     assert await takeover.live(it.database, it.run_dirs, it.id, harness.load(None)) is None
@@ -401,3 +394,54 @@ async def test_release_of_a_clean_return_warns_of_nothing(item_on):
     released = await takeover.release(it.database, it.run_dirs, it.id, harness.load(None))
 
     assert released.warnings == []
+
+
+@pytest.fixture
+def utc_plus_three():
+    """The machine's local zone pinned to UTC+3, so a UTC time reads differently."""
+    old = os.environ.get("TZ")
+    os.environ["TZ"] = "Etc/GMT-3"  # POSIX: the sign is inverted
+    time.tzset()
+    yield
+    if old is None:
+        del os.environ["TZ"]
+    else:
+        os.environ["TZ"] = old
+    time.tzset()
+
+
+NOW = datetime(2026, 11, 27, 18, 0, tzinfo=timezone(timedelta(hours=3)))
+
+
+@pytest.mark.parametrize(
+    ("iso", "want"),
+    [
+        pytest.param("2026-11-27T14:02:00+03:00", "14:02", id="today"),
+        pytest.param("2026-11-26T14:02:00+03:00", "2026-11-26 14:02", id="yesterday"),
+        pytest.param("2026-11-27T11:02:00+00:00", "14:02", id="utc-input"),
+    ],
+)
+def test_since_text(utc_plus_three, iso, want):
+    assert takeover.since_text(iso, now=NOW) == want
+
+
+@pytest.mark.parametrize(
+    ("started", "want"),
+    [("2026-11-26T11:02:00+00:00", "2026-11-26 14:02"), (None, "earlier")],
+    ids=["an-earlier-day-in-local-time", "no-start-recorded"],
+)
+def test_the_refusal_says_since_when_in_local_time(utc_plus_three, started, want):
+    assert takeover.since({"takeover_started_at": started}) == want
+
+
+@pytest.mark.parametrize(
+    ("pid", "want"),
+    [
+        pytest.param((None, None), False, id="no-lock"),
+        pytest.param(ME, True, id="this-process"),
+        pytest.param("dead", False, id="dead-pid"),
+    ],
+)
+def test_lock_live(pid, want):
+    pid, start = dead_pid() if pid == "dead" else pid
+    assert takeover.lock_live({"takeover_pid": pid, "takeover_pid_start": start}) is want

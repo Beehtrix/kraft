@@ -10,6 +10,8 @@ import math
 import re
 from datetime import datetime
 
+from kraft import takeover
+
 #: The board's groups, in order, with their headings (`STATUS_GROUPS`).
 GROUPS = (
     ("needs", "Needs you"),
@@ -30,6 +32,7 @@ _GROUP = {
     "running": "running",
     "waiting": "running",
     "escalated": "running",
+    "taken_over": "running",
     "queued": "running",
 }
 
@@ -244,6 +247,11 @@ def _tail(row: dict, stop: dict, node: str, now: float) -> str:
             return "waiting on another item"
         case "escalated":
             return "escalation running"
+        case "taken_over":
+            since = (row.get("takeover") or {}).get("since")
+            if not since:
+                return "taken over"
+            return f"taken over since {takeover.since_text(since, datetime.fromtimestamp(now))}"
         case "done":
             mr = row.get("mr_ref")
             return f"merged {mr_ref_text(mr)}" if mr else "completed"
@@ -487,9 +495,19 @@ def banner_of(item: dict) -> dict | None:
     return {**words, "name": named(nodes, node) if node else ""}
 
 
-def banner_line(item: dict) -> str | None:
+def banner_line(item: dict, now: float | None = None) -> str | None:
     """The stop banner (spec §7.2): the server's reason and the way on, in
     `banner_of`'s words and each kind's frame, as the web draws it."""
+    if item.get("display_status") == "taken_over":
+        since = (item.get("takeover") or {}).get("since")
+        at = None if now is None else datetime.fromtimestamp(now)
+        held = f" since {takeover.since_text(since, at)}" if since else ""
+        reason = (item.get("stop") or {}).get("reason")
+        return (
+            f"A person has this item's session open{held}. Exiting it hands the item "
+            f"back; if that terminal is gone, run `kraft item takeover {item['id']} --release`."
+            + (f"\n{sentence(reason)}" if reason else "")
+        )
     banner = banner_of(item)
     if banner is None:
         return None

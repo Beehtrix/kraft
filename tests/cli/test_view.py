@@ -15,7 +15,15 @@ from kraft.vocab import WorkItemStatus
 
 def test_the_list_filter_offers_the_stored_then_the_display_only_statuses():
     stored = tuple(s.value for s in WorkItemStatus)
-    display_only = ("done", "cancelled", "running", "needs_you", "escalated", "failed")
+    display_only = (
+        "done",
+        "cancelled",
+        "running",
+        "needs_you",
+        "escalated",
+        "failed",
+        "taken_over",
+    )
     assert view.STATUSES == (*stored, *display_only)
 
 

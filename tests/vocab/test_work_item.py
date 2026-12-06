@@ -105,6 +105,7 @@ def test_every_display_status_is_reachable_from_the_table_or_the_stop_rules():
         DisplayStatus.ESCALATED,
         DisplayStatus.FAILED,
         DisplayStatus.ARCHIVED,
+        DisplayStatus.TAKEN_OVER,
     }
     assert from_table | from_rules == set(DisplayStatus)
 
@@ -206,6 +207,7 @@ BUDGET = {**STOPPED_ON, "budget_stop": True, "raisable": True}
             F(NH, started=True, question=True, chainless=True),
             "escalate complete cancel abandon",
         ),
+        (F(S.PAUSED, **STOPPED_ON, agent_paused=True, taken_over=True), ""),
     ],
     ids=[
         "budget-closes-escalate",
@@ -229,6 +231,7 @@ BUDGET = {**STOPPED_ON, "budget_stop": True, "raisable": True}
         "unmet-dependency-opens-unblock",
         "chainless-closes-resume-and-steer",
         "chainless-question-keeps-escalate",
+        "taken-over",
     ],
 )
 def test_open_doors_reads_the_second_facts(facts, want):

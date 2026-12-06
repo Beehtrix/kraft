@@ -443,6 +443,9 @@ export interface WorkItem {
   dependencies?: { id: string; title: string; status: WorkItemStatus; met: boolean }[];
   /** The board's status badge (Kraft UI v2 · B1). */
   display_status?: DisplayStatus;
+  /** Set while a person holds the item's session (`kraft item takeover`) and its CLI still runs: when they took it,
+   *  UTC. Null otherwise, a dead lock included; absent from an older server. */
+  takeover?: { since: string } | null;
   /** The item actions the server admits now (`vocab.work_item.open_doors`),
    *  list and detail. A surface offers a door only when its verb is here;
    *  absent from a server older than it, where the UI keeps its own reading

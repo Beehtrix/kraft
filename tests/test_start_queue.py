@@ -18,6 +18,7 @@ from support.api import (
     _post_default,
     _set_status,
     _status_of,
+    _take_lock,
 )
 from support.api import (
     _orchestrator_db as _db,
@@ -26,6 +27,7 @@ from support.api import (
     _queue_tick as _tick,
 )
 from support.harness import IN_PLACE, v1_named_chain
+from support.pidfile import dead_pid, this_pid
 
 from kraft import start_queue, storage
 
@@ -658,3 +660,58 @@ def test_max_concurrent_slices_holds_back_a_childs_start(client, repo, cap, sibl
     assert (
         client.portal.call(lambda: start_queue._held_by_siblings(client.app.state, kids[1])) is held
     )
+
+
+@pytest.mark.parametrize(
+    ("taker", "claimed", "released"),
+    [(dead_pid, False, True), (this_pid, False, False), (dead_pid, True, False)],
+    ids=["dead", "live", "claimed"],
+)
+def test_tick_releases_a_takeover_whose_cli_is_gone(
+    client, repo, quiet, monkeypatch, taker, claimed, released
+):
+    """A lock whose CLI was killed is released by the tick, once, and says so;
+    a running CLI's lock stays, and nothing is swept while an update holds."""
+    from kraft import when_free
+
+    wid = _in_state(client, repo, DOORS["states"]["failed_agent"])
+    with _db() as c, c:
+        _take_lock(c, wid, taker())
+    monkeypatch.setattr(when_free, "_claimed", claimed)
+
+    _tick(client)
+    _tick(client)
+
+    with _db() as c:
+        held = c.execute("SELECT takeover_pid FROM work_items WHERE id = ?", (wid,)).fetchone()[0]
+    ended = [
+        e
+        for e in client.get(f"/api/work-items/{wid}/events").json()
+        if e["type"] == "takeover_ended"
+    ]
+    assert (held is None, len(ended)) == (released, int(released))
+
+
+def test_a_takeover_sweep_that_fails_leaves_the_next_one_and_the_queue_going(
+    client, repo, quiet, monkeypatch
+):
+    from kraft import takeover
+
+    bad, good = (_in_state(client, repo, DOORS["states"]["failed_agent"]) for _ in "ab")
+    with _db() as c, c:
+        for wid in (bad, good):
+            _take_lock(c, wid, dead_pid())
+    real = takeover.held
+
+    async def held(db, run_dirs, wid):
+        if wid == bad:
+            raise RuntimeError("boom")
+        return await real(db, run_dirs, wid)
+
+    monkeypatch.setattr(takeover, "held", held)
+
+    assert _tick(client) == []
+
+    with _db() as c:
+        lock = "SELECT takeover_pid FROM work_items WHERE id = ?"
+        assert [c.execute(lock, (w,)).fetchone()[0] is None for w in (bad, good)] == [False, True]

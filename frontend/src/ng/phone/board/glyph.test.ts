@@ -14,6 +14,7 @@ describe("a phone row's glyph says the state, not the node kind (PH-11)", () => 
     ["a running item at a multi-step node", row("running"), "circle-dot"],
     ["a paused item", row("paused"), "pause"],
     ["an escalation", row("escalated"), "siren"],
+    ["a person in its session", row("taken_over", "stuck"), "terminal"],
     ["a done item", row("done"), "check"],
   ])("%s", (_, item, icon) => {
     const g = stateGlyph(item);

@@ -29,6 +29,13 @@ describe("Announcer", () => {
     expect(a.consider(question)).toBeDefined();
   });
 
+  it("a takeover in between does not re-announce the same stop", () => {
+    const a = new Announcer(() => "all");
+    expect(a.consider(question)).toBeDefined();
+    a.consider(item({ display_status: "taken_over" }));
+    expect(a.consider(question)).toBeUndefined();
+  });
+
   it("an escalation in between does not re-announce the same stop", () => {
     const a = new Announcer(() => "all");
     expect(a.consider(question)).toBeDefined();
@@ -54,7 +61,7 @@ describe("Announcer", () => {
     expect(new Announcer(() => "all").consider(failed)).toMatchObject({ kind: "needs" });
   });
 
-  it.each<DisplayStatus>(["paused", "escalated", "queued", "running", "waiting", "blocked", "done", "cancelled"])("%s never toasts", (d) => {
+  it.each<DisplayStatus>(["paused", "escalated", "taken_over", "queued", "running", "waiting", "blocked", "done", "cancelled"])("%s never toasts", (d) => {
     expect(new Announcer(() => "all").consider(item({ display_status: d }))).toBeUndefined();
   });
 

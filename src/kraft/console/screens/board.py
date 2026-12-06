@@ -75,7 +75,7 @@ def bar_of(row: dict) -> str:
     status = row.get("display_status")
     if status == "failed":
         return "$error"
-    if status == "escalated":
+    if status in ("escalated", "taken_over"):
         return "$warning"
     if status in ("waiting", "queued") or (
         status in ("paused", "blocked") and row.get("current_node_id")
@@ -589,7 +589,7 @@ class Board(View):
             waits = [d for d in item.get("dependencies") or [] if not d.get("met")]
             say(tail_words, *(["It comes after:"] if waits else []))
             say(*(f"  {d['id'][:8]}  {d.get('status')}  {d.get('title')}" for d in waits))
-        elif status in ("running", "waiting", "escalated"):
+        elif status in ("running", "waiting", "escalated", "taken_over"):
             self.query_one("#peek-work", Working).show_item(item)
             await self._follow(item, body)
         else:

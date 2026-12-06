@@ -33,7 +33,7 @@ import { APPLY_AND_START, DRAFT_HOLDS_CHANGES, BUDGET_IN_DOLLARS, BUDGET_RAN_OUT
 import { Badge } from "../ui/Badge";
 import { IN_YOUR_CHECKOUT } from "../../board/sharedWords";
 
-const TAG_TONE = { running: "info", waiting: "muted", queued: "muted", blocked: "muted", escalated: "warn", needs_you: "warn", failed: "bad", paused: "muted", done: "ok", cancelled: "muted", archived: "muted" } as const;
+const TAG_TONE = { running: "info", waiting: "muted", queued: "muted", blocked: "muted", escalated: "warn", taken_over: "warn", needs_you: "warn", failed: "bad", paused: "muted", done: "ok", cancelled: "muted", archived: "muted" } as const;
 
 /** The session whose log the screen previews: the latest work session on the node the item stands on. */
 export function currentSession(item: ItemDetail): WorkerSession | null {
