@@ -17,6 +17,8 @@ export const REREAD_EVENTS: ReadonlySet<EventType> = new Set<EventType>([
   "work_item_abandoned",
   "gate_approved",
   "gate_rejected",
+  // A retry closed the gate: the pending gate and Approve go.
+  "gate_superseded",
   "work_item_blocked_by_dependency",
   "paused_by_broken_base",
   "work_item_archived",

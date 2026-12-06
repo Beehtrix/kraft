@@ -297,6 +297,10 @@ export const useStore = create<State>((set, get) => ({
           return { ...base, ...patchItem(s, id, (w) => ({ ...w, pending_gate: null, status: "active" })) };
         case "gate_rejected":
           return { ...base, ...patchItem(s, id, (w) => ({ ...w, pending_gate: null, rejectNote: p.note })) };
+        case "gate_superseded":
+          // A retry re-runs what the gate reviewed and closes it (the server's
+          // `kraft.vocab.GATE_CLOSED`): the walk asks it again when it gets there.
+          return { ...base, ...patchItem(s, id, (w) => ({ ...w, pending_gate: null })) };
         case "node_skipped":
           // store.skip_node sets the row active in the same transaction, and a
           // skip closes a pending gate as approve and reject do (the server's

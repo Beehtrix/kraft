@@ -65,6 +65,7 @@ export function eventLine(e: KraftEvent, nodes?: Nodes, before?: KraftEvent): st
     case "gate_requested": return `${gate} is waiting for you`;
     case "gate_approved": return `${gate} · ${p.by === "agent" || p.by === "kraft" ? "passed on its own" : "approved by you"}`;
     case "gate_rejected": return `${gate} · rejected${p.note ? `: ${cut(s(p.note), 50)}` : ""}`;
+    case "gate_superseded": return `${gate} · closed by a retry`;
     // A checks-first reviewer's outcome; any other skip reason keeps the type's own words.
     case "gate_auto_review_skipped":
       if (p.reason === "passed") return `${gate} · reviewer: ready for you`;
@@ -190,8 +191,8 @@ export function recent(events: KraftEvent[], nodes?: Nodes): RecentLine[] {
       // The item's end, when its last node just finished, is that node's line; when a person marked it complete, theirs.
       if (e.type === "work_item_completed" && (out.at(-1)?.e.type === "node_completed" || out.at(-1)?.e.type === "work_item_manually_completed")) continue;
       // A decision answers the request: the wait is over and the line that said so goes (CG-3).
-      // A skip answers it too (R14b-05): the gate was passed without a decision.
-      if (e.type === "gate_approved" || e.type === "gate_rejected" || e.type === "node_skipped") drop((x) => !(x.e.type === "gate_requested" && (s(x.e.payload?.gate) || x.node) === (s(p.gate) || node)));
+      // A skip answers it too (R14b-05): the gate was passed without a decision. So does a retry that closed it.
+      if (e.type === "gate_approved" || e.type === "gate_rejected" || e.type === "node_skipped" || e.type === "gate_superseded") drop((x) => !(x.e.type === "gate_requested" && (s(x.e.payload?.gate) || x.node) === (s(p.gate) || node)));
       out.push({ e, node, line });
     }
   }

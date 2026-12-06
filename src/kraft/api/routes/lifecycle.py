@@ -63,6 +63,7 @@ from kraft.vocab import (
     ChainEvent,
     EscalationEvent,
     ForgeEvent,
+    GateEvent,
     LimitEvent,
     StopKind,
     Verb,
@@ -1907,6 +1908,18 @@ async def retry_work_item(wid: str, body: Retry, request: Request):
     return {**out, "sandbox": sandbox} if sandbox is not None else out
 
 
+def _claim_closing_the_gate(c, wid: str, limit) -> bool:
+    """Claim the item for a retry and, in the same write, close the gate it
+    waits at: the retry re-runs what the gate reviewed, and the walk asks the
+    gate again when it gets there. Left open, the gate could be approved
+    during the re-run, and the approve door cancels the walk to do it."""
+    if not store.claim_for_run(c, wid, from_statuses=admitting(Verb.RETRY), limit=limit):
+        return False
+    if gate := gates.pending_gate(None, wid, events.read_after(c, 0, wid)):
+        events.append(c, wid, GateEvent.SUPERSEDED, {"gate": gate, "by": "retry"})
+    return True
+
+
 async def _retry(wid: str, body: Retry, request: Request):
     from kraft.api.routes.gates import _decided_by  # local: it imports this module
 
@@ -2132,9 +2145,7 @@ async def _retry(wid: str, body: Retry, request: Request):
         reason="retry claimed this item but could not start a walk",
         handed_off=lambda: deps.task_is_live(request.app, wid),
     ):
-        claimed = await st.db.write(
-            lambda c: store.claim_for_run(c, wid, from_statuses=admitting(Verb.RETRY), limit=limit)
-        )
+        claimed = await st.db.write(lambda c: _claim_closing_the_gate(c, wid, limit))
         if not claimed:
             if holder := st.db.read(lambda c: store.checkout_holder(c, wid)):
                 return await queued_answer(

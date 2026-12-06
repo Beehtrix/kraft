@@ -891,6 +891,14 @@ A retry SHALL reopen every gate in its invalidated downstream scope. Gate
 decisions before the retry target SHALL remain in effect.
 enforced-by: tests/store/test_forks.py::test_retry_reopens_downstream_gates_only, tests/executor/test_retry_scopes.py::test_node_retry_reruns_that_node_and_later_work, tests/executor/test_retry_scopes.py::test_a_retry_after_a_gate_keeps_its_decision
 
+## REQ a-retry-closes-the-gate-it-waits-at
+
+WHEN a retry claims an item that waits at a gate, the system SHALL close that
+gate in the same write, so that a door that checks for a pending gate after the
+claim finds none until the walk asks it again.
+enforced-by: tests/api/test_retry_paths.py::test_a_retry_at_a_pending_gate_closes_it
+origin: src/kraft/api/routes/lifecycle.py §_claim_closing_the_gate
+
 ## REQ retry-overrides-are-policy-bounded
 
 An operator MAY change task configuration or policy for a retry when the

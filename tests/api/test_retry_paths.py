@@ -73,6 +73,26 @@ def test_a_retry_hands_its_target_to_the_fork(client, repo, retried, body, path,
     assert (target and target.path, target and target.scope.value) == (path, scope)
 
 
+def test_a_retry_at_a_pending_gate_closes_it(client, repo, retried):
+    """The retry re-runs what the gate reviewed, and the walk asks the gate
+    again when it gets there. Until then nothing may approve it: the approve
+    door cancels a live walk, so an approval during the re-run would let the
+    unverified work past the gate."""
+    from .test_skip import _at_spec_approval
+
+    wid = _at_spec_approval(client, repo)
+
+    assert client.post(f"/api/work-items/{wid}/retry", json={"path": "spec"}).status_code == 200
+
+    evts = _poll_events(client, wid, "gate_superseded")
+    assert [e["payload"] for e in evts if e["type"] == "gate_superseded"] == [
+        {"gate": "spec_approval", "by": "retry"}
+    ]
+    assert client.get(f"/api/work-items/{wid}").json()["pending_gate"] is None
+    r = client.post(f"/api/work-items/{wid}/gates/spec_approval/approve", json={})
+    assert r.status_code == 409 and "is not pending" in r.text
+
+
 @pytest.mark.parametrize(
     ("kind", "capped", "fixed", "path"),
     [

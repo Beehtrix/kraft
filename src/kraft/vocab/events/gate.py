@@ -14,6 +14,7 @@ class GateEvent(StrEnum):
     REQUESTED = "gate_requested"
     APPROVED = "gate_approved"
     REJECTED = "gate_rejected"
+    SUPERSEDED = "gate_superseded"
     REOPENED = "gate_reopened"
     AUTO_REVIEW_STARTED = "gate_auto_review_started"
     AUTO_REVIEW_SKIPPED = "gate_auto_review_skipped"
@@ -39,6 +40,8 @@ GATE_EVENT_TRAITS = total(
         GateEvent.REQUESTED: _PLAIN,
         GateEvent.APPROVED: EventTraits(run_boundary=True, closes_gate=True),
         GateEvent.REJECTED: EventTraits(run_boundary=True, closes_gate=True),
+        # A run that re-does what the gate reviewed: it asks the gate again when it gets there.
+        GateEvent.SUPERSEDED: EventTraits(closes_gate=True),
         GateEvent.REOPENED: _PLAIN,
         GateEvent.AUTO_REVIEW_STARTED: _PLAIN,
         GateEvent.AUTO_REVIEW_SKIPPED: _PLAIN,

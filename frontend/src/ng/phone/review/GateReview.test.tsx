@@ -213,9 +213,13 @@ describe("Approve (F.3)", () => {
     expect(await screen.findByText("Approving starts verification · no gate after this")).toBeInTheDocument();
   });
 
-  it("shows the outcome, not a greyed Approve, once the item is not waiting at this gate", async () => {
-    mount(gateItem({ pending_gate: "other_gate" }), "/work-items/w1/review?gate=plan_approval");
-    expect(await screen.findByText("This item is not waiting at this gate.")).toBeInTheDocument();
+  it.each([
+    ["no decision", [], "This item is not waiting at this gate."],
+    // A retry closed the gate: it comes up again, which an old round's decision would hide.
+    ["a retry closed it", [{ seq: 1, work_item_id: "w1", type: "gate_superseded", payload: { gate: "plan_approval", by: "retry" }, node_id: "plan_approval", created_at: "2026-09-13T09:00:00Z" }], "Closed by a retry. It comes up again when the retried work reaches it."],
+  ])("shows the outcome, not a greyed Approve, once the item is not waiting at this gate: %s", async (_name, events, outcome) => {
+    mount(gateItem({ pending_gate: "other_gate" }), "/work-items/w1/review?gate=plan_approval", { "GET /work-items/w1/events": [200, events] });
+    expect(await screen.findByText(outcome)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Request changes" })).toBeNull();
     expect(screen.queryByText(/^Approving /)).toBeNull();

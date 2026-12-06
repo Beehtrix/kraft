@@ -70,6 +70,7 @@
           "gate_rejected",
           "gate_reopened",
           "gate_requested",
+          "gate_superseded",
           "join_handler_resumed",
           "join_leftovers_removed",
           "judge_verdict",

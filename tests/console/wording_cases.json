@@ -631,6 +631,7 @@
     { "name": "gate-named-by-its-id-not-its-document", "event": { "type": "gate_approved", "node_id": "sign_off", "payload": { "gate": "sign_off", "by": "human" } }, "line": "approve sign off · approved by you" },
     { "name": "a-gate-node-named-from-the-chain", "event": { "type": "node_skipped", "node_id": "spec_approval", "payload": {} }, "line": "approve spec skipped" },
     { "name": "rejected-without-a-note", "event": { "type": "gate_rejected", "node_id": "spec_approval", "payload": {} }, "line": "approve spec · rejected" },
+    { "name": "superseded-by-a-retry", "event": { "type": "gate_superseded", "node_id": "spec_approval", "payload": { "gate": "spec_approval", "by": "retry" } }, "line": "approve spec · closed by a retry" },
     { "name": "reopened-by-the-retry", "event": { "type": "gate_reopened", "node_id": "spec_approval", "payload": { "gate": "spec_approval", "reason": "retry" } }, "line": "approve spec · reopened by the retry" },
     { "name": "reopened-after-a-conflict", "event": { "type": "gate_reopened", "node_id": "sign_off", "payload": { "gate": "sign_off", "reason": "conflict_resolved" } }, "line": "approve sign off · reopened after a conflict was resolved" },
     { "name": "reopened-after-a-base-change", "event": { "type": "gate_reopened", "node_id": "sign_off", "payload": { "gate": "sign_off", "reason": "base_changed" } }, "line": "approve sign off · reopened after a base change" },
