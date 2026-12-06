@@ -24,7 +24,7 @@ from kraft.adapters import forge
 from kraft.automated_review import CheckReviewer, as_reviewers
 
 from .nodes import forge_node
-from .test_run_chain import _multi_repo_item, _run_task, _with_origin
+from .test_run_chain import RED, _multi_repo_item, _run_task, _with_origin
 
 _BOT = {"bot": "coderabbitai"}
 _TASK_BOT = {"bot": "task-bot"}
@@ -584,28 +584,46 @@ _FLAGGED = {
 
 
 @pytest.mark.parametrize(
-    "verdicts, launched",
+    "verdicts, launched, ci, clocks",
     [
         # The triage flags a comment: the fix loop's repair runs, the node is
         # measured again, and the second triage finds nothing more to change.
-        ([[_FLAGGED], []], ["triage", "repair", "triage"]),
+        ([[_FLAGGED], []], ["triage", "repair", "triage"], None, [10, 63]),
         # The triage declines everything: the node completes with no repair.
-        ([[]], ["triage"]),
+        ([[]], ["triage"], None, [10, 63]),
+        # CI is red: `on_failure` repairs it, and its re-measure collects the
+        # settled bot at once and passes with the triage's finding, which still
+        # reaches the fix loop from that same walk.
+        (
+            [[_FLAGGED], []],
+            ["repair_checks", "triage", "repair", "triage"],
+            ["failed", "success"],
+            [63],
+        ),
     ],
-    ids=["flagged", "declined"],
+    ids=["flagged", "declined", "flagged-after-a-ci-repair"],
 )
-async def test_a_triaged_bot_comment_reaches_the_fix_loop(rig, verdicts, launched):
+async def test_a_triaged_bot_comment_reaches_the_fix_loop(
+    rig, monkeypatch, verdicts, launched, ci, clocks
+):
     thread = _feedback(_A, 1, threads=["a1"])
+    red = {"ci_states": list(ci), "ci_failed_jobs": [*RED, ()]} if ci else {}
     await rig(
-        _review_node(30, reviewers=(_A,), loop=True), forge.FakeForge(feedback_script=[[thread]])
+        _review_node(30, reviewers=(_A,), loop=True, watch_ci=bool(ci)),
+        forge.FakeForge(feedback_script=[[thread]], **red),
     )
+    if ci:
+        # The watching wait pushes on the real clock; read the bot against the frozen one.
+        monkeypatch.setattr(waits, "pushed_at", lambda *_, **__: None)
     rig.verdicts = list(verdicts)
 
-    rig.clock(10)
-    assert await rig.walk() == "waiting"
-    rig.clock(63)
+    *parked, last = clocks
+    for at in parked:
+        rig.clock(at)
+        assert await rig.walk() == "waiting"
+    rig.clock(last)
     assert await rig.walk() == "completed"
 
-    # Bot feedback reaches the fix loop as the triage's findings, so the node's
-    # `on_failure` (for a failed check) never runs for it.
+    # Bot feedback reaches the fix loop as the triage's findings: the node's
+    # `on_failure` runs only for the red check, never for the feedback.
     assert [path.rsplit(".", 1)[-1] for path in rig.triaged] == launched
