@@ -5,8 +5,8 @@ new agent is one YAML file declaring only what ACP cannot tell Kraft. This capab
 entry, where an ACP launch may and may not go, and what the client and its log promise.
 
 ## REQ acp-entry-declares-only-what-acp-cannot-tell
-The system SHALL load a `kind: acp` harness file from its command, `reports`, `asks_everything`, `tool_names`, `always_deny`, `settles_itself`, `options`, `launch_env`, `network`, `proxy_aware`, `credentials` and `min_version`, and SHALL refuse one that carries a `kind: cli`-only key.
-enforced-by: tests/acp/test_entry.py::test_an_acp_entry_loads_with_the_capabilities_kraft_reads, tests/acp/test_entry.py::test_a_malformed_acp_entry_is_refused_naming_the_key[capabilities-given], tests/acp/test_entry.py::test_a_malformed_acp_entry_is_refused_naming_the_key[permission-hook], tests/acp/test_entry.py::test_a_command_given_as_one_string_is_one_word_not_split, tests/acp/test_entry.py::test_a_malformed_acp_entry_is_refused_naming_the_key[settles-itself-not-a-list], tests/acp/test_entry.py::test_a_malformed_acp_entry_is_refused_naming_the_key[interactive]
+The system SHALL load a `kind: acp` harness file from its command, `reports`, `asks_everything`, `tool_names`, `always_deny`, `settles_itself`, `options`, `interactive`, `launch_env`, `network`, `proxy_aware`, `credentials` and `min_version`, and SHALL refuse one that carries a `kind: cli`-only key.
+enforced-by: tests/acp/test_entry.py::test_an_acp_entry_loads_with_the_capabilities_kraft_reads, tests/acp/test_entry.py::test_a_malformed_acp_entry_is_refused_naming_the_key[capabilities-given], tests/acp/test_entry.py::test_a_malformed_acp_entry_is_refused_naming_the_key[permission-hook], tests/acp/test_entry.py::test_a_command_given_as_one_string_is_one_word_not_split, tests/acp/test_entry.py::test_a_malformed_acp_entry_is_refused_naming_the_key[settles-itself-not-a-list], tests/acp/test_entry.py::test_a_malformed_acp_entry_is_refused_naming_the_key[interactive-via-without-its-prefix], tests/acp/test_entry.py::test_an_acp_entry_takes_an_interactive_block_for_takeover
 origin: src/kraft/acp/entry.py
 
 ## REQ acp-entry-reports-are-tokens-or-cost

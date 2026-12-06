@@ -8,3 +8,5 @@ asks_everything:
 tool_names: { read: Read, write: Write, edit: Edit, shell: Bash, glob: Glob, grep: Grep, webfetch: WebFetch }
 options:
   model: { config: model }
+# No `interactive:`: takeover refuses this entry until the command that resumes an ACP session
+# in OpenCode's own interface has been checked against a real opencode.

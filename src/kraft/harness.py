@@ -48,7 +48,6 @@ BUNDLED = Path(__file__).parent / "harnesses"
 KINDS = ("cli", "acp")
 
 #: The keys a `kind: acp` entry refuses when set: ACP tells Kraft these at `initialize`.
-#: `interactive` too: takeover would resume the session outside Kraft's client and its gate.
 CLI_ONLY = (
     "capabilities",
     "command_resume",
@@ -57,7 +56,6 @@ CLI_ONLY = (
     "container_permission_mode",
     "unhooked_tools",
     "config_dir",
-    "interactive",
 )
 
 #: Every capability Kraft knows how to ask for. A harness answers these; it
@@ -428,7 +426,8 @@ class Harness:
                     f"{where}: {key!r} is not available on kind 'acp': an ACP agent tells "
                     "Kraft what it can do at initialize; an entry declares only command, "
                     "reports, asks_everything, tool_names, always_deny, settles_itself, "
-                    "options, launch_env, network, proxy_aware, credentials and min_version"
+                    "options, interactive, launch_env, network, proxy_aware, credentials and "
+                    "min_version"
                 )
         given = {k: v for k in AcpOnlyInput.model_fields if (v := getattr(parsed, k)) is not None}
         try:
@@ -460,6 +459,9 @@ class Harness:
             credentials=tuple(parsed.credentials),
             min_version=parsed.min_version,
             acp=entry,
+            # Takeover runs the agent's own CLI on the ACP session id, outside Kraft's
+            # client and its gate: the person is the policy, as on a cli takeover.
+            interactive=_interactive(parsed.interactive, where),
         )
 
     def managed_credentials(
@@ -922,6 +924,11 @@ def build_argv(
     return argv
 
 
+def no_takeover(h: Harness) -> str:
+    """Why takeover refuses a harness with no `interactive:` block."""
+    return f"takeover isn't supported for {h.id} yet: its harness file declares no `interactive:`"
+
+
 def build_interactive_argv(h: Harness, *, session_id: str, resume: str | None) -> list[str]:
     """The command line a person's own terminal runs for `kraft item takeover`.
 
@@ -932,7 +939,7 @@ def build_interactive_argv(h: Harness, *, session_id: str, resume: str | None) -
     """
     i = h.interactive
     if i is None:
-        raise HarnessError(f"takeover isn't supported for {h.id} yet")
+        raise HarnessError(no_takeover(h))
     if resume is not None and i.resume is None:
         raise HarnessError(f"{h.id} can't resume a session interactively")
     via_prefix = resume is not None and i.resume is not None and i.resume.via == "command_resume"

@@ -11,7 +11,7 @@ IF an item is not paused or needs_human, runs in a sandbox, ran its step on a
 remote worker, uses a harness with no `interactive:` block, has no agent
 session on its current node, has several agent tasks side by side in the
 step, or has no worktree on disk, THEN the system SHALL refuse the takeover and take no lock.
-enforced-by: tests/test_takeover.py::test_prepare_refuses[wrong-status], tests/test_takeover.py::test_prepare_refuses[sandboxed], tests/test_takeover.py::test_prepare_refuses[remote], tests/test_takeover.py::test_prepare_refuses[no-interactive-block], tests/test_takeover.py::test_prepare_refuses[no-session], tests/test_takeover.py::test_prepare_refuses[several-tasks], tests/test_takeover.py::test_prepare_refuses[no-worktree]
+enforced-by: tests/test_takeover.py::test_prepare_refuses[wrong-status], tests/test_takeover.py::test_prepare_refuses[sandboxed], tests/test_takeover.py::test_prepare_refuses[remote], tests/test_takeover.py::test_prepare_refuses[no-interactive-block], tests/test_takeover.py::test_prepare_refuses[acp-without-interactive], tests/test_takeover.py::test_prepare_refuses[no-session], tests/test_takeover.py::test_prepare_refuses[several-tasks], tests/test_takeover.py::test_prepare_refuses[no-worktree]
 origin: src/kraft/takeover.py §prepare
 
 ## REQ takeover-refuses-while-something-else-drives-the-worktree
@@ -36,6 +36,16 @@ the person's session as a fork of it under an id Kraft minted, and otherwise
 SHALL start a fresh session under that id.
 enforced-by: tests/test_takeover.py::test_prepare_forks_the_paused_session, tests/test_takeover.py::test_prepare_starts_fresh_when_nothing_is_resumable, tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[forks], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[fresh]
 origin: src/kraft/takeover.py §prepare
+
+## REQ takeover-opens-an-acp-session-in-the-agents-own-cli
+
+WHEN the item's task ran on a `kind: acp` harness whose entry declares
+`interactive:`, the system SHALL start the person's session in the agent's own
+CLI, resuming the session id Kraft's ACP client logged, outside that client
+and its permission gate, and SHALL record the new session for the next resume
+as it does for a `kind: cli` harness.
+enforced-by: tests/test_takeover.py::test_prepare_forks_an_acp_session_in_the_agents_own_cli, tests/test_takeover.py::test_release_records[acp-forked-and-written], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[acp-forks], tests/acp/test_entry.py::test_an_acp_entry_takes_an_interactive_block_for_takeover
+origin: src/kraft/harness.py §Harness._from_acp
 
 ## REQ takeover-frees-a-lock-whose-cli-is-gone
 

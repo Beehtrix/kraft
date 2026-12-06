@@ -19,3 +19,11 @@ settles_itself: [Read, Bash, ToolSearch]
 options:
   model:  { config: model }
   effort: { config: effort }
+# `kraft item takeover`: the bridge's ACP session id is Claude Code's own session id, and its
+# transcript is in $CLAUDE_CONFIG_DIR (default ~/.claude), under projects/, as a `claude` session's
+# is. So a person forks it with their own `claude`, outside Kraft's client and its gate.
+interactive:
+  command: [claude]
+  resume: { cli: ["--resume", "{value}", "--fork-session"] }
+  session_id: { cli: ["--session-id", "{value}"] }
+  session_file: "~/.claude/projects/*/{value}.jsonl"

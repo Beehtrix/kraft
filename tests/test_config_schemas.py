@@ -227,7 +227,7 @@ CLAUDE = yaml.safe_load((ROOT / "src/kraft/harnesses/claude.yaml").read_text())
             {**ACP, "options": {"modle": {"config": "m"}}}, False, id="acp-unknown-option"
         ),
         pytest.param({**ACP, "asks_everything": {"mood": "x"}}, False, id="acp-asks-typo"),
-        pytest.param({**ACP, "interactive": {"command": ["x"]}}, False, id="acp-interactive"),
+        pytest.param({**ACP, "interactive": {"command": ["x"]}}, True, id="acp-interactive"),
         pytest.param({**ACP, "capabilities": {"prompt": {}}}, False, id="acp-capabilities"),
         pytest.param({**ACP, "unhooked_tools": []}, True, id="acp-a-clear-loads"),
         pytest.param({**ACP, "kind": "acpp"}, False, id="unknown-kind"),
@@ -240,7 +240,7 @@ CLAUDE = yaml.safe_load((ROOT / "src/kraft/harnesses/claude.yaml").read_text())
             True,
             id="acp-null-keys",
         ),
-        pytest.param({**ACP, "interactive": {}}, False, id="acp-empty-interactive"),
+        pytest.param({**ACP, "interactive": {"command": 5}}, False, id="acp-malformed-interactive"),
     ],
 )
 def test_the_harness_schema_branches_on_kind(entry, valid):

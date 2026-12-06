@@ -12,18 +12,22 @@ import pytest
 
 from kraft import harness
 
+#: The bundled harnesses and the example ACP entries.
+_WITH_EXAMPLES = Path(__file__).resolve().parents[1] / "fixtures"
+_FORK = ["claude", "--resume", "X", "--fork-session", "--session-id", "U"]
+
 
 @pytest.mark.parametrize(
-    ("resume", "expected"),
+    ("name", "resume", "expected"),
     [
-        pytest.param(
-            "X", ["claude", "--resume", "X", "--fork-session", "--session-id", "U"], id="forks"
-        ),
-        pytest.param(None, ["claude", "--session-id", "U"], id="fresh"),
+        pytest.param("claude", "X", _FORK, id="forks"),
+        pytest.param("claude", None, ["claude", "--session-id", "U"], id="fresh"),
+        # The bridge's ACP session id is Claude Code's own: the same fork, of the ACP id.
+        pytest.param("claude-acp", "X", _FORK, id="acp-forks"),
     ],
 )
-def test_interactive_argv_for_claude(resume, expected):
-    h = harness.load(None).valid["claude"]
+def test_interactive_argv_for_claude(name, resume, expected):
+    h = harness.load(_WITH_EXAMPLES).valid[name]
     argv = harness.build_interactive_argv(h, session_id="U", resume=resume)
     assert argv == expected
     assert not {"-p", "--permission-prompt-tool", "--append-system-prompt"} & set(argv)
@@ -31,7 +35,7 @@ def test_interactive_argv_for_claude(resume, expected):
 
 def test_interactive_argv_refuses_a_harness_without_the_block():
     h = harness.load(None).valid["gemini"]
-    with pytest.raises(harness.HarnessError, match="takeover isn't supported for gemini yet"):
+    with pytest.raises(harness.HarnessError, match="gemini yet: its harness file declares no"):
         harness.build_interactive_argv(h, session_id="U", resume=None)
 
 

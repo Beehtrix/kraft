@@ -187,8 +187,7 @@ async def prepare(
     if h is None:
         raise TakeoverRefused(f"harness {session['harness']!r} is not available")
     if h.interactive is None:
-        # The same words `build_interactive_argv` refuses with.
-        raise TakeoverRefused(f"takeover isn't supported for {h.id} yet")
+        raise TakeoverRefused(_harness.no_takeover(h))
 
     step = next((s for s in node.steps_in() if any(t.path == task.path for t in s.tasks)), None)
     agents = [t.path for t in step.tasks if isinstance(t.task, AgentTask)] if step else []

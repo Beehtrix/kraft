@@ -9,6 +9,7 @@ import os
 import shutil
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import psutil
 import pytest
@@ -16,6 +17,7 @@ from support.harness import git, write
 from support.pidfile import dead_pid
 
 from kraft import executor, harness, store, takeover
+from kraft.acp import log as acp_log
 from kraft.executor import dispatch
 
 CHAIN = """
@@ -36,6 +38,8 @@ TWO_TASKS = """
 TASK = "work.main.impl"
 LAUNCH = executor.LaunchContext(repo_entry=None)
 ME = (os.getpid(), psutil.Process().create_time())
+#: The bundled harnesses and the example ACP entries (`claude-acp`, `opencode-acp`).
+HARNESSES = harness.load(Path(__file__).resolve().parents[1] / "fixtures")
 
 
 async def _item(item_on, *, status="paused", chain=CHAIN, session="paused", worktree=True):
@@ -54,12 +58,23 @@ def _log_init(it, sid, provider_id):
     log.write_text(json.dumps({"type": "system", "subtype": "init", "session_id": provider_id}))
 
 
+def _log_acp_session(it, sid, provider_id):
+    """An ACP client log whose `session` event names the agent's session id."""
+    log = it.run_dirs.logs / f"{sid}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(acp_log.event("session", session_id=provider_id) + "\n")
+
+
+async def _on_harness(it, name):
+    await it.database.write(lambda c: c.execute("UPDATE worker_sessions SET harness = ?", (name,)))
+
+
 def _prepare(it, *, pid_of=ME, starting=(), walk_running=False):
     return takeover.prepare(
         it.database,
         it.run_dirs,
         it.row(),
-        harness.load(None),
+        HARNESSES,
         launch=LAUNCH,
         pid=pid_of[0],
         pid_start=pid_of[1],
@@ -85,7 +100,11 @@ async def _no_session(it, monkeypatch):
 
 
 async def _gemini(it, monkeypatch):
-    await it.database.write(lambda c: c.execute("UPDATE worker_sessions SET harness = 'gemini'"))
+    await _on_harness(it, "gemini")
+
+
+async def _opencode_acp(it, monkeypatch):
+    await _on_harness(it, "opencode-acp")
 
 
 async def _no_worktree(it, monkeypatch):
@@ -155,8 +174,16 @@ async def _escalating(it, monkeypatch):
             {},
             CHAIN,
             "paused",
-            "takeover isn't supported for gemini yet",
+            "takeover isn't supported for gemini yet: its harness file declares no `interactive:`",
             id="no-interactive-block",
+        ),
+        pytest.param(
+            _opencode_acp,
+            {},
+            CHAIN,
+            "paused",
+            "takeover isn't supported for opencode-acp yet: its harness file declares no",
+            id="acp-without-interactive",
         ),
         pytest.param(
             None,
@@ -279,6 +306,27 @@ async def test_prepare_forks_the_paused_session(item_on):
     assert it.status() == "paused"
 
 
+async def test_prepare_forks_an_acp_session_in_the_agents_own_cli(item_on):
+    """The ACP session id Kraft's client logged is what the person's `claude` resumes: the
+    bridge's ACP session id is Claude Code's own."""
+    it = await _item(item_on)
+    await _on_harness(it, "claude-acp")
+    _log_acp_session(it, "s0", "X")
+
+    prepared = await _prepare(it)
+
+    assert prepared.argv == [
+        "claude",
+        "--resume",
+        "X",
+        "--fork-session",
+        "--session-id",
+        prepared.session_id,
+    ]
+    assert prepared.resumed_from == "s0"
+    assert prepared.cwd == str(it.worktree)
+
+
 async def test_prepare_starts_fresh_when_nothing_is_resumable(item_on):
     it = await _item(item_on, status="needs_human", session="failed")
     _log_init(it, "s0", "X")
@@ -308,7 +356,7 @@ async def test_live_releases_a_stale_lock(item_on):
     await _prepare(it, pid_of=dead_pid())
     assert _lock(it) is not None
 
-    assert await takeover.live(it.database, it.run_dirs, it.id, harness.load(None)) is None
+    assert await takeover.live(it.database, it.run_dirs, it.id, HARNESSES) is None
 
     assert _lock(it) is None
     assert it.events("takeover_ended")
@@ -320,19 +368,20 @@ async def test_live_keeps_a_lock_whose_cli_is_running(item_on):
     it = await _item(item_on)
     await _prepare(it)
 
-    assert await takeover.live(it.database, it.run_dirs, it.id, harness.load(None)) is not None
+    assert await takeover.live(it.database, it.run_dirs, it.id, HARNESSES) is not None
     assert _lock(it) is not None
 
 
 @pytest.mark.parametrize(
-    ("resumed", "written", "recorded"),
+    ("resumed", "written", "recorded", "on"),
     [
-        pytest.param(True, True, True, id="forked-and-written"),
-        pytest.param(True, False, False, id="forked-but-quit-before-a-turn"),
-        pytest.param(False, True, False, id="fresh"),
+        pytest.param(True, True, True, "claude", id="forked-and-written"),
+        pytest.param(True, False, False, "claude", id="forked-but-quit-before-a-turn"),
+        pytest.param(False, True, False, "claude", id="fresh"),
+        pytest.param(True, True, True, "claude-acp", id="acp-forked-and-written"),
     ],
 )
-async def test_release_records(item_on, tmp_path, monkeypatch, resumed, written, recorded):
+async def test_release_records(item_on, tmp_path, monkeypatch, resumed, written, recorded, on):
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     it = await _item(
@@ -340,12 +389,16 @@ async def test_release_records(item_on, tmp_path, monkeypatch, resumed, written,
         status="paused" if resumed else "needs_human",
         session="paused" if resumed else "failed",
     )
-    _log_init(it, "s0", "X")
+    if on == "claude":
+        _log_init(it, "s0", "X")
+    else:
+        await _on_harness(it, on)
+        _log_acp_session(it, "s0", "X")
     prepared = await _prepare(it)
     if written:
         write(home, f".claude/projects/some-folder/{prepared.session_id}.jsonl", "{}\n")
 
-    released = await takeover.release(it.database, it.run_dirs, it.id, harness.load(None))
+    released = await takeover.release(it.database, it.run_dirs, it.id, HARNESSES)
 
     assert released.recorded is recorded
     assert released.status == it.status()
@@ -380,7 +433,7 @@ async def test_release_warns(item_on, change, warning):
     await _prepare(it)
     change(it)
 
-    released = await takeover.release(it.database, it.run_dirs, it.id, harness.load(None))
+    released = await takeover.release(it.database, it.run_dirs, it.id, HARNESSES)
 
     assert len(released.warnings) == 1
     assert released.warnings[0].startswith(warning)
@@ -391,7 +444,7 @@ async def test_release_of_a_clean_return_warns_of_nothing(item_on):
     await _prepare(it)
     git(it.worktree, "commit", "-q", "--allow-empty", "-m", "person's work")
 
-    released = await takeover.release(it.database, it.run_dirs, it.id, harness.load(None))
+    released = await takeover.release(it.database, it.run_dirs, it.id, HARNESSES)
 
     assert released.warnings == []
 

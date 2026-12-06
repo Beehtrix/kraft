@@ -46,6 +46,18 @@ def test_an_acp_entry_declares_only_what_the_agent_cannot_tell():
     assert not h.supports("model") and not h.supports("effort")
 
 
+def test_an_acp_entry_takes_an_interactive_block_for_takeover():
+    """Takeover resumes the ACP session id in the agent's own CLI (`kraft item takeover`)."""
+    block = {"command": ["claude"], "resume": {"cli": ["--resume", "{value}"]}}
+    h = harness.Harness.from_mapping({**ACP, "interactive": block}, where="t")
+    assert h.interactive.command == ("claude",)
+    assert harness.build_interactive_argv(h, session_id="U", resume="X") == [
+        "claude",
+        "--resume",
+        "X",
+    ]
+
+
 def test_a_command_given_as_one_string_is_one_word_not_split():
     # `command` is a list of argv words. A bare string is one word (`Prefix` wraps it, as it does
     # for kind: cli), so `"agent acp"` would try to run a program named `agent acp`: the docs say
@@ -69,7 +81,10 @@ def test_a_command_given_as_one_string_is_one_word_not_split():
         ({"command_resume": ["x"]}, "command_resume"),
         ({"permission_hook": "codex"}, "permission_hook"),
         ({"permission_rules": "opencode"}, "permission_rules"),
-        ({"interactive": {"command": ["opencode"]}}, "interactive"),
+        (
+            {"interactive": {"command": ["claude"], "resume": {"via": "command_resume"}}},
+            "command_resume",
+        ),
         ({"command": []}, "command"),
     ],
     ids=[
@@ -85,7 +100,7 @@ def test_a_command_given_as_one_string_is_one_word_not_split():
         "command-resume",
         "permission-hook",
         "permission-rules",
-        "interactive",
+        "interactive-via-without-its-prefix",
         "no-command",
     ],
 )
