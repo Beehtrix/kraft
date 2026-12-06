@@ -1,0 +1,765 @@
+{
+  "$defs": {
+    "AsksEverythingInput": {
+      "additionalProperties": false,
+      "description": "How to make the agent ask before every tool call (spec \u00a76): one of an env\nmapping, session config options, or a mode. Applied by the client on every launch\n(`Client.apply_asks`, and `LaunchSpec.agent_env` at spawn).",
+      "properties": {
+        "config": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Config"
+        },
+        "env": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Env"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mode"
+        }
+      },
+      "title": "AsksEverythingInput",
+      "type": "object"
+    },
+    "CapabilityInput": {
+      "description": "One `capabilities:` entry as written. Shape only: whether its binding\nmakes sense for its name is `Harness.from_input`'s to say.",
+      "properties": {
+        "always": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Always"
+        },
+        "channel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Channel"
+        },
+        "cli": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Cli",
+          "type": "array"
+        },
+        "reader": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reader"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        },
+        "under_allowlist": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Under Allowlist"
+        },
+        "values": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Values",
+          "type": "array"
+        },
+        "via": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Via"
+        }
+      },
+      "title": "CapabilityInput",
+      "type": "object"
+    },
+    "ConfigDirInput": {
+      "description": "`config_dir:` as written: the variable the CLI reads its config\ndirectory from, and each file in it as a mapping Kraft writes as JSON.",
+      "properties": {
+        "env": {
+          "default": "",
+          "title": "Env",
+          "type": "string"
+        },
+        "files": {
+          "additionalProperties": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "default": {},
+          "title": "Files",
+          "type": "object"
+        }
+      },
+      "title": "ConfigDirInput",
+      "type": "object"
+    },
+    "CredentialInject": {
+      "additionalProperties": false,
+      "description": "Where the egress proxy puts a credential: `header` on every request\nto exactly `domain`, set to `format` with the value at its `%s`\n(`Bearer %s` for `Authorization`; unset, the value alone).",
+      "properties": {
+        "domain": {
+          "title": "Domain",
+          "type": "string"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Format"
+        },
+        "header": {
+          "title": "Header",
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain",
+        "header"
+      ],
+      "title": "CredentialInject",
+      "type": "object"
+    },
+    "InteractiveInput": {
+      "description": "`interactive:` as written. Shape only, like the rest of the file.",
+      "properties": {
+        "command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": [],
+          "title": "Command"
+        },
+        "command_resume": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": [],
+          "title": "Command Resume"
+        },
+        "resume": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CapabilityInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "session_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session File"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CapabilityInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "InteractiveInput",
+      "type": "object"
+    },
+    "NetworkInput": {
+      "additionalProperties": false,
+      "description": "`network:` as written. A new key, so unlike the rest of the file an\nunknown one refuses: a misspelt `requires` must not load as no hosts.",
+      "properties": {
+        "requires": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires",
+          "type": "array"
+        }
+      },
+      "title": "NetworkInput",
+      "type": "object"
+    },
+    "OptionInput": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "title": "Config",
+          "type": "string"
+        }
+      },
+      "required": [
+        "config"
+      ],
+      "title": "OptionInput",
+      "type": "object"
+    },
+    "SandboxCredential": {
+      "additionalProperties": false,
+      "description": "One proxy-managed credential (credential@1's apiKey subset, spec \u00a76):\nthe container's `env` holds `sentinel`, and the egress proxy puts the\ndaemon's own value where `inject` says. Just `env:` names one a harness\ndeclares, which supplies the rest; a repository's own credential says\nit all. A name left out of `credentials` passes through as it always did.",
+      "properties": {
+        "env": {
+          "title": "Env",
+          "type": "string"
+        },
+        "inject": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CredentialInject"
+          },
+          "title": "Inject",
+          "type": "array"
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "install",
+                  "runtime"
+                ],
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Phase"
+        },
+        "sentinel": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sentinel"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        }
+      },
+      "required": [
+        "env"
+      ],
+      "title": "SandboxCredential",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "acp"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "always_deny": {
+            "anyOf": [
+              {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "title": "Always Deny",
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asks_everything": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AsksEverythingInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "capabilities": {
+            "description": "Not available on kind: acp: an ACP agent tells Kraft what it can do at initialize.",
+            "enum": [
+              {}
+            ]
+          },
+          "command_resume": {
+            "description": "Not available on kind: acp: an ACP agent tells Kraft what it can do at initialize.",
+            "enum": [
+              []
+            ]
+          },
+          "config_dir": {
+            "description": "Not available on kind: acp: an ACP agent tells Kraft what it can do at initialize.",
+            "enum": [
+              null
+            ]
+          },
+          "container_permission_mode": {
+            "description": "Not available on kind: acp: an ACP agent tells Kraft what it can do at initialize.",
+            "enum": [
+              null,
+              ""
+            ]
+          },
+          "interactive": {
+            "description": "Not available on kind: acp: an ACP agent tells Kraft what it can do at initialize.",
+            "enum": [
+              null
+            ]
+          },
+          "options": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/$defs/OptionInput"
+                },
+                "default": {},
+                "propertyNames": {
+                  "enum": [
+                    "model",
+                    "effort"
+                  ]
+                },
+                "title": "Options",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "permission_hook": {
+            "description": "Not available on kind: acp: an ACP agent tells Kraft what it can do at initialize.",
+            "enum": [
+              null,
+              ""
+            ]
+          },
+          "permission_rules": {
+            "description": "Not available on kind: acp: an ACP agent tells Kraft what it can do at initialize.",
+            "enum": [
+              null,
+              ""
+            ]
+          },
+          "reports": {
+            "anyOf": [
+              {
+                "default": [],
+                "items": {
+                  "enum": [
+                    "tokens",
+                    "cost"
+                  ]
+                },
+                "title": "Reports",
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settles_itself": {
+            "anyOf": [
+              {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "title": "Settles Itself",
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unhooked_tools": {
+            "description": "Not available on kind: acp: an ACP agent tells Kraft what it can do at initialize.",
+            "enum": [
+              []
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "cli"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "minProperties": 1
+          }
+        },
+        "required": [
+          "capabilities"
+        ]
+      }
+    }
+  ],
+  "description": "One harness file as written. Everything is defaulted so that a missing\nkey reaches `Harness.from_input`, which refuses it in the same words as a\nwrong one.",
+  "properties": {
+    "always_deny": {
+      "description": "`kind: acp` only; a `kind: cli` file ignores it."
+    },
+    "asks_everything": {
+      "description": "`kind: acp` only; a `kind: cli` file ignores it."
+    },
+    "capabilities": {
+      "additionalProperties": {
+        "$ref": "#/$defs/CapabilityInput"
+      },
+      "default": {},
+      "title": "Capabilities",
+      "type": "object"
+    },
+    "command": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "default": [],
+      "title": "Command"
+    },
+    "command_resume": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "default": [],
+      "title": "Command Resume"
+    },
+    "config_dir": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConfigDirInput"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "container_permission_mode": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Container Permission Mode"
+    },
+    "credentials": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SandboxCredential"
+      },
+      "title": "Credentials",
+      "type": "array"
+    },
+    "id": {
+      "default": "",
+      "title": "Id",
+      "type": "string"
+    },
+    "interactive": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InteractiveInput"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "kind": {
+      "description": "`cli` or `acp`.",
+      "enum": [
+        "cli",
+        "acp"
+      ]
+    },
+    "launch_env": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "title": "Launch Env",
+      "type": "object"
+    },
+    "min_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Min Version"
+    },
+    "network": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NetworkInput"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "options": {
+      "description": "`kind: acp` only; a `kind: cli` file ignores it."
+    },
+    "permission_hook": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Permission Hook"
+    },
+    "permission_rules": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Permission Rules"
+    },
+    "proxy_aware": {
+      "default": true,
+      "title": "Proxy Aware",
+      "type": "boolean"
+    },
+    "reports": {
+      "description": "`kind: acp` only; a `kind: cli` file ignores it."
+    },
+    "settles_itself": {
+      "description": "`kind: acp` only; a `kind: cli` file ignores it."
+    },
+    "tool_names": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "default": {},
+      "title": "Tool Names",
+      "type": "object"
+    },
+    "unhooked_tools": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Unhooked Tools",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "command"
+  ],
+  "title": "Kraft harness file",
+  "type": "object"
+}

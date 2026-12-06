@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ABOUT, chainDescriptionOf, configFile, configListing, FILES, isLibraryFile, schemaFor } from "../../src/core/scope";
+import { ABOUT, chainDescriptionOf, configFile, configListing, FILES, isLibraryFile, schemaFor, schemaOf } from "../../src/core/scope";
 
 const T = "/home/u/.kraft/config";
 
@@ -32,6 +32,26 @@ it("names the schema for each file", () => {
   expect(schemaFor("chains/default.yaml")).toBe("chain.schema.json");
   expect(schemaFor("harnesses.yaml")).toBe("harnesses.schema.json");
   expect(schemaFor("addons.yaml")).toBe("addons.schema.json");
+});
+
+describe("schemaOf", () => {
+  const H = "/home/u/.kraft";
+  it.each([
+    [`${T}/policy.yaml`, T, "policy.schema.json"],
+    [`${T}/chains/default.yaml`, T, "chain.schema.json"],
+    [`${H}/config/harnesses/claude-acp.yaml`, T, "harness.schema.json"],
+    [`${H}/config/harnesses/nested/x.yaml`, T, undefined],
+    // A named config dir moves the config files, not the harness overlay.
+    [`${H}/config/harnesses/x.yaml`, "/etc/kraft", "harness.schema.json"],
+    ["/etc/kraft/harnesses/x.yaml", "/etc/kraft", undefined],
+    [`${H}/templates/harnesses/x.yaml`, T, "harness.schema.json"],
+    ["/src/kraft/src/kraft/harnesses/codex.yaml", T, "harness.schema.json"],
+    ["C:\\src\\kraft\\src\\kraft\\harnesses\\codex.yaml", T, "harness.schema.json"],
+    ["/elsewhere/harnesses/x.yaml", T, undefined],
+    [`${T}/other.yaml`, T, undefined],
+  ])("%s (config %s) → %s", (path, dir, want) => {
+    expect(schemaOf(path, dir, H)).toBe(want);
+  });
 });
 
 it("knows which files the library lint covers", () => {

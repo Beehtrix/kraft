@@ -7,9 +7,14 @@ export const FILES: ReadonlySet<string> = new Set([
 ]);
 const CHAIN = /^chains\/[a-z][a-z0-9_-]*\.yaml$/;
 
-export function configFile(fsPath: string, templatesDir: string): string | undefined {
+/** `fsPath` relative to `dir`, with `/` separators on either OS. */
+function relative(fsPath: string, dir: string): string {
   const windows = /^[A-Za-z]:\\/.test(fsPath) || fsPath.includes("\\");
-  const rel = (windows ? win32 : posix).relative(templatesDir, fsPath).split(windows ? "\\" : "/").join("/");
+  return (windows ? win32 : posix).relative(dir, fsPath).split(windows ? "\\" : "/").join("/");
+}
+
+export function configFile(fsPath: string, templatesDir: string): string | undefined {
+  const rel = relative(fsPath, templatesDir);
   // A path outside templatesDir relativises to "../…", which neither FILES nor CHAIN matches.
   return FILES.has(rel) || CHAIN.test(rel) ? rel : undefined;
 }
@@ -54,4 +59,17 @@ export function configListing(names: readonly string[]): { configuration: string
 export const chainDescriptionOf = (text: string) => text.match(/^description:[ \t]*(?![ \t|>])["']?(.+?)["']?[ \t]*$/m)?.[1];
 
 export const schemaFor = (relative: string) => (relative.startsWith("chains/") ? "chain.schema.json" : relative.replace(/\.yaml$/, ".schema.json"));
+/** Kraft's harness overlay (`paths.default_harnesses_dir`): under the home, whatever config dir is named; 1.x kept it in `templates/`. */
+const OVERLAY = /^(config|templates)\/harnesses\/[^/]+\.yaml$/;
+/** The harnesses a Kraft checkout ships. */
+const SHIPPED = /\/src\/kraft\/harnesses\/[^/]+\.yaml$/;
+
+/** The schema the editor checks a file against: a config file's, a harness file's, or none. */
+export function schemaOf(fsPath: string, templatesDir: string, home: string): string | undefined {
+  const rel = configFile(fsPath, templatesDir);
+  if (rel) return schemaFor(rel);
+  const harness = OVERLAY.test(relative(fsPath, home)) || SHIPPED.test(fsPath.split("\\").join("/"));
+  return harness ? "harness.schema.json" : undefined;
+}
+
 export const isLibraryFile = (relative: string) => relative === "library.yaml" || relative.startsWith("chains/");

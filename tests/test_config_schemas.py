@@ -199,3 +199,58 @@ def test_a_forge_tasks_config_is_checked_against_its_target(task, valid):
     """Never stricter than the loader: a clear and the deprecated flat form validate."""
     errors = list(validator("library.schema.json").iter_errors(_library_task(**task)))
     assert (not errors) is valid
+
+
+HARNESS_FILES = [
+    *sorted((ROOT / "src/kraft/harnesses").glob("*.yaml")),
+    *sorted((ROOT / "fixtures").glob("*-acp.yaml")),
+]
+
+
+@pytest.mark.parametrize("path", HARNESS_FILES, ids=lambda p: p.name)
+def test_every_shipped_harness_file_validates(path):
+    errors = list(validator("harness.schema.json").iter_errors(yaml.safe_load(path.read_text())))
+    assert not errors, errors
+
+
+ACP = {"id": "a", "kind": "acp", "command": ["agent"]}
+CLAUDE = yaml.safe_load((ROOT / "src/kraft/harnesses/claude.yaml").read_text())
+
+
+@pytest.mark.parametrize(
+    ("entry", "valid"),
+    [
+        pytest.param(ACP, True, id="acp-minimal"),
+        pytest.param({**ACP, "reports": ["tokens", "cost"]}, True, id="acp-reports"),
+        pytest.param({**ACP, "reports": ["tokns"]}, False, id="acp-misspelt-report"),
+        pytest.param(
+            {**ACP, "options": {"modle": {"config": "m"}}}, False, id="acp-unknown-option"
+        ),
+        pytest.param({**ACP, "asks_everything": {"mood": "x"}}, False, id="acp-asks-typo"),
+        pytest.param({**ACP, "interactive": {"command": ["x"]}}, False, id="acp-interactive"),
+        pytest.param({**ACP, "capabilities": {"prompt": {}}}, False, id="acp-capabilities"),
+        pytest.param({**ACP, "unhooked_tools": []}, True, id="acp-a-clear-loads"),
+        pytest.param({**ACP, "kind": "acpp"}, False, id="unknown-kind"),
+        pytest.param({"id": "a", "command": ["x"]}, False, id="no-kind"),
+        pytest.param({"id": "c", "kind": "cli", "command": ["c"]}, False, id="cli-no-capabilities"),
+        pytest.param({**CLAUDE, "reports": ["x"]}, True, id="cli-ignores-acp-keys"),
+        pytest.param({**ACP, "command": "agent"}, True, id="command-as-a-string"),
+        pytest.param(
+            {**ACP, "reports": None, "always_deny": None, "settles_itself": None, "options": None},
+            True,
+            id="acp-null-keys",
+        ),
+        pytest.param({**ACP, "interactive": {}}, False, id="acp-empty-interactive"),
+    ],
+)
+def test_the_harness_schema_branches_on_kind(entry, valid):
+    """Each verdict is the loader's: `Harness.from_input` agrees on every row."""
+    from kraft.harness import Harness, HarnessError, HarnessInput
+
+    assert validator("harness.schema.json").is_valid(entry) is valid
+    try:
+        Harness.from_input(HarnessInput.model_validate(entry), where="t")
+        loads = True
+    except (HarnessError, ValueError):
+        loads = False
+    assert loads is valid

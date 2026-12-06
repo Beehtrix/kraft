@@ -27,7 +27,9 @@ from pydantic import BaseModel
 
 from kraft import config as config_mod
 from kraft import detect as detect_mod
+from kraft import harness as harness_mod
 from kraft import policy as policy_mod
+from kraft.acp import entry as acp_entry
 from kraft.addons.config import ADDON_ID_PATTERN, AddonsConfig
 from kraft.addons.inherit import REMOVABLE
 from kraft.forges import ForgesFile
@@ -249,6 +251,59 @@ def harnesses_schema() -> dict:
     )
 
 
+def harness_entry_schema() -> dict:
+    """One harness file (`src/kraft/harnesses/*.yaml`, `config/harnesses/*.yaml`),
+    branched on `kind` as `Harness.from_input` is: `kind: acp` takes
+    `AcpOnlyInput`'s shape and only a clear of a `CLI_ONLY` key; `kind: cli`
+    needs `capabilities` and ignores the ACP keys, as the loader does."""
+    schema = _model(harness_mod.HarnessInput, "Kraft harness file")
+    acp = harness_mod.AcpOnlyInput.model_json_schema()
+    schema["$defs"].update(acp.pop("$defs"))
+    acp["properties"]["reports"]["items"] = {"enum": list(acp_entry.REPORTS)}
+    acp["properties"]["options"]["propertyNames"] = {"enum": list(acp_entry.OPTIONS)}
+    for key, prop in acp["properties"].items():
+        if "anyOf" not in prop:  # the loader drops a null ACP key before `AcpOnlyInput`
+            acp["properties"][key] = {"anyOf": [prop, {"type": "null"}]}
+    props = schema["properties"]
+    props["kind"] = {"enum": list(harness_mod.KINDS), "description": "`cli` or `acp`."}
+    for key in acp["properties"]:
+        props[key] = {"description": "`kind: acp` only; a `kind: cli` file ignores it."}
+    # Only what the loader takes and then finds falsy: `interactive: {}` is set, `[]` is not.
+    clears = {
+        key: [v for v in (None, "", [], {}) if _clears(key, v)] for key in harness_mod.CLI_ONLY
+    }
+    refused = "Not available on kind: acp: an ACP agent tells Kraft what it can do at initialize."
+    is_ = lambda kind: {"required": ["kind"], "properties": {"kind": {"const": kind}}}  # noqa: E731
+    schema["required"] = ["id", "kind", "command"]
+    schema["allOf"] = [
+        {
+            "if": is_("acp"),
+            "then": {
+                "properties": {
+                    **acp["properties"],
+                    **{k: {"enum": v, "description": refused} for k, v in clears.items()},
+                }
+            },
+        },
+        {
+            "if": is_("cli"),
+            "then": {
+                "required": ["capabilities"],
+                "properties": {"capabilities": {"minProperties": 1}},
+            },
+        },
+    ]
+    return schema
+
+
+def _clears(key: str, value: object) -> bool:
+    try:
+        parsed = harness_mod.HarnessInput.model_validate({key: value})
+    except ValueError:
+        return False
+    return not getattr(parsed, key)
+
+
 def repos_schema() -> dict:
     schema = _file(
         "Kraft connected repositories",
@@ -265,6 +320,7 @@ SCHEMAS: dict[str, Callable[[], dict]] = {
     "library.schema.json": library_schema,
     "policy.schema.json": lambda: _model(policy_mod.PolicyInput, "Kraft policy"),
     "harnesses.schema.json": harnesses_schema,
+    "harness.schema.json": harness_entry_schema,
     "repos.schema.json": repos_schema,
     "intake.schema.json": lambda: _model(config_mod.Intake, "Kraft intake"),
     "access.schema.json": lambda: _model(config_mod.Access, "Kraft access"),

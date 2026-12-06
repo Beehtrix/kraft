@@ -59,7 +59,7 @@ Run **Review Changes** from an item's menu to open its branch in the multi-file 
 
 ![policy.yaml with an unknown severity flagged by the running Kraft](media/screenshot-config.png)
 
-Kraft's config files under `$KRAFT_HOME/config` (`policy.yaml`, `chains/*.yaml` and the rest) are checked by the running Kraft as you edit, with the line at fault flagged. With [Red Hat YAML](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml) installed they also get completion from Kraft's JSON Schemas. The gear on the board's title bar, **Open Config…**, lists the files and opens the one you pick.
+Kraft's config files under `$KRAFT_HOME/config` (`policy.yaml`, `chains/*.yaml` and the rest) are checked by the running Kraft as you edit, with the line at fault flagged. With [Red Hat YAML](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml) installed they also get completion from Kraft's JSON Schemas, as do harness files in `$KRAFT_HOME/config/harnesses/`. The gear on the board's title bar, **Open Config…**, lists the files and opens the one you pick.
 
 ## Requirements
 

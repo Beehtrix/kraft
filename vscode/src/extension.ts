@@ -243,7 +243,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<KraftA
   const grant = whenTrusted(trusted, (l) => vscode.workspace.onDidGrantWorkspaceTrust(l), () => {
     trusted = true;
     if (!api.remote) {
-      void registerSchemas(context, loc.templatesDir);
+      void registerSchemas(context, loc.templatesDir, loc.home);
       config = registerConfigChecks(context, api, loc.templatesDir, () => refusal(state()) !== null);
       registerResolved(context, api, loc.templatesDir);
     }
