@@ -7,15 +7,15 @@
 | src/kraft/\_\_init\_\_.py                        |        0 |        0 |    100% |           |
 | src/kraft/\_\_main\_\_.py                        |        4 |        4 |      0% |       1-6 |
 | src/kraft/adapters/\_\_init\_\_.py               |        0 |        0 |    100% |           |
-| src/kraft/adapters/agent.py                      |      440 |       20 |     95% |460, 559-560, 839, 910-913, 989-992, 1176, 1359-1360, 1392-1398 |
+| src/kraft/adapters/agent.py                      |      440 |       19 |     96% |460, 562, 839, 910-913, 989-992, 1176, 1359-1360, 1392-1398 |
 | src/kraft/adapters/artifact\_notes.py            |        2 |        0 |    100% |           |
 | src/kraft/adapters/beads.py                      |       64 |       20 |     69% |61, 94-100, 134, 137-138, 194-202 |
 | src/kraft/adapters/forge/\_\_init\_\_.py         |       10 |        0 |    100% |           |
 | src/kraft/adapters/forge/api\_account.py         |       82 |        2 |     98% |    46, 49 |
 | src/kraft/adapters/forge/ci.py                   |       53 |        0 |    100% |           |
-| src/kraft/adapters/forge/credentials.py          |      316 |       17 |     95% |98-99, 144-145, 175-176, 178, 237, 259, 284, 293, 412, 437-439, 458-459 |
+| src/kraft/adapters/forge/credentials.py          |      316 |       19 |     94% |98-99, 144-145, 157-158, 175-176, 178, 237, 259, 284, 293, 412, 437-439, 458-459 |
 | src/kraft/adapters/forge/gh.py                   |      605 |       28 |     95% |780, 826, 839, 924, 939-940, 949, 981-982, 1050-1052, 1161, 1184, 1203, 1235-1236, 1249-1250, 1301, 1374-1375, 1408, 1457, 1477-1478, 1497-1498 |
-| src/kraft/adapters/forge/git.py                  |      293 |       13 |     96% |275-276, 293-294, 317-318, 351-352, 416-418, 619-620, 1019 |
+| src/kraft/adapters/forge/git.py                  |      293 |       14 |     95% |275-276, 293-294, 317-318, 351-352, 416-418, 613-620, 1019 |
 | src/kraft/adapters/forge/git\_auth.py            |      183 |        1 |     99% |       276 |
 | src/kraft/adapters/forge/github\_api.py          |       27 |        0 |    100% |           |
 | src/kraft/adapters/forge/github\_queries.py      |      108 |        6 |     94% |100, 115, 127, 144-145, 151 |
@@ -25,7 +25,7 @@
 | src/kraft/adapters/forge/models.py               |      525 |        3 |     99% |1130, 1145, 1257 |
 | src/kraft/adapters/forge/mr.py                   |      178 |       12 |     93% |95, 161-169, 359-362, 434, 442 |
 | src/kraft/adapters/forge/open\_threads.py        |       67 |        4 |     94% |101-103, 120 |
-| src/kraft/adapters/forge/probe.py                |      189 |        6 |     97% |71, 73, 112, 193, 206, 306 |
+| src/kraft/adapters/forge/probe.py                |      189 |        7 |     96% |71, 73, 112, 193, 206, 305-306 |
 | src/kraft/adapters/forge/replies/\_\_init\_\_.py |        0 |        0 |    100% |           |
 | src/kraft/adapters/forge/replies/body.py         |      264 |        6 |     98% |90, 96, 111, 120, 168, 372 |
 | src/kraft/adapters/forge/replies/facts.py        |       53 |        0 |    100% |           |
@@ -89,7 +89,7 @@
 | src/kraft/auth.py                                |       75 |        8 |     89% |44, 48, 50-51, 96-99 |
 | src/kraft/auto\_escalate\_delay.py               |       54 |        5 |     91% |72, 190-193 |
 | src/kraft/automated\_review.py                   |       52 |        3 |     94% |37, 83, 122 |
-| src/kraft/builtins.py                            |      862 |       50 |     94% |135-136, 144, 236, 318, 441, 455, 520, 537, 545, 616-617, 637-638, 893, 1016-1017, 1152, 1171, 1229-1230, 1340-1341, 1551, 1670, 1705-1707, 1725-1726, 1814, 1820-1823, 1879-1880, 1892-1893, 1925-1926, 1969-1970, 1983, 2003-2004, 2019-2020, 2478-2481 |
+| src/kraft/builtins.py                            |      862 |       48 |     94% |135-136, 144, 236, 318, 441, 455, 520, 537, 545, 616-617, 637-638, 893, 1016-1017, 1152, 1171, 1229-1230, 1340-1341, 1551, 1670, 1705-1707, 1725-1726, 1814, 1820-1823, 1879-1880, 1925-1926, 1969-1970, 1983, 2003-2004, 2019-2020, 2478-2481 |
 | src/kraft/cap\_levels.py                         |       59 |        0 |    100% |           |
 | src/kraft/capabilities.py                        |       40 |        3 |     92% | 79-80, 83 |
 | src/kraft/caps.py                                |      335 |       17 |     95% |143, 362, 388, 399, 425, 522, 601, 641-643, 694, 697, 755, 768-771 |
@@ -162,7 +162,7 @@
 | src/kraft/events.py                              |       34 |        0 |    100% |           |
 | src/kraft/executor/\_\_init\_\_.py               |       10 |        0 |    100% |           |
 | src/kraft/executor/context.py                    |       69 |        2 |     97% |  293, 324 |
-| src/kraft/executor/dispatch.py                   |     1324 |       35 |     97% |154-155, 355, 414, 443, 461, 472, 507, 606, 642-643, 793, 1541-1543, 1597-1598, 1862-1864, 2185-2186, 2199-2200, 2270, 2303-2306, 2787, 2797, 3660, 3720, 4133, 4139 |
+| src/kraft/executor/dispatch.py                   |     1324 |       36 |     97% |154-155, 355, 414, 443, 461, 472, 507, 606, 642-643, 793, 1541-1543, 1597-1598, 1862-1864, 2185-2186, 2198-2200, 2270, 2303-2306, 2787, 2797, 3660, 3720, 4133, 4139 |
 | src/kraft/executor/entry.py                      |      204 |        1 |     99% |       490 |
 | src/kraft/executor/fallback.py                   |       83 |        0 |    100% |           |
 | src/kraft/executor/gates.py                      |      422 |       11 |     97% |256, 398, 401, 404, 409, 921, 935, 952, 1066-1067, 1472 |
@@ -199,7 +199,7 @@
 | src/kraft/intake.py                              |      144 |       13 |     91% |58, 102-104, 120, 163-164, 202-204, 245-250, 287 |
 | src/kraft/intent.py                              |      198 |        9 |     95% |91-92, 186, 203, 264-265, 321-322, 339 |
 | src/kraft/item\_paths.py                         |      325 |       59 |     82% |159, 426, 454, 483-484, 498-501, 513-529, 539-543, 546-548, 565-580, 587-588, 602, 616-619, 703-704, 726 |
-| src/kraft/logs.py                                |      292 |        9 |     97% |107, 112, 279, 296, 312-313, 321-322, 448 |
+| src/kraft/logs.py                                |      292 |        7 |     98% |107, 112, 279, 296, 321-322, 448 |
 | src/kraft/mcp.py                                 |      194 |        2 |     99% |   817-818 |
 | src/kraft/mr\_poller.py                          |       68 |        9 |     87% |78-79, 91-92, 98, 133-136 |
 | src/kraft/node\_runs.py                          |      104 |        5 |     95% |51, 116-117, 154-155 |
@@ -239,7 +239,7 @@
 | src/kraft/remote/protocol.py                     |      119 |        4 |     97% |204, 263-264, 272 |
 | src/kraft/remote/registry.py                     |      155 |        0 |    100% |           |
 | src/kraft/remote/respawn.py                      |       16 |        1 |     94% |        20 |
-| src/kraft/remote/runs.py                         |      389 |       18 |     95% |103-104, 142-143, 278-279, 317, 366, 460-461, 502, 517-518, 554-555, 557, 582-583 |
+| src/kraft/remote/runs.py                         |      389 |       17 |     96% |103-104, 142-143, 278-279, 317, 460-461, 502, 517-518, 554-555, 557, 582-583 |
 | src/kraft/remote/sandboxed.py                    |      145 |       19 |     87% |92, 97, 113-114, 225, 242-244, 261, 274-279, 286, 327-332 |
 | src/kraft/remote/sockets.py                      |       27 |        2 |     93% |    31, 33 |
 | src/kraft/remote/standin.py                      |       72 |       55 |     24% |44-45, 57-125 |
@@ -336,7 +336,7 @@
 | src/kraft/worker/worktree\_read.py               |       90 |        8 |     91% |52, 165-167, 170-174, 182-183 |
 | src/kraft/ws.py                                  |       72 |        3 |     96% |     77-79 |
 | src/kraft/yamlload.py                            |       11 |        0 |    100% |           |
-| **TOTAL**                                        | **66377** | **3122** | **95%** |           |
+| **TOTAL**                                        | **66377** | **3121** | **95%** |           |
 
 
 ## Setup coverage badge
