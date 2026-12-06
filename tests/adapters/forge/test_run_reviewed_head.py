@@ -1,15 +1,19 @@
 """`mr.merge` pushes only the head the final review approved
 (`merge-refuses-a-head-final-review-did-not-see`): the pin `kraft.reviewed_head`
 records at the final gate, read right before the forge is asked to merge.
-Walked through the executor against a `FakeForge`; git is real."""
+Walked through the executor against a `FakeForge`, or for a workspace member through
+`run_task` itself; git is real."""
 
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 
 import pytest
 from support.addons import with_origin
 from support.harness import commit_all, entry_of, git, write
+from support.workspace import only_the_root_has_an_identity
+from templates.test_workspace_publication import _publishable, _run
 
 from kraft import builtins as _builtins
 from kraft import events, executor, reviewed_head, store
@@ -401,3 +405,55 @@ async def test_a_merge_that_landed_an_unreviewed_head_stops_the_walk_for_a_perso
     reason = it.events("work_item_needs_human")[-1]["payload"]["reason"]
     assert f"merged {forged[:12]}, not {reviewed[:12]}" in reason
     assert "kraft item complete" in reason
+
+
+async def test_a_members_rebase_the_forge_refuses_goes_back_for_review_holding_no_restart(
+    database, run_dirs, tmp_path, monkeypatch
+):
+    """A member's conflict rebase at the merge, after the final review pinned the heads, that the
+    forge refuses (it holds a commit Kraft did not push) goes back to that review. No base-change
+    restart is held for it: a hold would restart the span again once the merge lands."""
+    row, worktree, _ = await _publishable(database, run_dirs, tmp_path, pointer="ignore")
+    fake = forge.FakeForge(ci_states=["success"], mergeable=False, merge_detail="conflict")
+    assert await _run(database, run_dirs, row, worktree, fake, monkeypatch, "open_mr") == "done"
+    pin = {
+        "gate": "final",
+        "by": "human",
+        "tips": reviewed_head.tips(database, row["id"], row, worktree),
+    }
+    await database.write(lambda c: events.append(c, row["id"], "gate_approved", pin))
+    write(tmp_path / "pkg", "moved.txt", "landed meanwhile\n")
+    commit_all(tmp_path / "pkg", "the member's main moves")
+    only_the_root_has_an_identity(monkeypatch, tmp_path, row)
+    member = worktree / "repos" / "pkg"
+    reviewed, push = git(member, "rev-parse", "HEAD"), fake.push
+
+    async def refuses_the_rebased_head(*, repo, branch):
+        if Path(repo) == member and git(member, "rev-parse", "HEAD") != reviewed:
+            raise forge.ForeignCommits("the forge holds a commit", remote="f" * 40)
+        await push(repo=repo, branch=branch)
+
+    monkeypatch.setattr(fake, "push", refuses_the_rebased_head)
+
+    status = await _run(
+        *(database, run_dirs, row, worktree, fake, monkeypatch, "merge"),
+        orig_repo=Path(row["repo"]),
+        has_rebase_bounce=True,
+    )
+
+    assert (status, fake.merged) == (UNREVIEWED_HEAD, [])
+    seen = database.read(lambda c: events.read_after(c, 0, row["id"]))
+    assert (
+        git(
+            member,
+            "merge-base",
+            "--is-ancestor",
+            git(tmp_path / "pkg", "rev-parse", "main"),
+            "HEAD",
+        )
+        == ""
+    )
+    assert [e["payload"]["repo"] for e in seen if e["type"] == "merge_refused_unreviewed"] == [
+        str(member)
+    ]
+    assert [e for e in seen if e["type"] == "base_move_held"] == []

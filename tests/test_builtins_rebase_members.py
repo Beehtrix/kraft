@@ -66,6 +66,10 @@ def _base_ref(database, row):
     )["base_ref"]
 
 
+def _held(database, row) -> int:
+    return database.read(lambda c: store.member_moves_held(c, row["id"], "draft_merge_request"))
+
+
 def _porcelain(cwd):
     return git(cwd, "status", "--porcelain")
 
@@ -89,8 +93,9 @@ async def test_a_changed_member_is_rebased_and_the_root_repointed_at_it(
     assert (
         git_read(root, "log", "-1", "--format=%s") == "chore: repoint members after pre-MR rebase"
     )
-    # `base_ref` is the root's; the member's move is never written there.
+    # `base_ref` is the root's; the member's move is never written there, but held.
     assert _base_ref(database, row) == base_ref
+    assert _held(database, row) == (1 if bounce else 0)
 
 
 async def test_a_pending_member_whose_origin_has_not_moved_is_not_reported_as_moved(
@@ -154,7 +159,8 @@ async def test_a_later_members_conflict_keeps_the_earlier_members_repoint(
 ):
     """Review fix: `repos/pkg` moves, then `repos/pkg2` conflicts. `pkg` has
     nothing left to rebase on the retry, so the raise must not cost it its
-    repoint -- a root left at its old head fails `assert_clean` for good."""
+    repoint -- a root left at its old head fails `assert_clean` for good --
+    nor, under a declared restart, its held move."""
     task = {"id": "t", "kind": "subprocess", "command": "true"}
     row, _, root = await workspace_item(database, run_dirs, tmp_path, [task], second=True)
     pkg, pkg2 = root / "repos" / "pkg", root / "repos" / "pkg2"
@@ -169,10 +175,12 @@ async def test_a_later_members_conflict_keeps_the_earlier_members_repoint(
     commit_all(tmp_path / "pkg2", "the member's main moves")
 
     with pytest.raises(kraft_builtins.RebaseConflict, match=r"repos/pkg2"):
-        await _mr_rebase(database, run_dirs, row, root)
+        await _mr_rebase(database, run_dirs, row, root, has_rebase_bounce=True)
 
     assert _porcelain(root) == ""
     assert git_read(root, "rev-parse", "HEAD:repos/pkg") == git_read(pkg, "rev-parse", "HEAD")
+    # Nor its move: the retry has nothing left to rebase in `pkg` to report.
+    assert _held(database, row) == 1
 
     # A person resolves `pkg2` and commits its pointer; the retry finds the
     # root still clean.
@@ -258,9 +266,10 @@ async def test_a_root_file_conflict_gets_no_gitlink_sentence(database, run_dirs,
     commit_all(Path(row["repo"]), "the root's main moves")
 
     with pytest.raises(kraft_builtins.RebaseConflict, match="CONFLICT") as raised:
-        await _mr_rebase(database, run_dirs, row, root)
+        await _mr_rebase(database, run_dirs, row, root, has_rebase_bounce=True)
 
     assert "also moved member" not in str(raised.value)
+    assert _held(database, row) == 1, "the member's move outlasts the root's stop"
 
 
 async def test_a_members_rebase_commits_as_the_root_and_writes_no_identity_into_its_repository(

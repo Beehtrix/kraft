@@ -3760,7 +3760,8 @@ async def run_once(
         if base_change is not None and (
             result in (BASE_MOVED, CONFLICT_RESOLVED)
             or new_base != pre_base
-            # A member's move, held across a stop (`forge.run_task`) or one this walk repaired.
+            # A member's move, held where it was made (`forge.run`, `builtins._rebase_members`)
+            # or one this walk repaired.
             or held == ""
             or db.read(lambda c, n=node.id: store.member_moves_held(c, work_item_id, n))
             > members_held

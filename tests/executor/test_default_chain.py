@@ -118,8 +118,9 @@ def _moves_base_once(it):
 
 
 def _holds_a_members_move_once(it):
-    """What `forge.run_task` writes when a workspace member's CI wait rebased it and the root
-    then stopped, parked or failed: the member's move, held for the node's next completion."""
+    """What `forge.run` writes when a workspace member's CI wait rebases it under a declared
+    restart, here with the root then stopped, parked or failed: the member's move, held for the
+    node's next completion."""
     held = []
 
     async def effect(_row):

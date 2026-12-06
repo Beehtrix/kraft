@@ -25,7 +25,7 @@ from kraft.adapters import subprocess as _subprocess
 from kraft.adapters.forge import git, git_auth
 from kraft.config import ConfigError, RepoEntry, base_ignore_args, git_read
 from kraft.paths import RunDirs, default_run_dir
-from kraft.vocab import LimitEvent
+from kraft.vocab import ChainEvent, LimitEvent
 from kraft.worker import backends as _backends
 from kraft.worker import ca as _ca
 from kraft.worker import inject as _inject
@@ -2169,7 +2169,10 @@ async def mr_rebase(
     # final review approved stays the approved one, rebased.
     before = reviewed_head.tips(db, work_item_id, row, worktree)
     try:
-        moved = await _rebase_members(db, work_item_id, Path(worktree), branch, base, remaining)
+        hold_for = node_id if has_rebase_bounce else None
+        moved = await _rebase_members(
+            db, work_item_id, Path(worktree), branch, base, remaining, hold_for=hold_for
+        )
         try:
             new_head = await (
                 inplace.rebase(run_dirs, row, base=base, timeout=remaining())
@@ -2261,7 +2264,7 @@ async def mr_rebase(
 
 
 async def _rebase_members(
-    db, work_item_id: str, root: Path, branch: str, base: str, remaining
+    db, work_item_id: str, root: Path, branch: str, base: str, remaining, *, hold_for=None
 ) -> list[tuple[str, str]]:
     """Rebase each changed member of a workspace item onto its own default
     branch before its draft opens (Kraft-ei38e): a member's branch is cut from
@@ -2275,7 +2278,12 @@ async def _rebase_members(
     had committed the member's old head, the pointer update is committed in
     the root -- one commit, only those mounts -- the same pointer move the
     straggler sweep already commits after every task. `mr_rebase` rebases the
-    root after this, so its rebase carries that commit."""
+    root after this, so its rebase carries that commit.
+
+    Given `hold_for` (a node that declares `on_base_changed`), any move is held
+    for it (`walk.run_once`): `base_ref` is the root's, so nothing else keeps a
+    move that a later member's raise, the root's own stop or a step-mate's park
+    would otherwise lose."""
     rows = db.read(
         lambda c: c.execute(
             "SELECT * FROM work_item_repos WHERE work_item_id = ? AND role = 'submodule' "
@@ -2318,6 +2326,12 @@ async def _rebase_members(
         # left to rebase on the retry, so this is its only repoint, and a
         # root left at its old head would fail `assert_clean` for good.
         _commit_paths(root, repoint, "chore: repoint members after pre-MR rebase", base)
+        if moved and hold_for:
+            await db.write(
+                lambda c: events.append(
+                    c, work_item_id, ChainEvent.BASE_MOVE_HELD, {"node_id": hold_for, "before": ""}
+                )
+            )
     return moved
 
 
