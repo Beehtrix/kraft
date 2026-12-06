@@ -755,3 +755,32 @@ def test_a_gate_decision_records_its_caller(client, repo, verb, headers, by):
     event = {"approve": "gate_approved", "reject": "gate_rejected"}[verb]
     evts = [e for e in client.get(f"/api/work-items/{wid}/events").json() if e["type"] == event]
     assert evts[-1]["payload"]["by"] == by
+
+
+def test_an_approve_a_retry_overtook_is_refused(client, repo, monkeypatch):
+    """The door checks the gate is pending, then stops sessions and cancels a
+    walk before it writes. A retry that claims the item in that window closes
+    the gate (`gate_superseded`): the approval must not land over the re-run,
+    so the write checks the gate again."""
+    from kraft.api.routes.lifecycle import _claim_closing_the_gate
+
+    from .test_skip import _at_spec_approval
+
+    wid = _at_spec_approval(client, repo)
+    db = client.app.state.db
+
+    async def a_retry_lands(st, item):
+        # Its claim, closing the gate; its walk is not spawned yet (it refreshes the base first).
+        assert await db.write(lambda c: _claim_closing_the_gate(c, item, None))
+        return []
+
+    monkeypatch.setattr("kraft.api.routes.gates._stop_live_sessions", a_retry_lands)
+
+    r = client.post(f"/api/work-items/{wid}/gates/spec_approval/approve")
+
+    assert r.status_code == 409 and "is not pending" in r.text
+    types = [e["type"] for e in client.get(f"/api/work-items/{wid}/events").json()]
+    assert "gate_approved" not in types
+    # The retry's claim stands: the refused approval stopped nothing it did not own.
+    assert client.get(f"/api/work-items/{wid}").json()["status"] == "active"
+    assert "work_item_needs_human" not in types

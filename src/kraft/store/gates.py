@@ -26,6 +26,19 @@ def request_gate(conn: sqlite3.Connection, work_item_id, node_id, gate) -> None:
     events.append(conn, work_item_id, GateEvent.REQUESTED, {"gate": gate, "node_id": node_id})
 
 
+def gate_waiting(conn: sqlite3.Connection, work_item_id) -> str | None:
+    """The gate the item waits at, or None, read in the caller's transaction:
+    the newest `gate_requested` with no gate-closing event (`GATE_CLOSED`)
+    after it. `executor.gates.pending_gate` reads it the same way."""
+    row = conn.execute(
+        "SELECT type, json_extract(payload, '$.gate') AS gate FROM events "
+        f"WHERE work_item_id = ? AND type IN ({', '.join('?' * (len(GATE_CLOSED) + 1))}) "
+        "ORDER BY seq DESC LIMIT 1",
+        (work_item_id, GateEvent.REQUESTED, *GATE_CLOSED),
+    ).fetchone()
+    return row["gate"] if row is not None and row["type"] == GateEvent.REQUESTED else None
+
+
 def approve_gate(
     conn: sqlite3.Connection, work_item_id, gate, *, by: str = "human", tips: dict | None = None
 ) -> bool | str:

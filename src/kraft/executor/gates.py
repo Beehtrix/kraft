@@ -60,7 +60,8 @@ def pending_gate(db, work_item_id: str, evts: list | None = None) -> str | None:
     An ending (`work_item_completed`, `work_item_abandoned`) closes it too: a
     cancelled or hand-completed item has no gate left to answer (Kraft-dncfg).
     """
-    evts = evts if evts is not None else db.read(lambda c: events.read_after(c, 0, work_item_id))
+    if evts is None:
+        return db.read(lambda c: store.gate_waiting(c, work_item_id))
     for e in reversed(evts):
         if e["type"] in GATE_CLOSED or e["type"] == GateEvent.REQUESTED:
             return e["payload"]["gate"] if e["type"] == GateEvent.REQUESTED else None

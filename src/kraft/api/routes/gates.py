@@ -399,16 +399,27 @@ async def approve_gate(wid: str, gate: str, request: Request, body: GateApprove 
     # claim -- verbatim the shape `stops.claimed_or_stopped` exists for, and the
     # one `dev/check_claim_handoff.py` could not see until `CLAIMS` stopped
     # being hand-written.
+    overtaken = False
     async with stops.claimed_or_stopped(
         st.db,
         wid,
         row["current_node_id"],
         reason="gate approval cleared the gate but could not start a walk",
-        handed_off=lambda: deps.task_is_live(request.app, wid),
+        # A refused approval claimed nothing: the retry that closed the gate owns the item.
+        handed_off=lambda: overtaken or deps.task_is_live(request.app, wid),
     ):
-        approval = await st.db.write(
-            lambda c: store.approve_gate(c, wid, gate, by=_decided_by(request), tips=tips)
-        )
+
+        def approve(c):
+            # Again, in the write: a retry that claimed the item since the
+            # door's check closed the gate, and the approval would land over its re-run.
+            if store.gate_waiting(c, wid) != gate:
+                return None
+            return store.approve_gate(c, wid, gate, by=_decided_by(request), tips=tips)
+
+        approval = await st.db.write(approve)
+        if approval is None:
+            overtaken = True
+            raise HTTPException(409, f"gate {gate!r} is not pending")
         if isinstance(approval, str):
             # Approved, and queued to go on once the checkout frees.
             return held_answer(st, wid, approval)

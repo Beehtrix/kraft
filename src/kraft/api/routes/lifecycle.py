@@ -1915,7 +1915,7 @@ def _claim_closing_the_gate(c, wid: str, limit) -> bool:
     during the re-run, and the approve door cancels the walk to do it."""
     if not store.claim_for_run(c, wid, from_statuses=admitting(Verb.RETRY), limit=limit):
         return False
-    if gate := gates.pending_gate(None, wid, events.read_after(c, 0, wid)):
+    if gate := store.gate_waiting(c, wid):
         events.append(c, wid, GateEvent.SUPERSEDED, {"gate": gate, "by": "retry"})
     return True
 

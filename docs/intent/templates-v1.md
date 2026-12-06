@@ -899,6 +899,13 @@ claim finds none until the walk asks it again.
 enforced-by: tests/api/test_retry_paths.py::test_a_retry_at_a_pending_gate_closes_it
 origin: src/kraft/api/routes/lifecycle.py §_claim_closing_the_gate
 
+## REQ an-approval-a-retry-overtook-is-refused
+
+IF a retry closes the gate between a person's approval being checked and being
+written, THEN the system SHALL refuse the approval and SHALL NOT record it.
+enforced-by: tests/api/test_gates.py::test_an_approve_a_retry_overtook_is_refused
+origin: src/kraft/api/routes/gates.py §approve_gate
+
 ## REQ retry-overrides-are-policy-bounded
 
 An operator MAY change task configuration or policy for a retry when the
