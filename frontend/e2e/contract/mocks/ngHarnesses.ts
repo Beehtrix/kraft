@@ -27,12 +27,12 @@ const HARNESSES: { id: string; provider: string; defaults: Record<string, string
 ];
 
 export const PROVIDER_STATUS = [
-  { id: "claude", label: "claude", executable: "claude", executable_found: true, efforts: ["low", "medium", "high", "xhigh", "max"], models: ["sonnet", "opus", "haiku"], capabilities: { effort: { cli: ["--effort", "{value}"], values: [] }, model: { cli: ["--model", "{value}"], values: [] } } },
-  { id: "codex", label: "codex", executable: "codex", executable_found: true, efforts: ["minimal", "low", "medium", "high", "xhigh"], models: [], capabilities: { effort: { cli: ["-c", "model_reasoning_effort={value}"], values: [] } } },
-  { id: "cursor", label: "cursor", executable: "cursor-agent", executable_found: true, efforts: [], models: [], capabilities: {} },
-  { id: "gemini", label: "gemini", executable: "gemini", executable_found: false, efforts: [], models: [], capabilities: {} },
-  { id: "opencode", label: "opencode", executable: "opencode", executable_found: true, efforts: [], models: [], capabilities: {} },
-  { id: "amp", label: "amp", executable: "amp", executable_found: true, efforts: ["low", "medium", "high", "ultra"], models: [], capabilities: {} },
+  { id: "claude", label: "claude", executable: "claude", executable_found: true, kind: "cli", efforts: ["low", "medium", "high", "xhigh", "max"], models: ["sonnet", "opus", "haiku"], capabilities: { effort: { cli: ["--effort", "{value}"], values: [] }, model: { cli: ["--model", "{value}"], values: [] } } },
+  { id: "codex", label: "codex", executable: "codex", executable_found: true, kind: "cli", efforts: ["minimal", "low", "medium", "high", "xhigh"], models: [], capabilities: { effort: { cli: ["-c", "model_reasoning_effort={value}"], values: [] } } },
+  { id: "cursor", label: "cursor", executable: "cursor-agent", executable_found: true, kind: "cli", efforts: [], models: [], capabilities: {} },
+  { id: "gemini", label: "gemini", executable: "gemini", executable_found: false, kind: "cli", efforts: [], models: [], capabilities: {} },
+  { id: "opencode", label: "opencode", executable: "opencode", executable_found: true, kind: "cli", efforts: [], models: [], capabilities: {} },
+  { id: "amp", label: "amp", executable: "amp", executable_found: true, kind: "cli", efforts: ["low", "medium", "high", "ultra"], models: [], capabilities: {} },
 ];
 
 

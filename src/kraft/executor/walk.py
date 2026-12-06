@@ -14,6 +14,7 @@ from kraft import ci_reruns, events, inplace, item_paths, node_runs, reviewed_he
 from kraft import config as _config
 from kraft import findings as _findings
 from kraft import policy as _policy
+from kraft.acp import log as _acp_log
 from kraft.adapters import beads
 from kraft.adapters import forge as forge_mod
 from kraft.adapters import subprocess as _subprocess
@@ -453,6 +454,10 @@ def _task_cause(
             )
         )
     ]
+    if not own and (acp := _acp_log.cause(text)) is not None:
+        # An ACP log's first line is the client's `starting` record, never the cause; a line
+        # Kraft appended (the sandbox's memory limit) still wins over the client's own.
+        own = [" ".join(acp.split())]
     line = own[-1] if own else next(iter(lines), "")
     return line if len(line) <= _STOP_CAUSE_MAX else line[: _STOP_CAUSE_MAX - 1] + "…"
 
@@ -626,7 +631,11 @@ async def _stop_for_config_error(
     named = ", ".join(t.task.id for t in failed)
     causes = [c for t in failed if (c := _task_cause(db, work_item_id, node, t))]
     detail = "; ".join(causes) if causes else "see the session log"
-    reason = f"could not start {named} in node {node.id}: {detail}"
+    if causes and all(c.startswith(_acp_log.RAN_PREFIXES) for c in causes):
+        # the session ran: it did not fail to start
+        reason = f"{named} in node {node.id} stopped: {detail}"
+    else:
+        reason = f"could not start {named} in node {node.id}: {detail}"
     await db.write(
         lambda c: store.mark_needs_human(c, work_item_id, node.id, reason, kind=StopKind.CONFIG)
     )

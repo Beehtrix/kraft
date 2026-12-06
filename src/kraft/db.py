@@ -26,7 +26,7 @@ T = TypeVar("T")
 
 _STOP = object()
 
-SCHEMA_VERSION = 62
+SCHEMA_VERSION = 63
 
 _SCHEMA_TEMPLATE = """
 CREATE TABLE work_items (
@@ -260,6 +260,9 @@ CREATE TABLE worker_sessions (
   -- cli_session_id: the CLI's own id for the session a takeover left on this paused
   -- row, which the next resume continues (`takeover.release`). NULL: none
   cli_session_id TEXT,
+  -- 1 for a session that ran on an ACP agent (`kind: acp`), as it was launched: the
+  -- caps read it here, never off the harness file, which a reload may have changed
+  acp            INTEGER NOT NULL DEFAULT 0,
   -- a session's id is unique only within its work item (`store.new_session_id`),
   -- and a row from before that keeps its 32-character id, unique on its own
   PRIMARY KEY (work_item_id, id)
@@ -1502,6 +1505,9 @@ SELECT rowid, id, work_item_id, node_id, hook_point, pid, pid_start_time, log_pa
         "ALTER TABLE work_items ADD COLUMN takeover_started_at TEXT",
         "ALTER TABLE worker_sessions ADD COLUMN cli_session_id TEXT",
     ],
+    # Whether a session ran on an ACP agent: unknown ACP spend is counted off this, so removing
+    # or renaming the harness later cannot turn it into $0.
+    62: ["ALTER TABLE worker_sessions ADD COLUMN acp INTEGER NOT NULL DEFAULT 0"],
 }
 
 # Two branches picking the same migration key merges as a silent last-write-wins

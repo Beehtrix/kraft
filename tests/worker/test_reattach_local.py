@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import subprocess
 import sys
+from pathlib import Path
 
 import psutil
 import pytest
+import yaml
+from support.acp import PROBE_ENTRY
 from support.harness import entry_of
 from support.local_worker import ScriptedLink
 
+from kraft.acp import log as acp_log
 from kraft.api.deps import _PoisonedRepoEntry
 from kraft.config import ConfigError
 from kraft.executor import LaunchContext
@@ -72,6 +77,33 @@ async def test_local_row_the_worker_does_not_hold_ends_by_evidence(
     await reattach.reattach(database, run_dirs, grace_retry_delay_s=0)
 
     assert it.sessions()[0]["status"] == expected  # never "failed" for want of evidence
+
+
+@pytest.mark.parametrize(
+    ("event", "expected"),
+    [("policy_violation", "config_error"), (None, "done")],
+    ids=["a-violation-is-never-done", "a-clean-log-keeps-the-agents-word"],
+)
+async def test_a_dead_acp_row_is_held_to_its_log_as_a_live_one_is(
+    item_on, database, run_dirs, event, expected
+):
+    """A restart settles an ACP session from its files: the client's log decides as it does live,
+    so a violation logged after the agent wrote `done` still stops the item."""
+    local_link.install(ScriptedLink([False, False]))
+    harnesses = Path(os.environ["KRAFT_HOME"]) / "config" / "harnesses"
+    harnesses.mkdir(parents=True, exist_ok=True)
+    (harnesses / "fake-acp.yaml").write_text(yaml.safe_dump({**PROBE_ENTRY, "id": "fake-acp"}))
+    it = await item_on(_CHAIN, "verify")
+    await it.session("s1", IMPLEMENT, running=DEAD, harness="fake-acp", acp=True)
+    (run_dirs.results / "s1.json").write_text('{"status": "done"}')
+    lines = [acp_log.event("starting", agent=["fake"])]
+    if event:
+        lines.append(acp_log.event(event, message="Bash ran without asking"))
+    (run_dirs.logs / "s1.log").write_text("".join(x + "\n" for x in lines))
+
+    await reattach.reattach(database, run_dirs, grace_retry_delay_s=0)
+
+    assert it.sessions()[0]["status"] == expected
 
 
 async def test_a_live_session_started_before_the_worker_existed_is_adopted(

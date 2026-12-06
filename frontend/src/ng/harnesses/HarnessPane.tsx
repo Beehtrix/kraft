@@ -8,7 +8,7 @@ import { Button } from "../ui/Button";
 import { Switch } from "../ui/Switch";
 import { useState } from "react";
 import { ModelField } from "./fields";
-import { ACCESS, ACCESS_HELP, ACCESS_SECTION, enabledHelp, enableLabel, executableWord, ACCESS_WORD, defaultLabel, entryUsers, usedBy, HARNESS_FIELD, type EntryView, type HarnessView, type HProblem, type Resolved } from "./model";
+import { ACCESS, ACCESS_HELP, ACCESS_SECTION, enabledHelp, enableLabel, executableWord, ACCESS_WORD, defaultLabel, entryUsers, usedBy, HARNESS_FIELD, ACP_FIELD, type EntryView, type HarnessView, type HProblem, type Resolved } from "./model";
 import { entryOp, useRun } from "./ops";
 import type { ProviderStatus } from "./useProviders";
 import { LinkButton } from "../ui/LinkButton";
@@ -106,11 +106,14 @@ function HarnessFields({ draft, h, status, changed, onYaml }: { draft: ConfigDra
       <ModelField label={HARNESS_FIELD.executable} value={h.executable ?? ""} placeholder={status?.executable ?? "the provider's own"} changed={changed} clearable onCommit={(v) => patch({ executable: v || null })} />
       <Kv k={HARNESS_FIELD.provider} v={h.provider ?? "unknown"} />
       <ModelField label={HARNESS_FIELD.model} value={h.defaults.model ?? ""} suggestions={status?.models} changed={changed} clearable onCommit={(v) => setDefault("model", v)} />
-      {(efforts.length > 0 || h.defaults.effort) && (
+      {efforts.length > 0 ? (
         <div className="hn-field">
           <span className="hn-field-label">{HARNESS_FIELD.effort}</span>
           <Segmented label="Default effort" options={[{ value: "", label: "not set" }, ...efforts.map((e) => ({ value: e, label: e }))]} value={h.defaults.effort ?? ""} onChange={(v) => setDefault("effort", v)} />
         </div>
+      ) : (
+        // An effort with no fixed list (an ACP entry's `options.effort`) is typed, as permission mode is.
+        (status?.capabilities.effort || h.defaults.effort) && <ModelField label={HARNESS_FIELD.effort} value={h.defaults.effort ?? ""} changed={changed} clearable onCommit={(v) => setDefault("effort", v)} />
       )}
       {hasMode && (modes.length > 0 ? (
         <div className="hn-field">
@@ -122,6 +125,21 @@ function HarnessFields({ draft, h, status, changed, onYaml }: { draft: ConfigDra
       ))}
       {error && <p className="hn-error" role="alert">{error}</p>}
       {onYaml && <Note><LinkButton inline onClick={() => onYaml("harnesses.yaml")}>Edit in YAML</LinkButton> for the rest of the file.</Note>}
+    </>
+  );
+}
+
+/** A `kind: acp` entry's own fields, in place of its capabilities: the agent says those at `initialize`. */
+function AcpFields({ acp }: { acp: NonNullable<ProviderStatus["acp"]> }) {
+  const list = (v: string[], none: string) => (v.length ? v.join(", ") : none);
+  return (
+    <>
+      <Note>An ACP agent: it says what it offers when a session starts.</Note>
+      <Kv k={ACP_FIELD.command} v={acp.command.join(" ")} mono />
+      <Kv k={ACP_FIELD.reports} v={list(acp.reports, "nothing")} />
+      <Kv k={ACP_FIELD.asks} v={acp.asks_everything ? `yes, through ${acp.asks_everything}` : "no: a task with a tool limit refuses"} />
+      <Kv k={ACP_FIELD.settles} v={list(acp.settles_itself, "none")} mono />
+      <Kv k={ACP_FIELD.denied} v={list(acp.always_deny, "none")} mono />
     </>
   );
 }
@@ -194,9 +212,9 @@ export function HarnessPane({ h, lane, onLane, onProfile, onYaml, ...c }: Common
       <HarnessFields key={h.id} draft={c.draft} h={h} status={status} changed={c.changes.has(`harnesses.${h.id}`)} onYaml={onYaml} />
 
       <Head>Provider accepts</Head>
-      <Note>effort: {status?.efforts.length ? status.efforts.join(", ") : "none"}</Note>
+      <Note>effort: {status?.efforts.length ? status.efforts.join(", ") : status?.capabilities.effort ? "any" : "none"}</Note>
       <Note>models: {status?.models.length ? status.models.join(", ") : "any"}</Note>
-      {status && Object.entries(status.capabilities).map(([name, cap]) => (
+      {status?.acp ? <AcpFields acp={status.acp} /> : status && Object.entries(status.capabilities).map(([name, cap]) => (
         <Kv key={name} k={name} v={cap.cli.join(" ") || "read from the provider"} mono muted />
       ))}
     </Inspector>

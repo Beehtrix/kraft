@@ -254,6 +254,10 @@ async def _exit_from_file(
     asked for and found written (`_asked_summary`), as `run_task` passes it."""
     fields = read_result_fields(result_path, summary=summary)
     seen = _usage.read(log_path, result_path, reader)
+    if reader == "acp":  # held to the live rule: a violation is never `done` after a restart
+        from kraft.acp import log as _acp_log
+
+        status = _acp_log.settled_status(status, log_path)
     # The same reader, holding an adopted turn to `run_task`'s rule.
     status = await fail_abandoned_jobs(
         db, session_id, log_path, status, reader, work_item_id=work_item_id

@@ -31,6 +31,8 @@ from pydantic import (
     ValidationError,
 )
 
+from kraft.acp import entry as acp_entry
+from kraft.acp.entry import AcpEntry, AsksEverythingInput, OptionInput
 from kraft.paths import default_harnesses_dir
 from kraft.policy import DEFAULT_SENTINEL, SandboxCredential, host_pattern
 from kraft.yamlload import safe_load
@@ -40,9 +42,10 @@ from kraft.yamlload import safe_load
 #: never again -- a seeded harness would freeze at install time.
 BUNDLED = Path(__file__).parent / "harnesses"
 
-#: The only `kind` implemented. An unknown kind quarantines the file rather
-#: than half-loading it; a second kind arrives with its own adapter.
-KINDS = ("cli",)
+#: The kinds implemented. An unknown kind quarantines the file rather than
+#: half-loading it. `cli`: a CLI Kraft builds argv for; `acp`: an Agent Client
+#: Protocol agent, run through Kraft's client (`kraft.acp`).
+KINDS = ("cli", "acp")
 
 #: Every capability Kraft knows how to ask for. A harness answers these; it
 #: does not invent new names.
@@ -201,6 +204,8 @@ class Harness:
     #: The oldest CLI release whose `--version` a launch accepts, for a CLI
     #: whose older releases refuse this file's argv. None: no check.
     min_version: str | None = None
+    #: A `kind: acp` entry's own fields (`acp/entry.py`); None for any other kind.
+    acp: AcpEntry | None = None
     #: How a person runs this CLI interactively. None: takeover refuses it.
     interactive: Interactive | None = None
 
@@ -224,6 +229,8 @@ class Harness:
         kind = parsed.kind
         if kind not in KINDS:
             raise HarnessError(f"{where}: unknown kind {kind!r}; known: {sorted(KINDS)}")
+        if kind == "acp":
+            return cls._from_acp(parsed, where=where, path=path)
         if not parsed.command:
             raise HarnessError(f"{where}: 'command' must be a non-empty string or list")
         command_resume = tuple(parsed.command_resume)
@@ -311,6 +318,11 @@ class Harness:
                 continue
             if not cap.reader:
                 raise HarnessError(f"{where}: capability {name!r} needs a 'reader'")
+            if cap.reader == "acp":  # it reads Kraft's own ACP client log, which a cli never writes
+                raise HarnessError(
+                    f"{where}: capability {name!r} names reader 'acp', which only a kind: acp "
+                    "harness can use"
+                )
             if "structured_log" not in caps:
                 raise HarnessError(
                     f"{where}: capability {name!r} reads the log, so 'structured_log' "
@@ -352,33 +364,7 @@ class Harness:
                     "'permission_mode' capability accepts"
                 )
 
-        if parsed.min_version is not None and not _VERSION.fullmatch(parsed.min_version):
-            raise HarnessError(f"{where}: min_version {parsed.min_version!r} is not N.N.N")
-
-        try:
-            requires = tuple(map(host_pattern, parsed.network.requires if parsed.network else ()))
-        except ValueError as exc:
-            raise HarnessError(f"{where}: network.requires: {exc}") from None
-
-        for cred in parsed.credentials:
-            if cred.service is None or cred.sentinel is None or not cred.inject:
-                raise HarnessError(
-                    f"{where}: credential {cred.env!r} needs a 'service', a 'sentinel' "
-                    "and where to 'inject' it"
-                )
-            # A repository scopes and binds its own credentials; a harness's
-            # would merge into an entry naming just `env` and redirect it.
-            if cred.phase is not None or cred.source is not None:
-                raise HarnessError(
-                    f"{where}: credential {cred.env!r} cannot set 'phase' or 'source'; "
-                    "a repository's sandbox credentials do"
-                )
-            for rule in cred.inject:
-                if rule.domain not in requires:
-                    raise HarnessError(
-                        f"{where}: credential {cred.env!r} goes to {rule.domain!r}, "
-                        "which is not one of its 'network.requires' hosts"
-                    )
+        requires = _check_shared(parsed, where)
 
         config = parsed.config_dir
         if config is not None:
@@ -414,6 +400,64 @@ class Harness:
             proxy_aware=parsed.proxy_aware,
             credentials=tuple(parsed.credentials),
             min_version=parsed.min_version,
+        )
+
+    @classmethod
+    def _from_acp(cls, parsed: HarnessInput, *, where: str, path: Path | None) -> Harness:
+        """A `kind: acp` entry: only what ACP cannot tell Kraft (spec §5). The
+        capabilities are synthesized (`acp.entry.capabilities_for`), since the agent
+        says what it can do at `initialize`."""
+        if not parsed.command:
+            raise HarnessError(f"{where}: 'command' must be a non-empty string or list")
+        cli_only = {
+            "capabilities": parsed.capabilities,
+            "command_resume": parsed.command_resume,
+            "permission_hook": parsed.permission_hook,
+            "permission_rules": parsed.permission_rules,
+            "container_permission_mode": parsed.container_permission_mode,
+            "unhooked_tools": parsed.unhooked_tools,
+            "config_dir": parsed.config_dir,
+            # Takeover would resume the session outside Kraft's client and its gate.
+            "interactive": parsed.interactive,
+        }
+        for key, value in cli_only.items():
+            if value:
+                raise HarnessError(
+                    f"{where}: {key!r} is not available on kind 'acp': an ACP agent tells "
+                    "Kraft what it can do at initialize; an entry declares only command, "
+                    "reports, asks_everything, tool_names, always_deny, settles_itself, "
+                    "options, launch_env, network, proxy_aware, credentials and min_version"
+                )
+        given = {k: v for k in AcpOnlyInput.model_fields if (v := getattr(parsed, k)) is not None}
+        try:
+            acp = AcpOnlyInput.model_validate(given)
+        except ValidationError as exc:
+            raise HarnessError(f"{where}: {_shape_problem(exc)}") from exc
+        entry = acp_entry.build(
+            acp.asks_everything,
+            acp.reports,
+            acp.always_deny,
+            acp.settles_itself,
+            acp.options,
+            where=where,
+        )
+        requires = _check_shared(parsed, where)
+        return cls(
+            id=parsed.id,
+            kind="acp",
+            command=tuple(parsed.command),
+            command_resume=(),
+            capabilities=acp_entry.capabilities_for(entry),
+            path=path,
+            launch_env=dict(parsed.launch_env),
+            tool_names={
+                k: (v,) if isinstance(v, str) else tuple(v) for k, v in parsed.tool_names.items()
+            },
+            network_requires=requires,
+            proxy_aware=parsed.proxy_aware,
+            credentials=tuple(parsed.credentials),
+            min_version=parsed.min_version,
+            acp=entry,
         )
 
     def managed_credentials(
@@ -471,6 +515,40 @@ def sandbox_credentials(sandbox: dict | None) -> tuple[SandboxCredential, ...]:
     return tuple(
         SandboxCredential.model_validate(c) for c in (sandbox or {}).get("credentials") or ()
     )
+
+
+def _check_shared(parsed: HarnessInput, where: str) -> tuple[str, ...]:
+    """What every kind checks the same way: `min_version`, `network.requires`
+    and `credentials`. Returns the validated `network.requires` hosts."""
+    if parsed.min_version is not None and not _VERSION.fullmatch(parsed.min_version):
+        raise HarnessError(f"{where}: min_version {parsed.min_version!r} is not N.N.N")
+
+    try:
+        requires = tuple(map(host_pattern, parsed.network.requires if parsed.network else ()))
+    except ValueError as exc:
+        raise HarnessError(f"{where}: network.requires: {exc}") from None
+
+    for cred in parsed.credentials:
+        if cred.service is None or cred.sentinel is None or not cred.inject:
+            raise HarnessError(
+                f"{where}: credential {cred.env!r} needs a 'service', a 'sentinel' "
+                "and where to 'inject' it"
+            )
+        # A repository scopes and binds its own credentials; a harness's
+        # would merge into an entry naming just `env` and redirect it.
+        if cred.phase is not None or cred.source is not None:
+            raise HarnessError(
+                f"{where}: credential {cred.env!r} cannot set 'phase' or 'source'; "
+                "a repository's sandbox credentials do"
+            )
+        for rule in cred.inject:
+            if rule.domain not in requires:
+                raise HarnessError(
+                    f"{where}: credential {cred.env!r} goes to {rule.domain!r}, "
+                    "which is not one of its 'network.requires' hosts"
+                )
+
+    return requires
 
 
 @dataclass(frozen=True)
@@ -555,7 +633,26 @@ class HarnessInput(BaseModel):
     proxy_aware: StrictBool = True
     credentials: list[SandboxCredential] = []
     min_version: StrictStr | None = None
+    # `kind: acp` only, shaped by `AcpOnlyInput` there: a cli harness carrying them ignores
+    # them in any shape, as it does any key it does not know.
+    asks_everything: object = None
+    reports: object = None
+    always_deny: object = None
+    settles_itself: object = None
+    options: object = None
     interactive: InteractiveInput | None = None
+
+
+class AcpOnlyInput(BaseModel):
+    """The keys only a `kind: acp` file takes, as written (`acp/entry.py`)."""
+
+    model_config = ConfigDict(strict=True)
+
+    asks_everything: AsksEverythingInput | None = None
+    reports: list[StrictStr] = []
+    always_deny: list[StrictStr] = []
+    settles_itself: list[StrictStr] = []
+    options: dict[StrictStr, OptionInput] = {}
 
 
 _VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
@@ -621,6 +718,12 @@ def _shape_problem(exc: ValidationError) -> str:
             return "'proxy_aware' must be true or false"
         case ("config_dir", *_):
             return "'config_dir' needs an 'env' string and 'files' mapping names to mappings"
+        case ("asks_everything", *_):
+            return "'asks_everything' takes exactly one of env, config or mode"
+        case ("reports" | "always_deny" | "settles_itself" as key, *_):
+            return f"{key!r} must be a list of strings"
+        case ("options", *_):
+            return "'options' maps model or effort to {config: <the agent's option id>}"
     return "expected a top-level mapping"
 
 

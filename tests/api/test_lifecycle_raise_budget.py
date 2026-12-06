@@ -8,6 +8,10 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -76,17 +80,38 @@ def test_a_policy_edit_queued_before_the_raise_survives_it(monkeypatch, client, 
 
 
 @pytest.mark.parametrize(
-    ("budget_usd", "status", "stored"),
-    [(None, 200, "none"), (5.0, 409, 0.05)],
-    ids=["no-cap", "a-higher-cap"],
+    ("budget_usd", "acp", "status", "stored", "own_cap"),
+    [
+        (None, True, 200, "none", (1, None)),
+        (None, False, 200, "none", (0, None)),
+        (5.0, True, 409, 0.05, (0, None)),
+    ],
+    ids=["no-cap", "no-cap-on-a-cli-sessions-unknown-spend", "a-higher-cap"],
 )
 def test_raise_budget_on_unknown_spend_takes_only_no_cap(
-    monkeypatch, client, repo, budget_usd, status, stored
+    monkeypatch, client, repo, budget_usd, acp, status, stored, own_cap
 ):
     """No higher cap passes spend a harness never reported, so only `null`
     is written; a number is refused and pointed at `--usd none`."""
+    from kraft import store
+
     monkeypatch.setenv("KRAFT_FAKE_AGENT", "fix")
     wid = _budget_stopped_item(client, repo, UNKNOWN, policy={"budget_usd": 0.05})
+    db = Path(os.environ["KRAFT_RUN_DIR"]) / "orchestrator.db"
+    if acp:  # an ACP session that reached a prompt and reported no cost
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.row_factory = sqlite3.Row
+            store.create_session(
+                conn,
+                id="s1",
+                work_item_id=wid,
+                node_id="implementation",
+                hook_point="on.implementation",
+                log_path="l",
+                result_path="r",
+                acp=True,
+            )
+            conn.execute("UPDATE worker_sessions SET status = 'failed', tokens_in = 0")
 
     r = client.post(f"/api/work-items/{wid}/budget/raise", json={"budget_usd": budget_usd})
 
@@ -95,6 +120,14 @@ def test_raise_budget_on_unknown_spend_takes_only_no_cap(
         assert "raise-budget ID --usd none" in r.json()["detail"]
     detail = client.get(f"/api/work-items/{wid}").json()
     assert detail["policy_override"]["budget_usd"] == stored
+    # The same stop comes from the item's own cap (policy.yaml's work_item_usd), which
+    # the retry checks too: clearing only the policy's would stop it again. A `kind: cli`
+    # session's unknown spend is $0 under that cap, so the user's own cap is kept.
+    with closing(sqlite3.connect(db)) as conn:
+        own = conn.execute(
+            "SELECT budget_set, budget_usd FROM work_items WHERE id = ?", (wid,)
+        ).fetchone()
+    assert own == own_cap
 
 
 @pytest.mark.parametrize(

@@ -131,6 +131,27 @@ async def test_daily_window_excludes_yesterday(database):
     assert item_usd == 5.0
 
 
+async def test_unknown_acp_launches_counts_the_family_and_the_instance_since_midnight(database):
+    """Finished ACP sessions that reached a prompt and reported no cost: the item's own, and every
+    item's since `since` -- the count `budget.daily_usd` refuses ACP launches on."""
+    mine, theirs = await _spend_fixture(database, mine=[None, None], theirs=[None, 1.0])
+    await database.write(
+        lambda c: c.execute("UPDATE worker_sessions SET acp = 1, tokens_in = 0, status = 'done'")
+    )
+    await database.write(  # one of mine ran yesterday; theirs reported a cost on one
+        lambda c: c.execute(
+            "UPDATE worker_sessions SET created_at = ? WHERE rowid = "
+            "(SELECT MIN(rowid) FROM worker_sessions WHERE work_item_id = ?)",
+            ("2020-01-01T00:00:00+00:00", mine),
+        )
+    )
+    got = database.read(
+        lambda c: store.unknown_acp_launches(c, mine, since="2020-06-01T00:00:00+00:00")
+    )
+    assert got == (2, 2)  # both of mine; today, one of mine and one of theirs
+    assert database.read(lambda c: store.unknown_acp_launches(c, theirs)) == (1, 3)
+
+
 def test_local_midnight_is_utc_and_sorts_against_stored_timestamps():
     from datetime import datetime
     from zoneinfo import ZoneInfo

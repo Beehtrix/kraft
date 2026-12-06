@@ -415,6 +415,12 @@ _CAPS = "  context: { channel: prompt }\n  usage: { source: result_file }\n"
             + "  prompt: { cli: ['-p', '{value}'] }\n",
             "capability 'effort' 'always' must be a string or a list of strings",
         ),
+        (
+            "id: x\nkind: cli\ncommand: [x]\ncapabilities:\n"
+            "  context: { channel: prompt }\n  prompt: { cli: ['-p', '{value}'] }\n"
+            "  structured_log: { cli: ['--json'] }\n  usage: { source: envelope, reader: acp }\n",
+            "names reader 'acp', which only a kind: acp harness can use",
+        ),
     ],
 )
 def test_a_misshapen_harness_is_refused_in_prose_naming_the_key(tmp_path, body, expect):

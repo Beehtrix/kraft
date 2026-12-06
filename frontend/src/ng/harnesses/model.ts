@@ -235,6 +235,8 @@ export const toolsWord = (tools: string[] | null): string => (tools == null ? TO
 
 /** The harness's own fields as both layouts label them; `defaults` keys map to the field that sets them. */
 export const HARNESS_FIELD = { enabled: "enabled", executable: "executable", provider: "provider", model: "default model", effort: "default effort", permission_mode: "permission mode" } as const;
+/** The rows of a `kind: acp` entry's own fields, under "Provider accepts". */
+export const ACP_FIELD = { command: "command", reports: "reports", asks: "asks before each tool", settles: "runs without asking", denied: "always denied" } as const;
 export const defaultLabel = (key: string): string => (HARNESS_FIELD as Record<string, string>)[key] ?? key;
 export const enabledHelp = (enabled: boolean): string => (enabled ? "enabled" : "disabled: a task selecting it stops for a human");
 export const enableLabel = (id: string, enabled: boolean): string => `${enabled ? "Disable" : "Enable"} ${id}`;

@@ -17,6 +17,7 @@ from kraft import permission_rules as _permission_rules
 from kraft import policy as _policy
 from kraft import registration as _registration
 from kraft import skill as _skill
+from kraft.acp import launch as _acp
 from kraft.adapters import artifact_notes as _artifact_notes
 from kraft.adapters import hook_install as _hook_install
 from kraft.adapters import subprocess as _subprocess
@@ -70,7 +71,7 @@ _CTX = (
     "---\n"
     "\n"
     'Report how it went as "status" in the JSON result file at '
-    '$KRAFT_RESULT_PATH: "done" if you finished the work; '
+    '$KRAFT_RESULT_PATH, which is {result_path}: "done" if you finished the work; '
     '"done_with_concerns" if you finished it but have '
     'doubts about correctness, with why in a "concerns" field; "failed" if you '
     'could not complete the task; or "needs_context" if you were missing '
@@ -582,7 +583,16 @@ def _resolve_status(
     """
 
     def resolve(base_status: str, log_path: Path, returncode: int) -> str:
+        from kraft.acp import log as _acp_log  # local: see the module's import block
+
         status = _envelope_is_error(base_status, log_path, returncode, reader)
+        # The ACP client's own failures that are a config problem (an executable it cannot
+        # start, an option the agent refused, a policy violation, the rejection limit):
+        # `config_error` is not a result-file status, so the client logs the event and this is
+        # where it becomes the session's status. Not in ADVANCING, so the artifact check below
+        # returns it as is.
+        if reader == "acp":
+            status = _acp_log.settled_status(status, log_path)
         # Only a *claim of success* is held to the artifact. A worker that
         # stopped to ask a question wrote nothing precisely because it
         # stopped, and `kraft.executor.dispatch.needs_context_question` matches
@@ -653,6 +663,10 @@ def context_sections(
     #: escalation thread's shared one), absolute; None shows a placeholder
     #: (the steering preview, which has no session).
     summary_path: str | None = None,
+    #: Where it writes its JSON result (`SessionFiles.result`), absolute; spelled
+    #: out beside `$KRAFT_RESULT_PATH`, which a weaker agent leaves unexpanded
+    #: (Kraft-flktg.8). None shows a placeholder, as for `summary_path`.
+    result_path: str | None = None,
     #: Where it writes the `artifact` document (`artifact_path`), absolute;
     #: None shows a placeholder, as for `summary_path`.
     document_path: str | None = None,
@@ -682,6 +696,7 @@ def context_sections(
                 hook_point=hook_point,
                 session_id=session_id,
                 summary_path=summary_path or "<session summary path>",
+                result_path=result_path or "<result path>",
                 edits=_READ_ONLY + (_READ_ONLY_COPY.format(branch=branch) if in_copy else "")
                 if read_only
                 else _TESTS
@@ -1088,6 +1103,29 @@ async def run_agent_task(db, run_dirs, *, follow_node: bool = False, **kw) -> st
     )
 
 
+def _scope_path(hook_point: str, node_id: str) -> str:
+    """The scope a launch's caps are read at: its `hook_point` (a task's path), except an
+    escalation turn's literal "escalation", whose scope is its node (as `caps.budget_breach`)."""
+    return node_id if hook_point == "escalation" else hook_point
+
+
+def _spend_caps(db, item_row, scope: str, budget) -> caps.SpendCaps:
+    if item_row is None:
+        return caps.SpendCaps(False, False)
+    return db.read(lambda c: caps.spend_caps_in_effect(c, item_row, scope, budget))
+
+
+def _unknown_acp_today(db, work_item_id: str, budget) -> int:
+    """ACP sessions finished today that reached a prompt and reported no cost: under a
+    daily dollar cap their spend is unknown, which the instance-wide sum counts as $0."""
+    if budget.daily_usd is None:
+        return 0
+    since = store.local_midnight_utc()
+    return (db.read(lambda c: store.unknown_acp_launches(c, work_item_id, since=since)) or (0, 0))[
+        1
+    ]
+
+
 async def _run_agent_task(
     db,
     run_dirs,
@@ -1135,6 +1173,9 @@ async def _run_agent_task(
     repository: str | None = None,
     repo_entry: RepoEntry | None = None,
     time_cap=None,
+    #: The instance's dollar caps, which an ACP launch is refused under when its entry cannot
+    #: be counted against them (the item's own cap is folded in here, whoever called).
+    budget: _policy.Budget = _policy.NO_BUDGET,
     #: The session's files, else its own folder's (`item_paths.session_files`):
     #: an escalation turn's result and summary are its thread's (Kraft-s7c04.54).
     files: item_paths.SessionFiles | None = None,
@@ -1186,6 +1227,16 @@ async def _run_agent_task(
         raise LaunchRefused(
             f"unknown agent harness {harness!r}; known: {sorted(hs.valid)}"
         ) from None
+    if h.kind == "acp" and (
+        why := _acp.launch_refusal(
+            h,
+            allowed_tools=allowed_tools,
+            deny_tools=deny_tools,
+            permission_mode=permission_mode,
+            grants=grants,
+        )
+    ):
+        raise LaunchRefused(why)
 
     files = files or item_paths.session_files(run_dirs, work_item_id, session_id)
     task_instruction = _bounded_instruction(files.instruction, task_instruction)
@@ -1202,6 +1253,22 @@ async def _run_agent_task(
     item_row = db.read(
         lambda c: c.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
     )
+    if item_row is not None:
+        # Resolved here, not by the caller: an escalation turn, a gate review and a review reply
+        # have no walk's `budget`, and the item's own dollar cap binds all of them.
+        budget = store.effective_budget(item_row, budget)
+    if h.kind == "acp" and (
+        why := _acp.cap_refusal(
+            h, _spend_caps(db, item_row, _scope_path(hook_point, node_id), budget), model
+        )
+    ):
+        raise LaunchRefused(why)
+    if h.kind == "acp" and (n := _unknown_acp_today(db, work_item_id, budget)):
+        raise LaunchRefused(
+            f"daily_usd cannot be checked: {n} ACP launch(es) today reported no cost, and "
+            "unknown spend is never counted as free; raise or clear `budget.daily_usd`, or give "
+            "the entry a `reports` the cap can count (kraft admin doctor shows what it reports)"
+        )
     in_place = item_row is not None and store.is_in_place(item_row)
     in_copy = in_copy and in_place
     probe_cwd = cwd
@@ -1228,6 +1295,7 @@ async def _run_agent_task(
         intent_dir=repo_entry.intent_dir if repo_entry is not None else None,
         steering_texts=steering_texts,
         summary_path=str(files.summary),
+        result_path=str(files.result),
         document_path=str(artifact_path(run_dirs, artifact, work_item_id)) if artifact else None,
         documents=documents_note(run_dirs, item_row, worktree=Path(cwd)),
         in_place=in_place,
@@ -1249,11 +1317,16 @@ async def _run_agent_task(
         )
         if v
     }
+    if h.kind == "acp":
+        # An ACP launch's tool policy is the client's, not a capability flag: otherwise the
+        # capability check below refuses `deny_tools`/`allowed_tools` (`capabilities_for`
+        # declares neither).
+        options = {k: v for k, v in options.items() if k in ("model", "effort")}
     # A harness whose hook holds the tool lists needs no restriction flag, nor
     # does one whose own permission config is written with them.
     hooked = h.permission_hook is not None
     ruled = h.permission_rules is not None
-    if allowed_tools is not None and not hooked and not ruled:
+    if allowed_tools is not None and not hooked and not ruled and h.kind != "acp":
         options |= _restricted(h, harness, allowed_tools, permission_mode)
     # Loading the library and `harnesses.yaml` checks that a task's or a
     # profile's own options name capabilities its harness declares -- but
@@ -1426,6 +1499,20 @@ async def _run_agent_task(
                     f"harness {harness!r} cannot run Kraft's permission hook, which this "
                     f"launch's policy needs: {exc}"
                 ) from exc
+    if h.kind == "acp" and runner and placed_claim is not None:
+        # Lazy: `kraft.remote` imports `store`, which imports this module.
+        from kraft.remote import launch as _launch
+        from kraft.remote import runs as _remote_runs
+        from kraft.remote.protocol import ACP_CLIENT
+
+        if ACP_CLIENT not in _remote_runs.current().hub.caps(placed_claim.machine):
+            # A group's member whose Kraft has no ACP client: `launch.placed` places again.
+            raise _launch.PlaceAgain(
+                {
+                    ACP_CLIENT: f"harness {harness!r} runs an ACP agent, which needs a machine "
+                    "whose Kraft has the ACP client"
+                }
+            )
     rules_env: dict[str, str] = {}
     rules_argv: tuple[str, ...] = ()
     rules_files: tuple[str, ...] = ()
@@ -1501,15 +1588,30 @@ async def _run_agent_task(
             text = json.dumps({"mcpServers": servers})
             await asyncio.to_thread(write_whole, handed, text.encode(), 0o600)
             options["extra_mcp_config"] = str(handed)
-    cmd = _harness.build_argv(
-        h,
-        command=command or None,
-        prompt=task_instruction,
-        context=ctx,
-        resume=resume_session_id,
-        options=options,
-        extra=(*hook_argv, *rules_argv),
-    )
+    if h.kind == "acp":
+        cmd = _acp.command(
+            h,
+            files=files,
+            agent_argv=_acp.agent_argv(h, command or None),
+            cwd=cwd,
+            prompt=task_instruction,
+            context=ctx,
+            resume=resume_session_id,
+            model=model,
+            effort=effort,
+            allowed_tools=allowed_tools,
+            deny_tools=deny_tools,
+        )
+    else:
+        cmd = _harness.build_argv(
+            h,
+            command=command or None,
+            prompt=task_instruction,
+            context=ctx,
+            resume=resume_session_id,
+            options=options,
+            extra=(*hook_argv, *rules_argv),
+        )
     if codex_hook is not None:
         codex_hook["at"] = cmd.index(_MACHINE_HOOK_FLAGS)
         del cmd[codex_hook["at"]]

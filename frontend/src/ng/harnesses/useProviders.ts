@@ -9,6 +9,9 @@ export interface ProviderStatus {
   efforts: string[];
   models: string[];
   capabilities: Record<string, { cli: string[]; values: string[] }>;
+  kind: "cli" | "acp";
+  /** A `kind: acp` entry's own fields; its `capabilities` are synthesized, not declared. */
+  acp?: { command: string[]; reports: string[]; asks_everything: string | null; settles_itself: string[]; always_deny: string[] };
 }
 
 let cache: Promise<ProviderStatus[]> | null = null;

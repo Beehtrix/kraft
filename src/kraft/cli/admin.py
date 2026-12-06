@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import errno
 import logging
 import os
@@ -1846,6 +1847,36 @@ def _cmd_mcp(ns: argparse.Namespace) -> None:
     serve_stdio()
 
 
+def _cmd_acp_client(ns: argparse.Namespace) -> None:
+    """What Kraft runs as an ACP session's command; never by hand. Imports nothing of the
+    server: it is on the session's critical path, like the permission hook."""
+    from kraft.acp import client
+
+    sys.exit(client.main(ns.spec))
+
+
+def _cmd_acp_probe(ns: argparse.Namespace) -> None:
+    from kraft.acp import conformance
+
+    try:
+        h = conformance.load_entry(ns.harness, ns.file)
+    except conformance.ProbeError as exc:
+        raise SystemExit(f"kraft: {exc}") from None
+    report = asyncio.run(
+        conformance.run(
+            h,
+            executable=ns.executable,
+            model=ns.model,
+            timeout_s=ns.timeout,
+            env_passthrough=ns.env_passthrough,
+        )
+    )
+    payload = {**dataclasses.asdict(report), "ok": report.ok, "unasked": list(report.unasked)}
+    common.emit(payload, lambda _: conformance.render(report), ns.json)
+    if not report.ok:
+        raise SystemExit(1)
+
+
 def _cmd_permission_hook(ns: argparse.Namespace) -> None:
     """What a harness's pre-tool hook runs, as `sys.executable -I -m kraft` so it
     is the daemon's own install. Client side only: no server import, since
@@ -2370,3 +2401,38 @@ def _add_admin(subs, common: argparse.ArgumentParser) -> None:
         help="deny, not no opinion, when Kraft cannot answer (also KRAFT_PERMISSION_FAIL_CLOSED=1)",
     )
     hook.set_defaults(func=_cmd_permission_hook)
+
+    acp_client = subs.add_parser(
+        "acp-client",
+        help="speak ACP to an agent for one session (run by Kraft, not by hand)",
+    )
+    acp_client.add_argument("--spec", required=True, help="the launch spec Kraft wrote")
+    acp_client.set_defaults(func=_cmd_acp_client)
+
+    acp_probe = subs.add_parser(
+        "acp-probe",
+        parents=[common],
+        help="run one scripted session against an ACP harness and compare it with its entry",
+        description=(
+            "Starts the agent in a scratch folder with the entry's asking switch on, asks it to "
+            "read a file, write a file, run a command, glob and grep, and reports per call whether "
+            "it asked, whether tokens and cost came back, and the agent's version. It spends a few "
+            "tokens and is never run by doctor or at a launch. It is not a real launch: it answers "
+            "EVERY ask allow_once (no tool limit is enforced). The agent gets a launch's "
+            "allowlisted environment, with no repository's env: or env_passthrough; name a "
+            "variable your repo passes with --env-passthrough."
+        ),
+    )
+    acp_probe.add_argument("harness", nargs="?", help="a kind: acp harness id from the live config")
+    acp_probe.add_argument("--file", help="an entry file not yet installed, instead of HARNESS")
+    acp_probe.add_argument("--executable", help="replaces the first word of the entry's command")
+    acp_probe.add_argument("--model", help="the agent's model; default: the agent's own default")
+    acp_probe.add_argument("--timeout", type=float, default=300.0, help="seconds, default 300")
+    acp_probe.add_argument(
+        "--env-passthrough",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="pass this variable from your shell, as a repo's env_passthrough does; repeatable",
+    )
+    acp_probe.set_defaults(func=_cmd_acp_probe)

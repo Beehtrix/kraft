@@ -136,7 +136,7 @@ Each verb prints this without `--json`, and this with it:
 | `repo path` | One plain line meant for `cd`. | Not accepted. Use `kraft view show --json`. |
 | `admin start`, `stop`, `restart`, `update` | Status lines. | Not accepted. |
 | `admin install-service`, `uninstall-service` | Status lines. | Not accepted. |
-| `admin mcp`, `admin permission-hook` | A protocol on stdio. | Not accepted. |
+| `admin mcp`, `admin permission-hook`, `admin acp-client` | A protocol on stdio. | Not accepted. |
 | `admin worker serve`, `attach`, `local` | Status lines on stderr, or a protocol on stdio. | Not accepted. |
 | `admin addon enable`, `disable` | One line. | Not accepted. Use `kraft admin addon list --json`. |
 | `admin init` | It reports an existing MCP registration before printing one `kraft: wrote PATH` line per file. | Accepted and ignored. |

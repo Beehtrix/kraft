@@ -57,7 +57,7 @@ non-MCP agent gets the same surface; `item abandon`, `item archive`,
 `item restore` and `item takeover` are the `item` verbs with no tool. `--json` prints the raw API
 payload on every verb except `console`, `view watch`, `repo path`, `item takeover` (interactive; `--release` accepts it), and the `admin` ones
 that manage the server process (`start`, `stop`, `restart`, the service verbs,
-`update`, `mcp`, `permission-hook`), `admin addon enable` and `disable`, and
+`update`, `mcp`, `permission-hook`, `acp-client`), `admin addon enable` and `disable`, and
 `admin init` (it accepts `--json` and
 ignores it).
 
@@ -138,6 +138,8 @@ kraft admin forge list / kraft admin forge remove NAME   # remove is refused (40
 kraft admin forge test NAME                  # cli account: the server runs `gh|glab auth status`; api account: probes the token; exit 1 on failure
 kraft admin init [--repo] / kraft admin mcp  # register Kraft with an agent
 kraft admin permission-hook codex|cursor     # run by a harness's pre-tool hook, not by hand
+kraft admin acp-probe [HARNESS | --file PATH] [--model M] [--executable P] [--timeout S] [--env-passthrough NAME]  # one scripted session against an ACP harness; checks its entry; answers every ask allow_once; exit 1 on a mismatch or a problem
+kraft admin acp-client --spec P               # run by an ACP launch as the agent's session command, not by hand
 ```
 
 Verbs live in four groups: `item` acts, `view` reads, `repo` is repositories and

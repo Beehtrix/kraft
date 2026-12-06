@@ -50,6 +50,7 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from pathlib import Path
 
+from kraft.acp import log as _acp_log
 from kraft.worker.worktree_read import read_no_follow
 
 
@@ -290,10 +291,18 @@ def from_envelope(envelope: object) -> Usage | None:
     u = _from_model_usage(envelope.get("modelUsage"), _model_of(envelope))
     if u is None:
         u = _from_usage_block(envelope.get("usage"), _model_of(envelope))
-    if u is None:
-        return None
     cost = envelope.get("total_cost_usd", envelope.get("cost_usd"))
-    if isinstance(cost, int | float) and not isinstance(cost, bool):
+    cost_known = isinstance(cost, int | float) and not isinstance(cost, bool)
+    if u is None:
+        if envelope.get(ACP_ENVELOPE) is True and envelope.get(ACP_CUT_OFF) is True:
+            return Usage()  # reached a prompt, spent an unknown amount: never "no invocation"
+        # An ACP cancelled turn can leave a cost and no prompt usage: the cost is still
+        # known. Not for a CLI result line that reports nothing (its `usage` is zeroed and
+        # its `modelUsage` empty, cost 0): that is no invocation (see `_combine`).
+        if not (cost_known and envelope.get(ACP_ENVELOPE) is True):
+            return None
+        return Usage(cost_usd=float(cost), model=_model_of(envelope))
+    if cost_known:
         u = replace(u, cost_usd=float(cost))
     return u
 
@@ -1137,6 +1146,151 @@ def _rate_limit_antigravity(log_path: Path) -> RateLimitInfo | None:
     return None
 
 
+_ACP_MODEL = "\x00model"
+#: `seen` keys `cost:<session id>`: the last `usage_update` cost of each agent session in the log.
+_ACP_COST = "cost:"
+#: Marks the envelope `_envelope_acp` builds, so `from_envelope` can tell it from a CLI's.
+ACP_ENVELOPE = "kraft_acp_envelope"
+#: Set on an ACP envelope whose last turn was cut off before the agent answered.
+ACP_CUT_OFF = "kraft_acp_cut_off"
+#: A `session/prompt` Kraft sent and the agent never answered, keyed by launch and id: its turn
+#: was cut off (a stop, a time cap, the idle timeout), so its spend is unknown unless its own
+#: session's running cost rose after it was sent.
+_ACP_UNANSWERED = "prompt:"
+_ACP_LAUNCH = "\x00launch"  # tokens_in counts the `starting` records seen: the launch ordinal
+
+
+def _acp_turn(block: dict) -> Usage:
+    """One `PromptResponse.usage`: uncached input, output plus thought tokens (measured:
+    they are an addend of `totalTokens`), cache read and write."""
+
+    def pick(camel: str, snake: str) -> int:
+        return _int(block.get(camel, block.get(snake)))
+
+    return Usage(
+        tokens_in=pick("inputTokens", "input_tokens"),
+        tokens_out=pick("outputTokens", "output_tokens") + pick("thoughtTokens", "thought_tokens"),
+        tokens_cache_read=pick("cachedReadTokens", "cached_read_tokens"),
+        tokens_cache_write=pick("cachedWriteTokens", "cached_write_tokens"),
+    )
+
+
+def _stream_acp(lines: Iterable[str], seen: dict[str, Usage]) -> Usage | None:
+    """An ACP session log (`kraft.acp.log`): each prompt response's usage block, summed over
+    every launch the log holds, and the last `usage_update` cost of each agent session
+    (cumulative for that session, so a resume of the same session id is not counted twice, and a
+    launch that opened a fresh session adds its own). History replayed by `session/load` is never
+    counted, nor is `update.used`
+    (context size, not spend)."""
+    for rec in _acp_log.records(lines):
+        if rec.get("replay"):
+            continue
+        if rec.get("dir") == "client" and rec.get("event") == "starting":
+            seen[_ACP_LAUNCH] = Usage(tokens_in=seen.get(_ACP_LAUNCH, Usage()).tokens_in + 1)
+            continue
+        if rec.get("dir") == "client" and rec.get("event") == "session":
+            model = rec.get("model")
+            if isinstance(model, str) and model:
+                seen[_ACP_MODEL] = Usage(model=model)
+            continue
+        sent = rec.get("msg") if rec.get("dir") == "to_agent" else None
+        if isinstance(sent, dict) and sent.get("method") == "session/prompt":
+            launch = seen.get(_ACP_LAUNCH, Usage()).tokens_in
+            sid = str((sent.get("params") or {}).get("sessionId"))
+            before = seen.get(f"{_ACP_COST}{sid}")
+            # `model` holds the prompt's session, `cost_usd` that session's running cost then
+            seen[f"{_ACP_UNANSWERED}{launch}:{sent.get('id')}"] = Usage(
+                model=sid, cost_usd=before.cost_usd if before else None
+            )
+            continue
+        msg = rec.get("msg") if rec.get("dir") == "from_agent" else None
+        if not isinstance(msg, dict):
+            continue
+        if "id" in msg and ("result" in msg or "error" in msg):
+            launch = seen.get(_ACP_LAUNCH, Usage()).tokens_in
+            seen.pop(f"{_ACP_UNANSWERED}{launch}:{msg.get('id')}", None)
+        result = msg.get("result")
+        if (
+            isinstance(result, dict)
+            and "stopReason" in result
+            and isinstance(result.get("usage"), dict)
+        ):
+            launch = seen.get(_ACP_LAUNCH, Usage()).tokens_in
+            seen[f"turn:{launch}:{msg.get('id')}"] = _acp_turn(result["usage"])
+        elif msg.get("method") == "session/update":
+            update = (msg.get("params") or {}).get("update")
+            cost = update.get("cost") if isinstance(update, dict) else None
+            if (
+                isinstance(update, dict)
+                and update.get("sessionUpdate") == "usage_update"
+                and isinstance(cost, dict)
+                and cost.get("currency") == "USD"
+                and isinstance(cost.get("amount"), int | float)
+                and not isinstance(cost.get("amount"), bool)
+            ):
+                seen[f"{_ACP_COST}{(msg.get('params') or {}).get('sessionId')}"] = Usage(
+                    cost_usd=float(cost["amount"])
+                )
+    turns = [u for k, u in seen.items() if k.startswith("turn:")]
+    costs = [u.cost_usd for k, u in seen.items() if k.startswith(_ACP_COST)]
+    model = seen.get(_ACP_MODEL)
+    if not turns and not costs:
+        return None
+    return replace(
+        _sum(turns),
+        cost_usd=sum(c for c in costs if c is not None) if costs else None,
+        model=model.model if model else None,
+    )
+
+
+def _envelope_acp(log_path: Path) -> dict | None:
+    seen: dict[str, Usage] = {}
+    try:
+        u = _stream_acp(log_path.read_text().splitlines(), seen)
+    except OSError:
+        return None
+
+    def covered(sent: Usage) -> bool:  # its session's running cost rose after it was sent
+        now = seen.get(f"{_ACP_COST}{sent.model}")
+        cost = now.cost_usd if now else None
+        return cost is not None and (sent.cost_usd is None or cost > sent.cost_usd)
+
+    cut_off = any(k.startswith(_ACP_UNANSWERED) and not covered(v) for k, v in seen.items())
+    if cut_off:
+        # A turn cut off before its answer reached a prompt and spent an unknown amount: its
+        # tokens are written (zero if none came) and no model, so nothing prices what was seen
+        # as the whole, and the session is unknown spend under every dollar cap.
+        u = replace(u or Usage(), cost_usd=None, model=None)
+    if u is None:
+        return None
+    envelope: dict = {
+        ACP_ENVELOPE: True,
+        **({ACP_CUT_OFF: True} if cut_off else {}),
+        "usage": {k: getattr(u, k) for k in KINDS},
+        "model": u.model,
+    }
+    if u.cost_usd is not None:
+        envelope["total_cost_usd"] = u.cost_usd
+    return envelope
+
+
+def acp_cut_off(log_path: Path) -> bool:
+    """Was a turn in this ACP log cut off before its answer, with no cost reported? Its tokens
+    are not the whole, so nothing may price them: not even the launch model."""
+    return (_envelope_acp(log_path) or {}).get(ACP_CUT_OFF) is True
+
+
+def _session_id_acp(log_path: Path) -> str | None:
+    try:
+        lines = log_path.read_text().splitlines()
+    except OSError:
+        return None
+    for rec in _acp_log.records(lines):
+        if rec.get("dir") == "client" and rec.get("event") == "session" and rec.get("session_id"):
+            return str(rec["session_id"])
+    return None
+
+
 @dataclass(frozen=True)
 class Reader:
     """A log schema Kraft knows how to parse.
@@ -1238,6 +1392,14 @@ READERS: dict[str, Reader] = {
         rate_limit=_rate_limit_antigravity,
         session_id=_session_id_antigravity,
         reports_cost=False,
+        running_totals=False,
+    ),
+    "acp": Reader(
+        name="acp",
+        stream=_stream_acp,
+        envelope=_envelope_acp,
+        rate_limit=lambda _log_path: None,
+        session_id=_session_id_acp,
         running_totals=False,
     ),
 }

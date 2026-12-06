@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NO_ENTRY, TASKS, renderPage, resolved, serve, view } from "./testkit";
+import { NO_ENTRY, STATUS, TASKS, harness, renderPage, resolved, serve, view } from "./testkit";
 
 afterEach(() => vi.unstubAllGlobals());
 /** A harness field edits in place: a button until clicked, then its input. */
@@ -26,6 +26,22 @@ describe("harness pane", () => {
     expect(within(p).queryByRole("radiogroup", { name: "Default effort" })).toBeNull();
     expect(within(p).queryByText("permission mode")).toBeNull();
     expect(within(p).getByText(/effort: none/)).toBeInTheDocument();
+  });
+
+  it("an ACP entry shows what it declares in place of its capabilities, and takes a typed effort", async () => {
+    const acp = { command: ["opencode", "acp"], reports: ["cost", "tokens"], asks_everything: "env", settles_itself: ["Read"], always_deny: [] };
+    const status = [...STATUS, { id: "opencode-acp", executable: "opencode", executable_found: true, kind: "acp", efforts: [], models: [], capabilities: { prompt: { cli: [], values: [] }, effort: { cli: [], values: [] } }, acp }];
+    const server = serve(view(resolved({ harnesses: [...resolved().harnesses, harness("opencode-acp", "opencode-acp", "available", [])] })), { status });
+    renderPage("?harness=opencode-acp");
+    const p = await pane("opencode-acp");
+    expect(await within(p).findByText("opencode acp")).toBeInTheDocument();
+    expect(within(p).getByText("yes, through env")).toBeInTheDocument();
+    expect(within(p).getByText("cost, tokens")).toBeInTheDocument();
+    expect(within(p).getByText("effort: any")).toBeInTheDocument();
+    expect(within(p).queryByText("prompt")).toBeNull();
+    const effort = await open(p, "default effort");
+    await userEvent.type(effort, "high{Enter}");
+    await waitFor(() => expect(server.ops.flat()).toEqual([{ op: "set_harness", id: "opencode-acp", patch: { defaults: { effort: "high" } } }]));
   });
 
   it("claude: defaults, and the provider's efforts and models", async () => {

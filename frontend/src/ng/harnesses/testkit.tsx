@@ -17,7 +17,7 @@ export const TASKS = {
   summary: task("finish.main.write_summary", "fast"),
 };
 
-const harness = (id: string, provider: string, state: Access, tasks: TaskRef[], defaults: Record<string, string> = {}): HarnessView => ({
+export const harness = (id: string, provider: string, state: Access, tasks: TaskRef[], defaults: Record<string, string> = {}): HarnessView => ({
   id, provider, state, tasks, defaults, enabled: true, executable: id === "claude-sandbox" ? "claude --sandbox" : null, executable_found: id !== "gemini",
 });
 
@@ -71,10 +71,10 @@ export function view(r: Resolved, opts: { problems?: Problem[]; changes?: { path
 export const GRANTS = [{ value: "git-commit", summary: "A plain git commit" }, { value: "git-rebase", summary: "A plain git rebase" }, { value: "git-push", summary: "A plain git push to the item's own branch" }];
 
 export const STATUS = [
-  { id: "claude", executable: "claude", executable_found: true, efforts: ["low", "medium", "high", "xhigh", "max"], models: ["sonnet", "opus", "haiku"], capabilities: { effort: { cli: ["--effort", "{value}"], values: [] }, permission_mode: { cli: ["--permission-mode", "{value}"], values: ["default", "acceptEdits", "plan"] } } },
-  { id: "codex", executable: "codex", executable_found: true, efforts: ["minimal", "low", "medium", "high"], models: [], capabilities: {} },
-  { id: "cursor", executable: "cursor-agent", executable_found: true, efforts: [], models: [], capabilities: {} },
-  { id: "gemini", executable: "gemini", executable_found: false, efforts: [], models: [], capabilities: {} },
+  { id: "claude", executable: "claude", executable_found: true, kind: "cli", efforts: ["low", "medium", "high", "xhigh", "max"], models: ["sonnet", "opus", "haiku"], capabilities: { effort: { cli: ["--effort", "{value}"], values: [] }, permission_mode: { cli: ["--permission-mode", "{value}"], values: ["default", "acceptEdits", "plan"] } } },
+  { id: "codex", executable: "codex", executable_found: true, kind: "cli", efforts: ["minimal", "low", "medium", "high"], models: [], capabilities: {} },
+  { id: "cursor", executable: "cursor-agent", executable_found: true, kind: "cli", efforts: [], models: [], capabilities: {} },
+  { id: "gemini", executable: "gemini", executable_found: false, kind: "cli", efforts: [], models: [], capabilities: {} },
 ];
 
 export interface Server {
@@ -84,7 +84,7 @@ export interface Server {
 }
 
 /** A fetch that answers the draft, the provider status and the published policy; each `ops` post is recorded. */
-export function serve(first: DraftView, opts: { published?: unknown; publishAnswer?: () => Response; opsAnswer?: (ops: Record<string, unknown>[]) => Response | null } = {}): Server {
+export function serve(first: DraftView, opts: { status?: unknown[]; published?: unknown; publishAnswer?: () => Response; opsAnswer?: (ops: Record<string, unknown>[]) => Response | null } = {}): Server {
   let current = first;
   const server: Server = { ops: [], calls: [], setView: (v) => void (current = v) };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -98,7 +98,7 @@ export function serve(first: DraftView, opts: { published?: unknown; publishAnsw
       return Promise.resolve(opts.opsAnswer?.(ops) ?? json({ ...current, ops: ops.map((o) => ({ op: o.op })) }));
     }
     if (path === "/drafts/harnesses/harnesses/publish") return Promise.resolve(opts.publishAnswer?.() ?? json({ published: ["harnesses.yaml", "policy.yaml"], result: current.result }));
-    if (path === "/harnesses") return Promise.resolve(json(STATUS));
+    if (path === "/harnesses") return Promise.resolve(json(opts.status ?? STATUS));
     if (path === "/policy") return Promise.resolve(json(opts.published ?? { maxima: { allowed_tools: ["git", "shell"] }, defaults: { escalation_grants: ["git-commit"] } }));
     if (path === "/drafts") return Promise.resolve(json([]));
     return Promise.reject(new TypeError(`no route ${path}`));

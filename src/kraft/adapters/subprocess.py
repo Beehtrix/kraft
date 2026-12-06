@@ -23,6 +23,7 @@ import psutil
 from kraft import caps, events, ids, item_paths, logs, outputs, proc_identity, store, subagents
 from kraft import harness as _harness
 from kraft import usage as _usage
+from kraft.acp import launch as _acp
 from kraft.paths import private
 from kraft.vocab import (
     AGENT_REPORTABLE,
@@ -839,6 +840,11 @@ class _Held:
     claim = None
 
 
+_ACP_CLIENT_NEEDED = (
+    "this step runs an ACP agent, which needs a machine whose Kraft has the ACP client"
+)
+
+
 async def run_task(
     db,
     run_dirs,
@@ -1056,7 +1062,7 @@ async def _run_task(
         from kraft.remote import launch as _launch
         from kraft.remote import runs as _remote_runs
         from kraft.remote import standin as _standin
-        from kraft.remote.protocol import CODEX_HOOK
+        from kraft.remote.protocol import ACP_CLIENT, CODEX_HOOK
 
         claim, refusal, time_cap = await _launch.claim(
             db,
@@ -1077,7 +1083,8 @@ async def _run_task(
                 }
                 if codex_hook is not None
                 else {}
-            ),
+            )
+            | ({ACP_CLIENT: _ACP_CLIENT_NEEDED} if reader == "acp" else {}),
         )
         held.claim = claim
         hub = _remote_runs.current().hub if claim is not None else None
@@ -1090,6 +1097,12 @@ async def _run_task(
                 f"harness {codex_hook['harness']!r} cannot run Kraft's permission hook, which "
                 f"this launch's policy needs: machine {claim.machine!r} runs a Kraft that "
                 f"cannot have its own codex trust the hook; update Kraft on that machine"
+            )
+        elif reader == "acp" and hub is not None and ACP_CLIENT not in hub.caps(claim.machine):
+            _launch.release(claim)
+            refusal = (
+                f"{_ACP_CLIENT_NEEDED}: machine {claim.machine!r} runs a Kraft with no ACP "
+                f"client; update Kraft on that machine"
             )
     files = files or item_paths.session_files(run_dirs, work_item_id, session_id)
     # Kraft's own folder: the log, and the two sidecars below, are written
@@ -1106,6 +1119,11 @@ async def _run_task(
     command_ran = shlex.join(cmd)
     backend = _backends.for_sandbox(sandbox) if sandbox else None
     network = backend is not None and bool(sandbox.get("network"))
+    #: An ACP launch: the backend wraps the agent's argv inside the spec, never the client `cmd`.
+    acp_spec = Path(cmd[-1]) if reader == "acp" else None
+    agent = _acp.read_spec(acp_spec) if acp_spec is not None else None
+    # What the agent is, never what an earlier wrap of this same spec left in the file.
+    agent_argv = (agent.logged_agent_argv or agent.agent_argv) if agent else []
 
     await db.write(
         lambda c: store.create_session(
@@ -1127,6 +1145,7 @@ async def _run_task(
             takes_checkout=takes_checkout,
             tips=tips,
             runner=claim.machine if claim is not None else None,
+            acp=reader == "acp",
         )
     )
     store.replay_claimed()  # a queued replay holds its session (`start_queue`)
@@ -1274,9 +1293,12 @@ async def _run_task(
                 )
             )
             return "config_error"
+        # An empty `agent_argv` has nothing to probe: it goes on to the client, which fails it as
+        # its own config_error.
+        target = (agent_argv[:1] or [cmd[0]])[0] if agent else cmd[0]
         if problem := await backend.probe(
             sandbox,
-            cmd[0],
+            target,
             # A managed name never crosses, not even into the probe.
             {k: v for k, v in repo_entry.env.items() if k not in withheld}
             if repo_entry is not None
@@ -1352,36 +1374,52 @@ async def _run_task(
             # session folder holds what the host writes and trusts. `db.write`
             # so this session's own row is seen.
             results = await db.write(lambda c: store.result_files(c, run_dirs, work_item_id))
+            if acp_spec is not None:
+                # A stale marker (a reused session folder) must not pass for this launch's.
+                _acp.marker_path(files).unlink(missing_ok=True)
+            # An ACP launch naming no agent has nothing to wrap: the client fails it itself.
             # Off the loop: `kind: os` walks the mounted trees for credential files.
-            cmd = await asyncio.to_thread(
-                backend.wrap,
-                cmd,
-                root,
-                sandbox,
-                results,
-                env={
-                    **{k: v for k, v in identity.items() if k not in repo_env},
-                    **(env or {}),
-                    # Last: the relay is the only route, whatever else says.
-                    **proxy_env,
-                },
-                session_id=session_id,
-                work_item_id=work_item_id,
-                result_path=result_path,
-                rw_files=rw_files,
-                rw_dirs=rw_dirs,
-                cidfile=cidfile,
-                refs=refs,
-                workdir=cwd,
-                home=home,
-                passthrough=(
-                    *(repo_entry.env_passthrough if repo_entry is not None else ()),
-                    *repo_env,
-                ),
-                ro_paths=ro_paths,
-                ca_bundle=ca_bundle,
-                sentinels=sentinels,
+            wrapped = (
+                None
+                if agent and not agent_argv
+                else await asyncio.to_thread(
+                    backend.wrap,
+                    agent_argv if agent else cmd,
+                    root,
+                    sandbox,
+                    results,
+                    env={
+                        **{k: v for k, v in identity.items() if k not in repo_env},
+                        # The entry's asking switch is the agent's: the client sets it only on the
+                        # docker CLI, which does not pass it on.
+                        **(agent.agent_env if agent else {}),
+                        **(env or {}),
+                        # Last: the relay is the only route, whatever else says.
+                        **proxy_env,
+                    },
+                    session_id=session_id,
+                    work_item_id=work_item_id,
+                    result_path=result_path,
+                    rw_files=rw_files,
+                    rw_dirs=rw_dirs,
+                    cidfile=cidfile,
+                    refs=refs,
+                    workdir=cwd,
+                    home=home,
+                    passthrough=(
+                        *(repo_entry.env_passthrough if repo_entry is not None else ()),
+                        *repo_env,
+                    ),
+                    ro_paths=ro_paths,
+                    ca_bundle=ca_bundle,
+                    sentinels=sentinels,
+                    **({"acp": True} if agent else {}),
+                )
             )
+            if not agent:
+                cmd = wrapped
+            elif wrapped is not None:
+                await asyncio.to_thread(_acp.rewrite_agent, acp_spec, wrapped)
         # Kraft-qx1q: `create_session` above inserts this row 'pending' with no
         # pid yet. `pause_work_item`, `chain.skip_node`, and
         # `stop_escalation_session` can all mark a row stopped in the window
@@ -1419,7 +1457,12 @@ async def _run_task(
                         # a reader names stands for the files in it (no link followed).
                         ro=[
                             q
-                            for p in (files.instruction, files.review, *map(Path, ro_paths))
+                            for p in (
+                                files.instruction,
+                                files.review,
+                                *map(Path, ro_paths),
+                                *([acp_spec] if acp_spec else []),
+                            )
                             if p.exists()
                             for q in _remote_files.regular_files(p)
                         ],
@@ -1436,7 +1479,8 @@ async def _run_task(
                         session_id=session_id,
                         node_id=node_id,
                         hook_point=hook_point,
-                        cmd=cmd,
+                        # An ACP step ships the agent's own argv: the machine builds the client's.
+                        cmd=agent_argv if agent else cmd,
                         cwd=cwd,
                         env={**(env or {}), "KRAFT_RESULT_PATH": str(result_path)},
                         repo_entry=repo_entry,
@@ -1453,6 +1497,7 @@ async def _run_task(
                         # machine holds it to the cap this session launched under.
                         outputs_dir=str(item_paths.writer_dir(files)) if declared_outputs else None,
                         outputs_max_bytes=declared_outputs.max_bytes if declared_outputs else None,
+                        acp={"spec": str(acp_spec)} if acp_spec else None,
                     )
                     run = await _remote_runs.current().launch(
                         spec, claim, entries=entries, folder=files.folder
@@ -1798,7 +1843,14 @@ async def _run_task(
     # FileNotFoundError branch above, one step later and inside the sandboxed
     # path only (Kraft-nc9gm). Checked before every other status adjustment
     # below so it can't be shadowed by require_result_file or post_resolve.
-    if backend is not None and status == "failed" and backend.launch_failed(cidfile, returncode):
+    if (
+        backend is not None
+        and status == "failed"
+        # An ACP client that failed before it ran the sandbox command never started a sandbox
+        # either: its early exit is its own failure.
+        and (agent is None or agent.started_marker_exists())
+        and backend.launch_failed(cidfile, returncode)
+    ):
         status = "config_error"
     if runner is not None and returncode == 78 and status == "failed":
         status = "config_error"  # the machine could not start the command (remote/standin.py)
