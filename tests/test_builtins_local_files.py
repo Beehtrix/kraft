@@ -2,6 +2,7 @@
 pin, say) from the developer's checkout into a new worktree (Kraft-gxcmy)."""
 
 from support import worktree as wtree
+from support.builtins_local_files import _linked_worktree
 from support.harness import commit_all, entry_of, git, write
 
 from kraft import builtins as kraft_builtins
@@ -28,12 +29,6 @@ async def test_setup_runs_after_local_files_are_carried(database, run_dirs, repo
         ),
     )
     assert (wt / "seen-by-setup.txt").read_text().strip() == "3.11"
-
-
-def _linked_worktree(repo, tmp_path, name="wt"):
-    wt = tmp_path / name
-    git(repo, "worktree", "add", "-q", str(wt), "-b", name)
-    return wt
 
 
 def test_carry_local_files_copies_an_ignored_untracked_file(tmp_path, repo):

@@ -1,7 +1,6 @@
 """The `os` launcher for an ACP agent: it speaks on the client's own stdin and stdout."""
 
-# ruff: noqa: F811 -- `launcher` is an imported fixture, taken by name.
-from worker.test_os_init import init_argv, launcher, py, run  # noqa: F401
+from support.os_init import fixture_launcher, init_argv, py, run  # noqa: F401 -- the fixture
 
 
 def test_a_split_launch_keeps_stdin_attached_and_stdout_and_stderr_apart(launcher, tmp_path):

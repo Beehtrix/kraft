@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from test_notify import _notifier
+from support.notify import _notifier
 
 from kraft import config
 from kraft.addons import drift

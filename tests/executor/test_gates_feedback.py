@@ -7,16 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from support.harness import entry_of, fake_harness_home
+from support.gates_feedback import NO_SETUP, _published_thread
+from support.harness import fake_harness_home
 
 from kraft import executor, store
 from kraft import policy as _policy
 from kraft.adapters import agent as agent_mod
 from kraft.api.routes import gates as gates_route
 from kraft.executor import gates as gates_module
-from kraft.executor.context import LaunchContext
-
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 
 def _exec(node_id, task_id="run"):
@@ -35,24 +33,6 @@ def _walk(it, **kwargs):
 
 def _cap(attempts):
     return _policy.Policy(loops={}, default=_policy.Cap(attempts=attempts, wall_clock_s=3600))
-
-
-async def _published_thread(it, *, gate, label, body="fix this"):
-    """A thread filed and published against `gate` -- `store.submit_review`
-    stamps `record_review`'s draft comment with a `review_id`, which is what
-    `store.unanswered` requires to count it at all (a draft is invisible to
-    every reader but its own author)."""
-    tid = await it.database.write(
-        lambda c: store.create_thread(
-            c, wid=it.id, gate=gate, anchor_sha="h", body=body, label=label
-        )
-    )
-    await it.database.write(
-        lambda c: store.submit_review(
-            c, wid=it.id, gate=gate, outcome="comment", summary=None, head_sha="h", base_sha="h"
-        )
-    )
-    return tid
 
 
 async def test_a_gate_with_an_unanswered_must_fix_bounces_instead_of_opening(item_on):

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import pytest
-from test_analytics import NOW, _at, _event, _item, _session
+from support.analytics import NOW, _at, _event, _item, _session
 
 from kraft import analytics, db
 from kraft.usage import Usage

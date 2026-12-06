@@ -15,6 +15,9 @@ import time
 
 import psutil
 import pytest
+
+# Shared, not copied: the run dir short enough for a unix socket path.
+from support.egress_docker import _unavailable, fixture_short_run  # noqa: F401 -- the fixture
 from support.harness import git
 from support.os_gates import (
     WAIT_S,
@@ -31,9 +34,6 @@ from kraft.adapters import subprocess as sp
 from kraft.vocab import SandboxEvent
 from kraft.worker.backends import bwrap
 
-# Shared, not copied: the run dir short enough for a unix socket path.
-from worker.test_egress_docker import _unavailable, short_run  # noqa: F401
-
 SANDBOX = {"kind": "os", "network": {"runtime": {"allow": ["x.io"]}}}
 CHECKS = (
     *("shim-works", "loopback-api", "kraft-home", "daemon-run-dir", "operator-home"),
@@ -44,7 +44,7 @@ CHECKS = (
 
 
 @pytest.fixture
-def daemon(short_run, tmp_path, monkeypatch):  # noqa: F811
+def daemon(short_run, tmp_path, monkeypatch):
     if reason := bwrap.probe_host():
         _unavailable("bwrap", f"e2e: {reason}")
     yield from os_daemon(short_run, tmp_path, monkeypatch, SANDBOX)

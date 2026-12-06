@@ -15,28 +15,27 @@ import dataclasses
 from pathlib import Path
 
 import pytest
-from support.harness import entry_of, v1_node
+from support.harness import entry_of
+from support.policy_enforcement import (
+    _BUILTIN,
+    _OTHER,
+    _SANDBOX,
+    NO_SETUP,
+    TESTED,
+    _agent,
+    _escalate,
+    _node,
+    _requested,
+    _reviewed_gate,
+    _sandboxed_elsewhere,
+)
 
-from kraft import escalate, events, gate_review, store
+from kraft import gate_review, store
 from kraft import policy as _policy
 from kraft.adapters import agent as agent_mod
 from kraft.executor import dispatch, gates, stops, walk
-from kraft.executor.context import BUDGET, CONFIG_ERROR, LaunchContext
+from kraft.executor.context import BUDGET, CONFIG_ERROR
 from kraft.templates.models import MaterializedChain, ResolvedChain
-
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
-TESTED = dataclasses.replace(
-    NO_SETUP, repo_entry=entry_of({"setup_command": "", "test_command": "true"})
-)
-
-
-def _agent(task_id="implement", **fields):
-    return {"id": task_id, "kind": "agent", "harness": "fake", "prompt": "Do it.", **fields}
-
-
-def _node(*tasks, **fields):
-    """A chain of one node, `implementation`, running `tasks`."""
-    return [v1_node("implementation", tasks=tasks, **fields)]
 
 
 async def _dispatch(it, launch=NO_SETUP):
@@ -82,16 +81,6 @@ async def test_a_live_repository_deny_list_still_applies_on_top_of_the_frozen_on
     assert await _dispatch(it, launch) == "done"
 
     assert {"WebFetch", "Bash"} <= set(_flag(fake_agent.argv()[0], "--disallowed-tools"))
-
-
-#: With `network:`: a claude-shaped agent is refused a sandbox without one.
-_SANDBOX = {
-    "kind": "docker",
-    "image": "kraft/policy:1",
-    "network": {"runtime": {"allow": ["x.io"]}},
-}
-_OTHER = {"kind": "docker", "image": "kraft/other:2"}
-_BUILTIN = {"id": "run", "kind": "builtin", "ref": "kraft.verify_changed_test_scopes"}
 
 
 @pytest.mark.parametrize(
@@ -155,7 +144,7 @@ async def test_a_rule_frozen_into_a_snapshot_stops_its_launch_naming_the_field(
     reads, but a rule never reaches the agent. The launch is refused and
     its log names the field, rather than the rule running unbounded or being
     silently dropped."""
-    from test_policy_tool_names import with_a_frozen_rule
+    from support.policy_tool_names import with_a_frozen_rule
 
     source = (await item_on(_node(_agent()), wid="source")).chain
     it = await item_on(MaterializedChain.from_json(with_a_frozen_rule(source.to_json(), field)))
@@ -332,31 +321,6 @@ async def test_a_node_entered_after_a_policy_change_launches_under_it(item_on, f
 # -- a gate's reviewer sits in its gate's scope ------------------------------------
 
 
-def _reviewed_gate(policy: dict) -> list[dict]:
-    return [
-        {
-            "id": "spec",
-            "kind": "exec",
-            "tasks": [{"id": "w", "kind": "subprocess", "command": "true"}],
-        },
-        {
-            "id": "spec_approval",
-            "kind": "gate",
-            "artifact": "spec",
-            "policy": policy,
-            "auto_review": _agent("reviewer"),
-        },
-    ]
-
-
-async def _requested(it):
-    await it.database.write(
-        lambda c: events.append(
-            c, it.id, "gate_requested", {"gate": "spec_approval", "node_id": "spec_approval"}
-        )
-    )
-
-
 async def test_a_gate_reviewer_launches_under_its_gates_policy(item_on, fake_agent, monkeypatch):
     it = await item_on(
         _reviewed_gate({"allowed_tools": ["Read"], "deny_tools": ["Bash"]}), auto_gate=True
@@ -413,12 +377,6 @@ def _capture(monkeypatch) -> dict:
 
     monkeypatch.setattr(agent_mod, "run_agent_task", launch)
     return seen
-
-
-async def _escalate(it, auto):
-    return await escalate.dispatch(
-        it.database, it.run_dirs, work_item_id=it.id, message="help", launch=NO_SETUP, auto=auto
-    )
 
 
 _BOUNDED = {"allowed_tools": ["Read"], "deny_tools": ["WebFetch"], "sandbox": _SANDBOX}
@@ -593,22 +551,6 @@ async def test_a_recovery_and_a_judge_launch_under_their_own_scopes_policy(
 
 
 # -- a sandbox wraps the whole item (Ruling 189, Kraft-h10e5) ---------------------------
-
-
-def _sandboxed_elsewhere(sandbox: dict | None) -> list[dict]:
-    """Four launches, one of which (`first`) may set `sandbox`; none of the
-    others sets one of its own."""
-    first = _agent("first", **({"policy": {"sandbox": sandbox}} if sandbox else {}))
-    return [
-        {"id": "a", "kind": "exec", "tasks": [first]},
-        {
-            "id": "b",
-            "kind": "exec",
-            "tasks": [{"id": "s", "kind": "subprocess", "command": "true"}],
-        },
-        {"id": "c", "kind": "exec", "tasks": [_BUILTIN]},
-        {"id": "d", "kind": "exec", "tasks": [_agent("later")]},
-    ]
 
 
 @pytest.mark.parametrize(("sandbox", "expected"), [(_SANDBOX, _SANDBOX), (None, None)])

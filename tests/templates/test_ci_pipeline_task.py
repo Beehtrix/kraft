@@ -3,10 +3,10 @@ for a CI pipeline by id (`ci-pipeline-takes-a-pipeline-id`)."""
 
 import pytest
 from pydantic import ValidationError
+from support.chain_builders import sub
+from support.step_outputs import node
 
 from kraft.templates import models as tm
-
-from .test_step_outputs import node, sub
 
 CI = tm.ForgeAction.CI_PIPELINE.value
 

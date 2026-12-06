@@ -8,10 +8,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from inplace.test_rebasing import _behind_origin, _snapshot
 from support import worktree as wtree
+from support.builtin_tasks import _item_behind_main, _plant_head
 from support.harness import commit_all, git, make_repo, write
-from test_builtins import _item_behind_main, _plant_head
+from support.rebasing import _behind_origin, _snapshot
 
 from kraft import builtins as kraft_builtins
 from kraft import caps, events

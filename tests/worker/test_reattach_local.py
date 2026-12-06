@@ -14,6 +14,7 @@ import yaml
 from support.acp import PROBE_ENTRY
 from support.harness import entry_of
 from support.local_worker import ScriptedLink
+from support.reattach import _CHAIN, DEAD, IMPLEMENT, _sleeper
 
 from kraft.acp import log as acp_log
 from kraft.api.deps import _PoisonedRepoEntry
@@ -21,12 +22,6 @@ from kraft.config import ConfigError
 from kraft.executor import LaunchContext
 from kraft.remote import local_link
 from kraft.worker import reattach
-from worker.test_reattach import _CHAIN, DEAD, IMPLEMENT, _sleeper
-
-
-@pytest.fixture
-async def item(item_on):
-    return await item_on(_CHAIN, "implementation")
 
 
 async def test_live_local_session_is_adopted_when_the_worker_holds_it(item, database, run_dirs):

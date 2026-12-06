@@ -1,11 +1,10 @@
 """A review of an item whose sandbox has no route back to Kraft: what the
 review route promises about its reply agent."""
 
-# ruff: noqa: F811 -- `gated` is an imported fixture, taken by name.
 from __future__ import annotations
 
 # Shared, not copied: the item parked at its gate, and a thread on it.
-from api.test_review import _REVIEW, _new_thread, gated  # noqa: F401
+from support.api_review import _REVIEW, _new_thread, fixture_gated  # noqa: F401 -- the fixture
 
 
 @_REVIEW

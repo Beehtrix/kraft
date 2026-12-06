@@ -7,10 +7,10 @@ import json
 from pathlib import Path
 
 from support.api import _in_state
-from support.harness import commit_all, git, write
 
 # Shared, not copied: a thread filed with the review page's defaults.
-from api.test_review import _new_thread
+from support.api_review import _new_thread
+from support.harness import commit_all, git, write
 
 DOORS = json.loads((Path(__file__).parent / "lifecycle_doors.json").read_text())
 

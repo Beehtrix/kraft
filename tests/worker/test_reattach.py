@@ -10,32 +10,17 @@ import os
 import signal
 import subprocess
 import sys
-from contextlib import contextmanager
 
 import psutil
 import pytest
 from support.harness import fails_once, fake_docker_bin
 from support.local_worker import ScriptedLink
+from support.reattach import _CHAIN, DEAD, IMPLEMENT, _child, _sleeper
 
 from kraft import events, store
 from kraft.remote import local_link
 from kraft.worker import reattach, refstore
 
-#: An agent node, then a subprocess node: the two kinds `_adopted_status`
-#: tells apart.
-_CHAIN = """
-- id: implementation
-  kind: exec
-  tasks: [{id: implement, kind: agent, harness: fake, prompt: p}]
-- id: verify
-  kind: exec
-  tasks:
-    - {id: check, kind: subprocess, command: "true"}
-    - {id: review, kind: agent, harness: fake, prompt: Review it.}
-"""
-IMPLEMENT = "implementation.main.implement"
-#: A definitely-dead pid, with a start time; and whose sessions these are (`item`).
-DEAD = (2_000_000_000, 123.0)
 W1 = {"work_item_id": "w1"}
 
 #: What a Claude Code worker leaves as its log's last line. Cache reads are
@@ -49,28 +34,6 @@ _ENVELOPE = json.dumps(
         "total_cost_usd": 1.25,
     }
 )
-
-
-@pytest.fixture
-async def item(item_on):
-    """Work item `w1` standing at `implementation`."""
-    return await item_on(_CHAIN, "implementation")
-
-
-@contextmanager
-def _child(argv, **popen):
-    """A live, detached child and its create_time, reaped on the way out."""
-    proc = subprocess.Popen(argv, start_new_session=True, **popen)
-    try:
-        yield proc, psutil.Process(proc.pid).create_time()
-    finally:
-        if proc.stdin:
-            proc.stdin.close()
-        proc.wait()
-
-
-def _sleeper(seconds=2):
-    return _child([sys.executable, "-c", f"import time; time.sleep({seconds})"])
 
 
 def _held_open():

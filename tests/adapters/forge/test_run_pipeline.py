@@ -209,9 +209,8 @@ async def _workspace_read(item_on, database, run_dirs, tmp_path, monkeypatch, fa
     (an unchanged one is filtered out of the item's targets). Returns the
     session's status, the repositories the forge was asked in, and the root's
     path as the item recorded it."""
+    from support.forge_run_chain import _multi_repo_item, _run_task, _with_origin
     from support.harness import commit_all, write
-
-    from .test_run_chain import _multi_repo_item, _run_task, _with_origin
 
     it, worktree, branch = await _multi_repo_item(item_on, database, run_dirs, tmp_path, "ignore")
     _with_origin(tmp_path, it, worktree)

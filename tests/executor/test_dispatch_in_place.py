@@ -9,15 +9,14 @@ import shlex
 import subprocess
 
 import pytest
+from support.dispatch import _dispatch_one, _one_task
 from support.harness import entry_of, git, write
+from support.walk import _agent, _exec, _loop_policy, _stop_reason, _sub, _walk
 
 from kraft import events, executor, inplace, store
 from kraft import policy as _policy
 from kraft.executor import dispatch, gates
 from kraft.templates.environment import WorkItemTarget
-
-from .test_dispatch import _dispatch_one, _one_task
-from .test_walk import _agent, _exec, _loop_policy, _stop_reason, _sub, _walk
 
 _IN_PLACE = WorkItemTarget.for_repository("sample", in_place=True)
 

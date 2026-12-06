@@ -4,11 +4,11 @@ including B6's rate-limit fallback facts. A sibling of test_board.py."""
 from __future__ import annotations
 
 import os
-import sqlite3
 from pathlib import Path
 
 import pytest
 from support.api import _seed_session
+from support.api_board_stop import _paused_item, _run, _verified_item
 from support.harness import v1_chain
 
 from kraft import events, store
@@ -176,39 +176,6 @@ def test_display_status_branches(row, stop_kind, escalated, pending_gate, expect
 
 
 # ── stop (B.3/B.4) and B6's rate-limit facts ───────────────────────────────
-
-
-def _run(fn) -> None:
-    """Run a store writer directly against the orchestrator db -- like
-    `_append`, but for a writer that needs more than one statement
-    (`mark_needs_human`, `create_session`, ...) committed together."""
-    conn = sqlite3.connect(Path(os.environ["KRAFT_RUN_DIR"]) / "orchestrator.db")
-    conn.row_factory = sqlite3.Row
-    try:
-        fn(conn)
-        conn.commit()
-    finally:
-        conn.close()
-
-
-def _paused_item(client, repo, *, wid="w1", materialized_chain: str | None = None) -> str:
-    """A work item with no chain run yet -- `store.create_work_item` directly,
-    like the API's own create route, so a test can drive it onto a stop by
-    hand rather than through a real walk."""
-    _run(
-        lambda c: store.create_work_item(
-            c,
-            id=wid,
-            bead_id=None,
-            title="t",
-            repo=str(repo),
-            chain_template="t",
-            chain_definition="{}",
-            status="paused",
-            materialized_chain=materialized_chain,
-        )
-    )
-    return wid
 
 
 def test_stop_detail_needs_human(client, repo):
@@ -622,52 +589,6 @@ def test_a_budget_stop_names_the_cap_that_stopped_it(client, repo, budget):
 
 # ── test_result: the latest verification run's per-scope results ────────────
 
-_VERIFY = [
-    {
-        "id": "verify",
-        "kind": "exec",
-        "tasks": [{"id": "t", "kind": "builtin", "ref": "kraft.verify_changed_test_scopes"}],
-    }
-]
-_SCOPES = [
-    {"paths": ["frontend/**"], "command": "fe-cmd"},
-    {"paths": ["backend/**"], "command": "be-cmd"},
-    {"paths": ["docs/**"], "command": "docs-cmd"},
-]
-
-
-def _exit_session(wid, sid, result, command, status, code, round=0, repository=None) -> None:
-    result.with_suffix(".exit").write_text(f"{code}\n")
-    _run(
-        lambda c: store.create_session(
-            c,
-            id=sid,
-            work_item_id=wid,
-            node_id="verify",
-            hook_point="verify.main.t",
-            log_path="/l",
-            result_path=str(result),
-            head_sha="abc",
-            command=command,
-            round=round,
-            repository=repository,
-        )
-    )
-    _run(lambda c: store.session_exited(c, sid, status, work_item_id=wid))
-
-
-def _verified_item(client, repo, tmp_path, runs: list[tuple[str, str, int]], **fields) -> str:
-    """An item on the verify builtin whose latest run exited each `(command,
-    status, exit code)` as one session, as the builtin leaves them."""
-    from support.harness import connect_repo
-
-    connect_repo(repo, **({"test_scopes": _SCOPES} | fields))
-    wid = _paused_item(client, repo, materialized_chain=v1_chain(_VERIFY, repo=repo).to_json())
-    _run(lambda c: store.load_chain(c, wid, "verify"))
-    for i, run in enumerate(runs):
-        _exit_session(wid, f"s{i}", tmp_path / f"s{i}.json", *run)
-    return wid
-
 
 @pytest.mark.parametrize(
     ("runs", "expected"),
@@ -723,7 +644,6 @@ def test_detail_test_result(client, repo, tmp_path, runs, expected):
 def test_detail_test_result_survives_an_unreadable_repos_yaml(client, repo, tmp_path):
     """The scope names come off `repos.yaml`; without it the detail still
     answers, with the results and no scope names."""
-    import os
 
     wid = _verified_item(client, repo, tmp_path, [("fe-cmd", "failed", 2)])
     (Path(os.environ["KRAFT_CONFIG_DIR"]) / "repos.yaml").write_text("repos: [not, a, mapping")

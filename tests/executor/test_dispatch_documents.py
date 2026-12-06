@@ -6,9 +6,9 @@ its own file."""
 from __future__ import annotations
 
 import pytest
+from support.dispatch import _agent, _dispatch_each_node, _exec
 from support.harness import write
 
-from executor.test_dispatch import _agent, _dispatch_each_node, _exec
 from kraft import executor, item_paths
 from kraft.executor import dispatch
 from kraft.executor.context import LaunchContext

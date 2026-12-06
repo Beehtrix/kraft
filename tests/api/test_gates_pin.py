@@ -9,12 +9,11 @@ from pathlib import Path
 
 import pytest
 from support.api import _poll_events, _post_default
+from support.api_gates import _create_running_session
 from support.harness import commit_all, git
 
 from kraft import inplace, reviewed_head, store
 from kraft.api import deps
-
-from .test_gates import _create_running_session
 
 
 @pytest.mark.parametrize(

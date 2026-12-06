@@ -9,6 +9,7 @@ import shlex
 from pathlib import Path
 
 import pytest
+from support.forge_run_chain import NO_SETUP, RED, _multi_repo_item, _run_task, _with_origin
 from support.harness import (
     ALLOW_FILE,
     commit_all,
@@ -16,12 +17,11 @@ from support.harness import (
     entry_of,
     git,
     isolated_bd,
-    make_repo_with_submodule,
     own_files,
     v1_resolved,
     write,
 )
-from support.workspace import workspace_item, workspace_target
+from support.workspace import workspace_item
 
 from kraft import builtins as _builtins
 from kraft import events, executor, policy, store
@@ -29,11 +29,7 @@ from kraft.adapters import forge
 
 from .nodes import back_half, forge_node
 
-#: A repo that needs no preparation, on a forge. A V1 forge task always runs on
-#: `backend: auto`, which reads the forge off the repo entry.
-NO_SETUP = entry_of({"setup_command": ""})
 ON_A_FORGE = entry_of({"setup_command": "", "forge": "github"})
-RED = [(forge.FailedJob("test", "failed", "script_failure"),)]
 
 
 def _policy(tmp_path, text: str):
@@ -350,51 +346,6 @@ async def test_merge_completes_the_merge_after_a_rebase_when_no_bounce_is_config
 
 
 # --- multi-repo items ------------------------------------------------------------
-
-
-async def _multi_repo_item(
-    item_on, database, run_dirs, tmp_path, policy_name, *, sub="repos/pkg", select=True
-):
-    """A root with one submodule at `sub`, filed as a workspace item selecting
-    it (unless `select=False`) under root-pointer policy `policy_name`, its
-    worktree cut. Returns `(item, worktree, branch)`."""
-    root, _ = make_repo_with_submodule(tmp_path, submodule_path=sub)
-    target = workspace_target({"pkg": sub} if select else {}, root_pointer_policy=policy_name)
-    it = await item_on(back_half(), repo=root, target=target)
-    worktree = await _builtins.ensure_worktree(
-        database, run_dirs, repo=str(root), work_item_id=it.id, repo_entry=NO_SETUP
-    )
-    return it, worktree, store.branch_for(it.row())
-
-
-async def _run_task(
-    database, run_dirs, it, worktree, branch, fake, monkeypatch, handler="open_mr", **kw
-):
-    monkeypatch.setattr(forge.run, "resolve", lambda name: fake)
-    return await forge.run_task(
-        database,
-        run_dirs,
-        session_id="s1",
-        work_item_id=it.id,
-        node_id=handler,
-        hook_point=f"on.{handler}",
-        handler=handler,
-        backend="fake",
-        repo=worktree,
-        branch=branch,
-        title="t",
-        **kw,
-    )
-
-
-def _with_origin(tmp_path, it, worktree):
-    """Give the item's root an origin: root source changes are read against
-    `origin/<default>`, so with none, root always reads as "no changes"."""
-    origin = tmp_path / "origin.git"
-    root = Path(it.repo)
-    git(tmp_path, "clone", "--bare", "-q", str(root), str(origin))
-    git(root, "remote", "add", "origin", str(origin))
-    git(worktree, "fetch", "-q", "origin")
 
 
 @pytest.mark.parametrize(

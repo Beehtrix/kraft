@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from support.harness import entry_of, git
+from support.host_git_trust import PROGRAM_KEYS
 from support.workspace import nested_repositories, repositories, workspace_item
 
 from kraft import builtins
@@ -18,8 +19,6 @@ from kraft.executor.context import LaunchContext
 from kraft.policy import InstancePolicy, InstancePolicyInput, SandboxPolicy, TemplatePolicyOverride
 from kraft.worker import refstore, sandbox
 from kraft.worker.backends import docker
-
-from .test_host_git_trust import PROGRAM_KEYS
 
 BRANCH = "kraft/item-1"
 

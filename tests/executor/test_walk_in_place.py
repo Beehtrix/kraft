@@ -5,12 +5,11 @@ from __future__ import annotations
 
 import pytest
 from support.harness import IN_PLACE, commit_all, entry_of, git, write
+from support.walk import FORGE_REPO, _agent, _exec, _forge_task, _stop_reason, _walk
 
 from kraft import inplace, store
 from kraft.adapters import forge as _forge
 from kraft.executor import dispatch
-
-from .test_walk import FORGE_REPO, _agent, _exec, _forge_task, _stop_reason, _walk
 
 
 @pytest.mark.parametrize("read_only", [False, True], ids=["plain", "read-only-node"])

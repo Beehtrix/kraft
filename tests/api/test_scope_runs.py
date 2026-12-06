@@ -4,10 +4,9 @@ and repository, and the ones its rounds picked and have not started."""
 from __future__ import annotations
 
 import pytest
+from support.api_board_stop import _exit_session, _paused_item, _run, _verified_item
 
 from kraft import events, store
-
-from .test_board_stop import _exit_session, _paused_item, _run, _verified_item
 
 
 def test_detail_scope_runs_lists_every_round_with_its_repository_and_scope(client, repo, tmp_path):

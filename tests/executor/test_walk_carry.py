@@ -2,8 +2,7 @@
 
 import pytest
 from support.harness import commit_all, entry_of
-
-from .test_walk import _exec, _sub, _walk
+from support.walk import _exec, _sub, _walk
 
 
 @pytest.mark.parametrize(

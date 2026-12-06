@@ -2,25 +2,30 @@
 node waits for the bot's answer, judges what is new and answers or fixes, a bounded number of
 times. Through the executor against a `FakeForge` with live bot threads (`support.live_bot`)."""
 
-# ruff: noqa: F811 -- `rig` is an imported fixture, taken by name.
-
 import json
 from dataclasses import replace
-from datetime import timedelta
 
 import pytest
 from support.bot_threads import bot_thread, kraft_note, note
 from support.harness import entry_of
 from support.live_bot import bot_says, counting, live_bot
-from support.review_rig import (  # noqa: F401
+from support.reply_round_walks import (
+    _RED,
+    _ci_in_the_round,
+    _early,
+    _report_entries,
+    _round_records,
+    _walk_answering,
+)
+from support.review_rig import (  # noqa: F401 -- the fixture
     DECLINE,
     FLAG,
     bot_on,
     events_of,
     filed,
+    fixture_rig,
     report_of,
     review_node,
-    rig,
     t1,
     walk_to_completion,
 )
@@ -48,15 +53,6 @@ async def test_a_silent_bot_gets_one_reply_round_then_the_node_completes(rig, mo
     assert "reply_round" not in first["payload"] and second["payload"]["reply_round"] is True
     assert "feedback.review_feedback.triage" in second["payload"]["unmeasured_tasks"]
     assert rig.triaged.count("feedback.review_feedback.triage") == 1  # the round's triage skipped
-
-
-def _round_records(rig):
-    """The `findings_measured` records a reply round wrote."""
-    return [e for e in events_of(rig, "findings_measured") if e["payload"].get("reply_round")]
-
-
-def _early(node):
-    node["fix_loop"]["early"] = True
 
 
 def _ci_first(node):
@@ -87,9 +83,6 @@ async def test_a_reply_round_runs_on_every_shape_that_takes_replies(
     assert seen[-1] == "completed"
     assert fake.writes == [("reply", "T1")]
     assert len(events_of(rig, "reply_round_started")) == 1
-
-
-_RED = (forge.FailedJob("test", "failed", "script_failure"),)
 
 
 def _red_after_the_triage_until_repaired(fake, rig):
@@ -159,23 +152,6 @@ async def test_a_round_starts_from_the_judge_s_stop_downgrade_exit(rig, monkeypa
     assert fake.writes == [("reply", "T2")]
 
 
-async def _walk_answering(rig, fake, answers, *, walks=14, step=63):
-    """Walk to completion; once a reply round has started, the bot answers thread T1 with the next
-    of `answers` (a body) -- once per round. Returns each walk's status."""
-    seen, answered = [], 0
-    for n in range(walks):
-        rig.clock(10 + n * step)
-        seen.append(await rig.walk())
-        if seen[-1] == "completed":
-            return seen
-        if len(events_of(rig, "reply_round_started")) > answered and answered < len(answers):
-            # The bot answers just after the clock's now: after every read so far, before the next.
-            at = (waits.now() + timedelta(seconds=1)).isoformat()
-            bot_says(fake, "T1", note(f"A{answered}", "a", answers[answered], at=at))
-            answered += 1
-    raise AssertionError(f"not completed after {walks} walks: {seen}")
-
-
 @pytest.mark.parametrize(
     "second, replies, rounds",
     [
@@ -202,10 +178,6 @@ async def test_a_bot_answer_is_judged_in_the_same_run(rig, monkeypatch, second, 
     assert fake.writes == replies
     assert len(events_of(rig, "reply_round_started")) == rounds
     assert rig.triaged.count("feedback.review_feedback.triage") == 2
-
-
-def _report_entries(rig, **match):
-    return [e for e in report_of(rig)["entries"] if all(e.get(k) == v for k, v in match.items())]
 
 
 async def test_the_per_head_limit_ends_the_conversation(rig, monkeypatch):
@@ -464,24 +436,6 @@ async def test_an_answer_at_the_cap_is_read_and_judged_not_answered(rig, monkeyp
     assert len(events_of(rig, "reply_round_started")) == 1
     assert fake.writes == [("reply", "T1")]
     assert [e["payload"]["why"] for e in events_of(rig, "reply_ended")] == ["cap"]
-
-
-def _ci_in_the_round(fake, rig, *, red_at=None):
-    """Green until a reply round starts (the first measurement's CI), then pending; red from
-    `red_at` seconds on while `on_failure`'s repair has not run, green after it."""
-    read = fake.ci_status
-
-    async def ci_status(**kw):
-        in_round = bool(events_of(rig, "reply_round_started"))
-        repaired = any(t.endswith("repair_checks") for t in rig.triaged)
-        red = in_round and not repaired and red_at is not None and waits.now() >= rig.moment(red_at)
-        fake.ci_states = [
-            "failed" if red else "pending" if in_round and not repaired else "success"
-        ]
-        fake.ci_failed_jobs = [_RED if red else ()]
-        return await read(**kw)
-
-    fake.ci_status = ci_status
 
 
 def _ci_task_waits(rig):

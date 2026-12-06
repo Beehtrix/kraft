@@ -13,12 +13,13 @@ from pathlib import Path
 
 import pytest
 import yaml
+from support.time_caps import _materialize
 
 from kraft import policy as _policy
 from kraft.policy import InstancePolicy, InstancePolicyInput, PolicyError
 from kraft.templates.environment import WorkItemTarget
 from kraft.templates.library import CHAINS_DIR, LIBRARY_FILE, TemplateLibrary
-from kraft.templates.models import Chain, MaterializedChain, ResolvedChain
+from kraft.templates.models import MaterializedChain
 
 FIELDS = ("time_cap_minutes", "total_time_cap_minutes")
 
@@ -53,13 +54,6 @@ def _nodes(*, chain=None, node=None, step=None, task=None, handler=None) -> dict
 def _every_level(**caps) -> dict:
     """The same `defaults:`/`maxima:` caps at every level (Ruling 211)."""
     return {level: caps for level in _policy.CAP_LEVELS}
-
-
-def _materialize(chain: dict, **policy_yaml) -> MaterializedChain:
-    return ResolvedChain.from_chain(Chain.model_validate(chain)).materialize(
-        target=WorkItemTarget.for_repository("target"),
-        effective_policy=InstancePolicy.from_input(InstancePolicyInput.model_validate(policy_yaml)),
-    )
 
 
 # ── a child's cap cannot exceed its parent's ──────────────────────────────────

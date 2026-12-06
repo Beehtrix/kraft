@@ -1,5 +1,5 @@
 """`dev/check_tests.py` is itself unexercised by the suite it checks -- these
-pin its five rules against a deliberately bad file each, the staleness rules
+pin its six rules against a deliberately bad file each, the staleness rules
 that keep (c), (d) and (e)'s exceptions from rotting into a one-way ratchet,
 plus the "a parse failure is a failure" rule the project keeps re-learning
 the hard way (a checker that reads an error as "nothing to check" is the
@@ -623,6 +623,54 @@ class TestDuplicateHelpers:
         ) in out
         assert 'DUPLICATE_HELPER_CEILING["copies"] = 9 sits 6 above the real 3' in out
         assert "\n3 violation(s)" in out
+
+
+class TestNoImportFromATestModule:
+    @pytest.mark.parametrize(
+        ("source", "relpath", "flagged"),
+        [
+            pytest.param(
+                "from .test_walk import _walk\n", "tests/x/test_a.py", True, id="relative"
+            ),
+            pytest.param("from worker.test_os import run\n", "tests/test_a.py", True, id="dotted"),
+            pytest.param("from test_waits import walk\n", "tests/test_a.py", True, id="sibling"),
+            pytest.param("from . import test_walk\n", "tests/x/test_a.py", True, id="module-name"),
+            pytest.param("from .conftest import Cli\n", "tests/x/test_a.py", True, id="conftest"),
+            pytest.param(
+                "from executor import test_walk\n", "tests/test_a.py", True, id="from-package"
+            ),
+            pytest.param("import test_waits\n", "tests/test_a.py", True, id="plain-import"),
+            pytest.param(
+                "def test_x():\n    from .test_skip import _at\n",
+                "tests/x/test_a.py",
+                True,
+                id="inside-a-test",
+            ),
+            pytest.param(
+                "from .test_walk import _walk\n", "tests/support/walk.py", True, id="from-support"
+            ),
+            pytest.param(
+                "from support.walk import _walk\n", "tests/x/test_a.py", False, id="support"
+            ),
+            pytest.param(
+                "from kraft.api.routes.settings import notify_test\n",
+                "tests/a/test_s.py",
+                False,
+                id="source-name-ending-test",
+            ),
+            pytest.param(
+                "from .nodes import FAIL\n", "tests/x/test_a.py", False, id="helper-module"
+            ),
+            pytest.param(
+                "from .test_trim import _t\n",
+                "plugins/kraft-lite/tests/test_a.py",
+                False,
+                id="plugin-tests",
+            ),
+        ],
+    )
+    def test_an_import_from_a_test_module_is_flagged(self, ct, source, relpath, flagged):
+        assert bool(ct.check_no_import_from_a_test_module(_tree(source), relpath)) is flagged
 
 
 class TestParseFailureIsAFailure:

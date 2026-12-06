@@ -6,9 +6,9 @@ import os
 from pathlib import Path
 
 import pytest
+from support.docker_backend import _volumes
 from support.harness import fake_docker_bin
 from support.worktree import make_item
-from worker.backends.test_docker import _volumes
 
 from kraft import item_paths, store
 from kraft.adapters import subprocess as sp

@@ -6,7 +6,7 @@ import asyncio
 import json
 
 import pytest
-from test_escalate import _seed_needs_human, escalation_profile  # noqa: F401 -- autouse
+from support.escalate import _seed_needs_human, fixture_escalation_profile  # noqa: F401 -- autouse
 
 from kraft import escalate, events, executor
 from kraft.db import Database

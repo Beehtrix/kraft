@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 import pytest
+from support.subprocess_result_files import _REJECTED
 
 from kraft.adapters import subprocess as sp
 from kraft.usage import RateLimitInfo
@@ -165,12 +166,6 @@ def test_read_verdict(tmp_path):
     p = tmp_path / "r.json"
     p.write_text(json.dumps({"status": "done", "verdict": "approve"}))
     assert sp.read_verdict(p) == "approve"
-
-
-_REJECTED = (
-    '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected",'
-    '"resetsAt":1788968400,"rateLimitType":"five_hour"}}\n'
-)
 
 
 @pytest.mark.parametrize(

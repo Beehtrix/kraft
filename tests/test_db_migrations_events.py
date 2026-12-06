@@ -1,6 +1,6 @@
 """The migration that renamed the stored `task_progress` events."""
 
-from test_db_migrations import _build_old_db
+from support.db_migrations import _build_old_db
 
 from kraft import db
 

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from support.api import _started
 from support.harness import commit_all, git
-from test_pause_resume import _PAST_THE_RESUME_WAIT, _running_agent, _wait
+from support.pause_resume import _PAST_THE_RESUME_WAIT, _running_agent, _wait
 
 from kraft.config import git_read
 

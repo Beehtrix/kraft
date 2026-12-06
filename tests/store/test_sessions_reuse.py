@@ -3,11 +3,10 @@ or a span restart never stands in for the new pass's. Beside
 `test_sessions.py`, which is at its line budget."""
 
 import pytest
+from support.sessions import _exit, _reusable, _session
 from support.store_fixtures import mk_item
 
 from kraft import events
-
-from .test_sessions import _exit, _reusable, _session
 
 
 @pytest.mark.parametrize(

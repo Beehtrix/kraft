@@ -5,22 +5,12 @@ from __future__ import annotations
 
 import pytest
 from support.harness import v1_node, v1_task
+from support.record import _PAYLOAD
 
 from kraft import store
 from kraft.adapters.forge.models import ForgeError, Posted
 from kraft.adapters.forge.replies import record
 
-_PAYLOAD = {
-    "op": "reply",
-    "node_id": "n",
-    "repo": "/repo",
-    "thread": "T1",
-    "kind": "declined",
-    "body_sha256": "0" * 64,
-    "head": "abc123",
-    "round": 0,
-    "session": "s1",
-}
 _NODE = [v1_node("n", tasks=[v1_task("t")])]
 
 

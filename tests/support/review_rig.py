@@ -1,9 +1,11 @@
 """A review node walked through the executor against a `FakeForge`: the review
 wait, the shipped triage after it, and (with `loop=True`) the recovery the
-shipped `post_draft_feedback` has. Import the `rig` fixture by name into the test
-module (it shadows `support.rig_fixtures`' remote `rig` there):
+shipped `post_draft_feedback` has. Import `fixture_rig` into the test module and
+take it as `rig` (it shadows `support.rig_fixtures`' remote `rig` there):
 
-    from support.review_rig import A, feedback, review_node, rig  # noqa: F401
+    from support.review_rig import (  # noqa: F401 -- the fixture
+        A, feedback, fixture_rig, review_node,
+    )
 
     async def test_x(rig):
         await rig(review_node(30, reviewers=(A,)),
@@ -242,8 +244,8 @@ async def fix_walk(
     return fake
 
 
-@pytest.fixture
-def rig(item_on, database, run_dirs, monkeypatch, wait_clock, tmp_path):
+@pytest.fixture(name="rig")
+def fixture_rig(item_on, database, run_dirs, monkeypatch, wait_clock, tmp_path):
     """`await rig(node, fake)` files the node as an item; `await rig.walk()`
     walks it from its own cursor with the clock where `rig.clock` put it.
     `rig.triaged` lists the tasks the walk launched an agent for, and each

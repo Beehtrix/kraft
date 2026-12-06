@@ -8,20 +8,12 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+from support.forge_run_push import fixture_on_branch  # noqa: F401 -- the fixture
 from support.harness import commit_all, git, write
 
 from kraft import waits
 from kraft.adapters import forge
 from kraft.adapters.forge import git_auth
-
-
-@pytest.fixture
-def on_branch(repo):
-    """`repo` standing on `kraft/w1`, one commit ahead of main."""
-    git(repo, "checkout", "-b", "kraft/w1")
-    write(repo, "feature.txt", "one\n")
-    commit_all(repo, "feature")
-    return repo
 
 
 def _head(repo) -> str:
@@ -167,7 +159,7 @@ async def test_the_member_fetch_takes_the_live_accounts_git_env(tmp_path, monkey
 async def test_a_member_fetch_the_token_cannot_authenticate_is_a_token_stop(
     tmp_path, monkeypatch, text, reason
 ):
-    from .test_git_auth import auth
+    from support.git_auth import auth
 
     async def auth_for(repo, *, push=False):
         return auth()
@@ -211,9 +203,9 @@ async def test_a_pointer_bump_pushes_with_the_pinned_account_not_the_live_one(
 ):
     """With no live reader at all the push still carries `corp-gl`'s header, from the pin; and
     once a reader that would name another account is installed, it is never asked."""
-    from kraft.adapters.forge.gitlab_api import GitLabApi
+    from support.git_auth import HTTPS, acct, form, rig
 
-    from .test_git_auth import HTTPS, acct, form, rig
+    from kraft.adapters.forge.gitlab_api import GitLabApi
 
     repo, _ = rig(tmp_path, monkeypatch, remote=HTTPS, reader=False)
     ran = []
@@ -246,9 +238,9 @@ async def test_a_pointer_bump_pushes_with_the_pinned_account_not_the_live_one(
 async def test_a_pointer_bump_push_the_pin_refuses_stops_and_never_opens_a_merge_request(
     tmp_path, monkeypatch, setup, words
 ):
-    from kraft.adapters.forge.gitlab_api import GitLabApi
+    from support.git_auth import HTTPS, acct, rig
 
-    from .test_git_auth import HTTPS, acct, rig
+    from kraft.adapters.forge.gitlab_api import GitLabApi
 
     repo, _ = rig(tmp_path, monkeypatch, remote=HTTPS, reader=False, **setup)
     opened = []
@@ -276,9 +268,9 @@ async def test_a_pointer_bump_push_the_pin_refuses_stops_and_never_opens_a_merge
 async def test_a_refused_token_on_the_direct_pointer_push_stops_with_one_attempt(
     tmp_path, monkeypatch, text, reason
 ):
-    from kraft.adapters.forge.gitlab_api import GitLabApi
+    from support.git_auth import HTTPS, acct, rig
 
-    from .test_git_auth import HTTPS, acct, rig
+    from kraft.adapters.forge.gitlab_api import GitLabApi
 
     repo, _ = rig(tmp_path, monkeypatch, remote=HTTPS, reader=False)
     pushed = []

@@ -7,7 +7,7 @@ import stat
 
 import pytest
 from support import schema
-from test_db_migrations import _build_old_db
+from support.db_migrations import _build_old_db
 
 from kraft import db
 

@@ -3,10 +3,9 @@ dispatched onto a `needs_human` stop nobody has looked at, and the self-retry
 that agent may leave behind."""
 
 import json
-import os
 
-import psutil
 import pytest
+from support.executor_escalation import _taken_over
 from support.harness import git
 from support.item_walk import (
     MERGE_POLICY,
@@ -113,22 +112,6 @@ def _escalation(status, *, retried=False):
 
 async def _running_escalation(it):
     await it.session("s1", "escalation")
-
-
-async def _taken_over(it):
-    # A person holds the item's session open, as this test's own live process.
-    await it.database.write(
-        lambda c: store.take_takeover_lock(
-            c,
-            it.id,
-            pid=os.getpid(),
-            pid_start=psutil.Process().create_time(),
-            session_id="U",
-            resumed_from=None,
-            branch="b",
-            tip="t",
-        )
-    )
 
 
 async def _over_budget(it):

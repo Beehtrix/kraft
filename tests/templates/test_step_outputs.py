@@ -5,16 +5,13 @@ import pytest
 from pydantic import ValidationError
 from support.chain_builders import sub
 from support.harness import v1_chain
+from support.step_outputs import node
 
 from kraft.templates import models as tm
 
 
 def agent(id: str = "t", **kw) -> dict:
     return {"id": id, "kind": "agent", "harness": "codex", "prompt": "write the files", **kw}
-
-
-def node(id: str = "n", **kw) -> dict:
-    return {"kind": "exec", "id": id, **kw}
 
 
 def plan(task: dict) -> dict:

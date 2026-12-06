@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 import yaml
-from drafts.test_preserve import LIBRARY, TASKS
+from support.preserve import LIBRARY, TASKS
 
 from kraft import config
 from kraft.config import KEPT_ANCHORS, KEPT_NO_BACKUP, KEPT_UNSAFE, PRE_CONFIG, write_template

@@ -4,11 +4,7 @@ are pulled in under one review, and nothing of a half tree is taken (design
 
 import pytest
 from support.addons import AGENT, chain, child_manifest, make_tree, publish
-
-from kraft.addons.config import AddonEntry, AddonsLock
-from kraft.config import read_yaml, write_yaml
-
-from .test_update_tree import (
+from support.update_tree import (
     COMPANY,
     NOT_INHERITED,
     TEAM,
@@ -20,6 +16,9 @@ from .test_update_tree import (
     _update,
     _version,
 )
+
+from kraft.addons.config import AddonEntry, AddonsLock
+from kraft.config import read_yaml, write_yaml
 
 DEPT = "dept@platform"
 #: company 1.0.0, then dept 1.0.0 under it at range `1`, then team 1.0.0

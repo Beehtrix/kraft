@@ -3,11 +3,10 @@ caps resolution leans on. A sibling of test_work_items.py."""
 
 from __future__ import annotations
 
+from support.api import _paused
 from support.harness import make_repo_with_engineering
 
 from kraft.adapters import beads
-
-from .test_work_items import _paused
 
 # --- B33: create dry run -----------------------------------------------------
 

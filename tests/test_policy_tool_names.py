@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 from pydantic import ValidationError
+from support.policy_tool_names import with_a_frozen_rule
 
 from kraft import config
 from kraft.policy import (
@@ -143,16 +144,6 @@ def _work_item(tmp_path, field, name):
 def test_every_policy_door_refuses_a_rule_naming_the_field(tmp_path, load, field, refusal):
     with pytest.raises(refusal, match=rf"{field}: 'Bash\(git \*\)' .*'Bash'"):
         load(tmp_path, field, "Bash(git *)")
-
-
-def with_a_frozen_rule(raw: str, field: str = "allowed_tools") -> str:
-    """`raw`, a stored snapshot, as a build before Kraft-9i6xy could have
-    frozen it: its first node's policy lists a scoped rule."""
-    import json
-
-    doc = json.loads(raw)
-    doc["chain"]["nodes"][0]["policy"] = {field: ["Bash(git *)"]}
-    return json.dumps(doc)
 
 
 def test_a_snapshot_frozen_with_a_rule_still_renders_on_the_board(client, repo):

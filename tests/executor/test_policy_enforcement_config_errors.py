@@ -3,8 +3,7 @@ be resolved reports as its own session rather than crashing the walk.
 
 Split out of `test_policy_enforcement.py` (Kraft-9ct4q's sandbox rows plus
 Kraft-jzdyp code review round 1's steering rows) to keep that file under the
-800-line budget; shares its fixtures, chains and helpers by import, the same
-way it already imports from `test_policy_tool_names`.
+800-line budget.
 """
 
 from __future__ import annotations
@@ -54,7 +53,7 @@ def _config_error_session(it, hook_point, expect="different sandboxes"):
 async def test_a_task_whose_sandbox_cannot_be_resolved_stops_as_its_own_session(
     item_on, monkeypatch, fake_agent, node_index
 ):
-    from executor.test_policy_enforcement import _OTHER, _SANDBOX, TESTED, _sandboxed_elsewhere
+    from support.policy_enforcement import _OTHER, _SANDBOX, TESTED, _sandboxed_elsewhere
 
     chain = _sandboxed_elsewhere(_SANDBOX)
     chain[3]["tasks"][0]["policy"] = {"sandbox": _OTHER}
@@ -76,13 +75,7 @@ async def test_a_task_whose_sandbox_cannot_be_resolved_stops_as_its_own_session(
 async def test_a_gate_review_whose_sandbox_cannot_be_resolved_stops_as_its_own_session(
     item_on, monkeypatch, fake_agent
 ):
-    from executor.test_policy_enforcement import (
-        _OTHER,
-        _SANDBOX,
-        NO_SETUP,
-        _requested,
-        _reviewed_gate,
-    )
+    from support.policy_enforcement import _OTHER, _SANDBOX, NO_SETUP, _requested, _reviewed_gate
 
     chain = _reviewed_gate({"sandbox": _OTHER})
     chain[0]["tasks"][0]["policy"] = {"sandbox": _SANDBOX}
@@ -109,7 +102,7 @@ async def test_a_gate_review_whose_sandbox_cannot_be_resolved_stops_as_its_own_s
 async def test_an_escalation_whose_sandbox_cannot_be_resolved_stops_as_its_own_session(
     item_on, monkeypatch, fake_agent, auto
 ):
-    from executor.test_policy_enforcement import _OTHER, _SANDBOX, _agent, _escalate, _node
+    from support.policy_enforcement import _OTHER, _SANDBOX, _agent, _escalate, _node
 
     chain = [
         {"id": "first", "kind": "exec", "tasks": [_agent(policy={"sandbox": _SANDBOX})]},
@@ -146,7 +139,7 @@ async def test_a_gate_review_whose_steering_cannot_be_resolved_ends_undecided_no
     `resolve_agent_task` used to reach `deps.guard`'s generic catch instead of
     this clean `("undecided", note)`, and left `gate_auto_review_started`
     dangling with no terminal event for `_gate_review_attempts` to count."""
-    from executor.test_policy_enforcement import NO_SETUP, _requested, _reviewed_gate
+    from support.policy_enforcement import NO_SETUP, _requested, _reviewed_gate
 
     it = await item_on(_reviewed_gate({}), auto_gate=True)
     launched = _never_launches(monkeypatch)
@@ -175,7 +168,7 @@ async def test_an_escalation_whose_steering_cannot_be_resolved_stops_as_its_own_
     """Kraft-jzdyp code review round 1: `escalate.dispatch` did not catch
     `SteeringError` next to `HarnessUnavailable`, so it also fell through to
     the walk's generic guard instead of the turn's own clean refusal."""
-    from executor.test_policy_enforcement import _agent, _escalate, _node
+    from support.policy_enforcement import _agent, _escalate, _node
 
     it = await item_on(_node(_agent()), "implementation")
     launched = _never_launches(monkeypatch)
@@ -192,7 +185,7 @@ async def test_a_gate_review_in_a_sandbox_without_network_stops_as_its_own_sessi
 ):
     """The adapter's refusal of a sandbox with no `network:` reaches the gate
     as the reviewer's own config-error session, not a crash in the gate loop."""
-    from executor.test_policy_enforcement import NO_SETUP, _requested, _reviewed_gate
+    from support.policy_enforcement import NO_SETUP, _requested, _reviewed_gate
 
     bare = {"kind": "docker", "image": "x"}
     it = await item_on(_reviewed_gate({"sandbox": bare}), auto_gate=True)

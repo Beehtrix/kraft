@@ -4,10 +4,10 @@ sibling of test_reattach.py."""
 
 from __future__ import annotations
 
+from support.reattach import _CHAIN, DEAD, IMPLEMENT
+
 from kraft import caps
 from kraft.worker import reattach
-
-from .test_reattach import _CHAIN, DEAD, IMPLEMENT
 
 
 async def test_a_crashed_escalation_resume_marks_the_work_item_needs_human(

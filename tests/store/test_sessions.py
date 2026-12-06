@@ -1,10 +1,9 @@
 import pytest
+from support.sessions import W1, _exit, _reusable, _session
 from support.store_fixtures import mk_item
 
 from kraft import db, events, store
 from kraft.usage import Usage
-
-W1 = {"work_item_id": "w1"}
 
 
 @pytest.fixture
@@ -12,28 +11,6 @@ async def database(database):
     """Every test here starts from work item `w1` (`mk_item`)."""
     await mk_item(database)
     return database
-
-
-def _session(database, sid, *, wid="w1", node_id="verify", hook_point="on.test.run", **kw):
-    """One `create_session` through the real writer. Defaults: work item w1,
-    node verify, hook point on.test.run, paths derived from `sid`; `kw` is any
-    other `create_session` argument (round, head_sha, thread, command, ...)."""
-    return database.write(
-        lambda c: store.create_session(
-            c,
-            id=sid,
-            work_item_id=wid,
-            node_id=node_id,
-            hook_point=hook_point,
-            log_path=f"/l/{sid}",
-            result_path=f"/r/{sid}",
-            **kw,
-        )
-    )
-
-
-def _exit(database, sid, status, *args, **kw):
-    return database.write(lambda c: store.session_exited(c, sid, status, *args, **kw, **W1))
 
 
 def _pause_usage(database, usage):
@@ -50,10 +27,6 @@ def _row(database, sid, columns="*"):
 
 def _last_event(database):
     return database.read(lambda c: events.read_after(c, 0, "w1"))[-1]
-
-
-def _reusable(database, node_id="verify", hook_point="on.test.run", sha="sha-a"):
-    return database.read(lambda c: store.reusable_session(c, "w1", node_id, hook_point, 0, sha))
 
 
 async def test_session_lifecycle(database):

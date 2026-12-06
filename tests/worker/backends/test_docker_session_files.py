@@ -6,8 +6,9 @@ budget (`dev/check_tests.py`)."""
 
 from __future__ import annotations
 
+from support.docker_backend import _volumes
+
 from kraft.worker.backends import docker
-from worker.backends.test_docker import _volumes
 
 S0 = "/run/items/w/sessions/s0"
 S1 = "/run/items/w/sessions/s1"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import yaml
 from support.harness import IN_PLACE, v1_named_chain
-from test_intake_poller import _ready, _state, _work_items
+from support.intake_poller import _ready, _state, _work_items
 
 from kraft import events
 from kraft import intake as intake_mod

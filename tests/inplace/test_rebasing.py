@@ -10,34 +10,12 @@ import time
 from pathlib import Path
 
 import pytest
-from support.addons import with_origin
 from support.api import _force_node, _paused, _poll_events, _set_status
 from support.harness import IN_PLACE, commit_all, git, v1_named_chain, write
+from support.rebasing import _behind_origin, _snapshot
+from support.taking import _head, _prepared
 
-from inplace.test_taking import _head, _on_branch, _prepared
 from kraft import builtins, inplace, store
-
-
-async def _behind_origin(
-    item_on, database, run_dirs, repo, *, main_writes="main.txt", base_tracks="f"
-):
-    """An in-place item with one commit of its own, and `origin/main` one
-    commit past where the branch forked, writing `main_writes`; the person
-    on `main` (at the item's base, not origin's newer one). The base tracks
-    `f` and `base_tracks`."""
-    write(repo, "f", "base\n")
-    write(repo, base_tracks, "base\n")
-    commit_all(repo, "f")
-    with_origin(repo)
-    it, branch = await _prepared(item_on, database, run_dirs, repo)
-    _on_branch(repo, branch, "item.txt", "the item's\n")
-    git(repo, "checkout", "-q", "-b", "upstream")
-    write(repo, main_writes, "main's newer\n")
-    commit_all(repo, "main moves")
-    git(repo, "push", "-q", "origin", "upstream:main")
-    git(repo, "checkout", "-q", "main")
-    git(repo, "branch", "-q", "-D", "upstream")
-    return it, branch
 
 
 def _contains_origin_main(repo, branch) -> bool:
@@ -406,11 +384,6 @@ async def test_rebase_of_an_item_not_yet_started_does_nothing(item_on, run_dirs,
 
     assert await inplace.rebase(run_dirs, it.row(), base="main") is None
     assert git(repo, "branch", "--list", store.branch_for(it.row())) == ""
-
-
-def _snapshot(repo) -> tuple:
-    files = {p: (repo / p).read_bytes() for p in ("f", "calc.py", "mine.txt")}
-    return _head(repo), git(repo, "rev-parse", "HEAD"), git(repo, "status", "--porcelain"), files
 
 
 @pytest.mark.parametrize(

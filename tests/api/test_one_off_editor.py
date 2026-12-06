@@ -6,8 +6,7 @@ import re
 
 import pytest
 from support.api import LIBRARY_ONLY_ONE_OFF
-
-from api.test_drafts import WIDE
+from support.api_drafts import WIDE
 
 CUSTOM_LOAD_TEST = """\
 extends: default

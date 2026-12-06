@@ -21,6 +21,7 @@ from support.api import (
     _review_early,
     _wait_for_status,
 )
+from support.api_gates import _create_running_session
 
 from kraft import item_paths
 
@@ -76,23 +77,6 @@ def _post(client, repo, chain_template):
 
 def _review_brief_path(client, wid):
     return item_paths.docs_dir(client.app.state.run_dirs, wid) / "review_brief.md"
-
-
-def _create_running_session(wid: str, session_id: str, node_id: str, *, pid: int) -> None:
-    """A live `worker_sessions` row on `node_id`, `hook_point='gate_review'`
-    -- the shape a gate's in-flight `auto_escalate` review leaves, without
-    actually dispatching an agent."""
-    conn = sqlite3.connect(Path(os.environ["KRAFT_RUN_DIR"]) / "orchestrator.db")
-    try:
-        conn.execute(
-            "INSERT INTO worker_sessions (id, work_item_id, node_id, hook_point, pid, "
-            "log_path, result_path, status, created_at) VALUES (?, ?, ?, 'gate_review', ?, "
-            "'x', 'x', 'running', datetime('now'))",
-            (session_id, wid, node_id, pid),
-        )
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def _fixloop(tdir):

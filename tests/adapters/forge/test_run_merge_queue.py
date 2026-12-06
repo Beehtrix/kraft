@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 import pytest
+from support.forge_run_merge_queue import BRANCH, _on_branch, _open
 from support.harness import commit_all, git, write
 
 from kraft import events
@@ -17,9 +18,6 @@ from kraft.adapters.forge import ci
 from kraft.executor.context import UNREVIEWED_HEAD
 
 from .nodes import back_half
-
-BRANCH = "kraft/w1"
-
 
 URL = "http://fake.forge/pipelines/9"
 
@@ -82,27 +80,6 @@ class _SeenQueued(forge.FakeForge):
             return ref
         self.held -= 1
         return dataclasses.replace(ref, merge_queued=True)
-
-
-def _on_branch(repo: Path, *, upstream: str | None = None) -> str:
-    """`repo` on the item's branch, one commit ahead of `main`, which adds
-    `feature.txt`. With `upstream`, `main` has since committed that file too:
-    `upstream.txt` rebases away cleanly, `feature.txt` conflicts. Returns the
-    branch head before anything rebases it."""
-    git(repo, "checkout", "-qb", BRANCH)
-    write(repo, "feature.txt", "the item's change\n")
-    head = commit_all(repo, "the item's change")
-    if upstream:
-        git(repo, "checkout", "-q", "main")
-        write(repo, upstream, "landed on main meanwhile\n")
-        commit_all(repo, "upstream moved")
-        git(repo, "checkout", "-q", BRANCH)
-    return head
-
-
-async def _open(fake: forge.FakeForge, repo: Path) -> forge.FakeForge:
-    await fake.open_mr(repo=repo, branch=BRANCH, base="main", title="t", body="b")
-    return fake
 
 
 def _findings(run_forge) -> list[dict] | None:

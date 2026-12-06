@@ -6,21 +6,13 @@ from __future__ import annotations
 
 import pytest
 import yaml
+from support.drafts_harnesses import URL, access, ops
 
 from kraft.drafts import harnesses as area
 
 pytestmark = pytest.mark.api_client(default_setup=False)
 
-URL = "/api/drafts/harnesses/harnesses"
 UNIVERSE = ["codex", "claude"]
-
-
-def ops(client, *batch, query=""):
-    return client.post(f"{URL}/ops{query}", json={"ops": list(batch)})
-
-
-def access(state_of: dict[str, str]):
-    return [{"op": "set_access", "harness": h, "state": s} for h, s in state_of.items()]
 
 
 def written(client, name):

@@ -6,15 +6,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 import pytest
-
-from kraft import escalate, store, waits
-from kraft.adapters import forge as _forge
-from kraft.adapters.forge.models import OPEN_THREADS_NOTE
-from kraft.automated_review import as_reviewers
-from kraft.builtins import RebaseConflict
-from kraft.executor import dispatch, gates
-
-from .test_walk import (
+from support.walk import (
     FORGE_REPO,
     _agent,
     _counter,
@@ -25,6 +17,13 @@ from .test_walk import (
     _sub,
     _walk,
 )
+
+from kraft import escalate, store, waits
+from kraft.adapters import forge as _forge
+from kraft.adapters.forge.models import OPEN_THREADS_NOTE
+from kraft.automated_review import as_reviewers
+from kraft.builtins import RebaseConflict
+from kraft.executor import dispatch, gates
 
 # -- an in-process failure (Kraft-s7c04.24) -------------------------------------------
 

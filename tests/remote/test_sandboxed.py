@@ -12,12 +12,12 @@ from support.acp import agent_argv
 from support.acp import spec as acp_spec
 from support.fake_backend import Remote
 from support.harness import commit_all, git
+from support.jobs import _run, _runner, _spec
 
 from kraft.remote.sandboxed import Host, Sandboxed
 from kraft.worker import backends, channel, refstore
 from kraft.worker.backends.docker import OomKill
 from kraft.worker.egress import EgressProxy
-from remote.test_jobs import _run, _runner, _spec
 
 CREDENTIAL = {
     "env": "EXAMPLE_KEY",

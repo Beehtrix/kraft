@@ -10,27 +10,21 @@ import json
 
 import pytest
 from pydantic import ValidationError
+from support.automated_review import GH, GH_PR, GH_RUNS, GLAB, GLAB_MR, GLAB_STATUSES, HEAD
 
 from kraft import config
 from kraft.adapters import forge
 from kraft.automated_review import BotReviewer, CheckReviewer, as_reviewers
 
-from .api_outputs import READ_BRANCH, pr_by_branch, pull_request
+from .api_outputs import READ_BRANCH
 from .nodes import FAIL
 from .outputs import glab_merged_results, glab_mr
 
-HEAD = "abc123"
-
-GH_PR = pr_by_branch(pull_request(oid=HEAD))
 GH_REVIEWS = "api repos/{owner}/{repo}/pulls/7/reviews"
 GH_COMMENTS = "api repos/{owner}/{repo}/pulls/7/reviews/51/comments"
-GH_RUNS = f"api*commits/{HEAD}/check-runs*check_name=review-bot*"
-GH_STATUS = f"api repos/{{owner}}/{{repo}}/commits/{HEAD}/status"
 
-GLAB_MR = json.dumps({"iid": 9, "sha": HEAD})
 GLAB_APPROVALS = "api projects/:id/merge_requests/9/approvals"
 GLAB_DISCUSSIONS = "api projects/:id/merge_requests/9/discussions"
-GLAB_STATUSES = f"api projects/:id/repository/commits/{HEAD}/statuses"
 
 #: A merged results head pipeline built from HEAD: its jobs report on its merge
 #: commit, not on HEAD.
@@ -67,8 +61,6 @@ async def _review(cls, cli, tmp_path, routes, reviewer):
     )
 
 
-GH = type("GH", (), {"name": "gh", "cls": forge.GhCli})
-GLAB = type("GLAB", (), {"name": "glab", "cls": forge.GlabCli})
 BOT = BotReviewer(bot="coderabbitai")
 CHECK = CheckReviewer(check="review-bot")
 

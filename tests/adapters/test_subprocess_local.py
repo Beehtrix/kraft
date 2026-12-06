@@ -6,17 +6,16 @@ from pathlib import Path
 
 import psutil
 import pytest
+from support.subprocess_adapter import _cancelled, _row, _running, fixture_docker, fixture_run  # noqa: F401 -- the fixtures
 
 from kraft.remote import local_link, protocol
-
-from .test_subprocess import _cancelled, _row, _running, docker, run  # noqa: F401
 
 
 def _log(row) -> str:
     return Path(row["log_path"]).read_text()
 
 
-async def test_local_session_is_started_by_the_worker(run):  # noqa: F811
+async def test_local_session_is_started_by_the_worker(run):
     link = local_link.current()
     started = []
     real = link.jobs.spawn
@@ -34,7 +33,7 @@ async def test_local_session_is_started_by_the_worker(run):  # noqa: F811
     assert link.jobs.running() == []  # recorded, then reaped
 
 
-async def test_local_session_cancel_ends_the_group_quickly(run, database):  # noqa: F811
+async def test_local_session_cancel_ends_the_group_quickly(run, database):
     link = local_link.current()
     task = asyncio.create_task(run(["sleep", "30"]))
     row = await _running(database, "s1")
@@ -50,7 +49,7 @@ async def test_local_session_cancel_ends_the_group_quickly(run, database):  # no
     assert link.jobs.running() == []
 
 
-async def test_escalation_launch_waits_for_the_worker(run, database):  # noqa: F811
+async def test_escalation_launch_waits_for_the_worker(run, database):
     """The launches that skip placement wait here: the log says so before the session's output,
     the board gets one event, and the time cap does not run down meanwhile."""
     from kraft import caps
@@ -77,7 +76,7 @@ async def test_escalation_launch_waits_for_the_worker(run, database):  # noqa: F
 
 
 async def test_a_session_beyond_the_local_limit_waits_with_no_row_and_says_how_long(
-    run,  # noqa: F811
+    run,
     database,
     monkeypatch,
 ):
@@ -140,7 +139,7 @@ def _hold_heavy(link):
     ],
 )
 async def test_a_session_held_back_by_the_local_worker_waits_and_starts_once_freed(
-    run,  # noqa: F811
+    run,
     database,
     hold,
     kw,
@@ -164,7 +163,7 @@ async def test_a_session_held_back_by_the_local_worker_waits_and_starts_once_fre
 
 
 async def test_a_session_waiting_for_the_local_worker_does_not_start_once_abandoned(
-    run,  # noqa: F811
+    run,
     database,
     monkeypatch,
 ):
@@ -186,7 +185,7 @@ async def test_a_session_waiting_for_the_local_worker_does_not_start_once_abando
 
 
 @pytest.mark.parametrize("how", ["refused-spawn", "before-launch-raises"])
-async def test_a_session_that_returns_early_gives_its_local_slot_back(run, how):  # noqa: F811
+async def test_a_session_that_returns_early_gives_its_local_slot_back(run, how):
     link = local_link.current()
     link.capacity = 1
 
@@ -203,7 +202,7 @@ async def test_a_session_that_returns_early_gives_its_local_slot_back(run, how):
     assert link.free() and link.take("w1/next")
 
 
-async def test_no_link_installed_is_a_config_error(run):  # noqa: F811
+async def test_no_link_installed_is_a_config_error(run):
     local_link.install(None)
 
     status, row = await run(["true"])
@@ -213,7 +212,7 @@ async def test_no_link_installed_is_a_config_error(run):  # noqa: F811
 
 
 @pytest.mark.parametrize("what", ["cwd", "command"])
-async def test_a_session_the_worker_refuses_is_a_config_error(run, tmp_path, what):  # noqa: F811
+async def test_a_session_the_worker_refuses_is_a_config_error(run, tmp_path, what):
     cmd = ["true"] if what == "cwd" else ["no-such-command-kraft"]
     kw = {"cwd": tmp_path / "gone"} if what == "cwd" else {}
 
@@ -240,7 +239,7 @@ def _end(pid: int) -> None:
         pass
 
 
-async def _stopped_while_running(run, database, sid, *, stopping, before=None, **kw):  # noqa: F811
+async def _stopped_while_running(run, database, sid, *, stopping, before=None, **kw):
     """`run(["sleep", "30"])` cancelled once running, as the server's shutdown does when
     `stopping` has marked the loop; `before` runs between the two. The session row, and whether
     its process outlived the cancel (always ended before this returns)."""
@@ -269,7 +268,7 @@ async def _stopped_while_running(run, database, sid, *, stopping, before=None, *
     ],
     ids=["kept", "now-stops-it", "paused-by-a-person", "not-stopping-a-cancel-is-a-stop"],
 )
-async def test_clean_stop_keep_rule(run, database, stopping, pause, kept):  # noqa: F811
+async def test_clean_stop_keep_rule(run, database, stopping, pause, kept):
     from kraft import store
 
     async def pause_it():
@@ -284,7 +283,7 @@ async def test_clean_stop_keep_rule(run, database, stopping, pause, kept):  # no
         assert row["status"] == "running"  # as after a crash: the next start adopts it
 
 
-async def test_a_session_over_its_cap_is_capped_out_while_the_server_stops(run):  # noqa: F811
+async def test_a_session_over_its_cap_is_capped_out_while_the_server_stops(run):
     from kraft import caps
     from kraft.adapters import subprocess as sp
 
@@ -297,10 +296,10 @@ async def test_a_session_over_its_cap_is_capped_out_while_the_server_stops(run):
     assert not _alive(row["pid"])
 
 
-async def test_a_session_that_exits_while_the_server_stops_is_closed_sandboxed(run, docker):  # noqa: F811
-    from kraft.adapters import subprocess as sp
+async def test_a_session_that_exits_while_the_server_stops_is_closed_sandboxed(run, docker):
+    from support.subprocess_adapter import DOCKER
 
-    from .test_subprocess import DOCKER
+    from kraft.adapters import subprocess as sp
 
     sp.server_stopping()
 
@@ -311,8 +310,8 @@ async def test_a_session_that_exits_while_the_server_stops_is_closed_sandboxed(r
 
 
 @pytest.mark.parametrize("sandbox", [False, True], ids=["plain", "sandboxed"])
-async def test_a_kept_sandboxed_session_keeps_its_container(run, database, docker, sandbox):  # noqa: F811
-    from .test_subprocess import DOCKER
+async def test_a_kept_sandboxed_session_keeps_its_container(run, database, docker, sandbox):
+    from support.subprocess_adapter import DOCKER
 
     row, survived = await _stopped_while_running(
         run, database, "s-kept", stopping={}, sandbox=DOCKER if sandbox else None

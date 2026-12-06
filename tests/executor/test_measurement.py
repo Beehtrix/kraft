@@ -7,20 +7,13 @@ import json
 
 import pytest
 from support.harness import IN_PLACE, commit_all, git, write
+from support.measurement import _NEEDS_CONTEXT_NODE, _agent, _builtin
 
 from kraft import events, store
 from kraft.executor import context, dispatch
 from kraft.executor.context import BASE_MOVED, ENDED_EARLY, RATE_LIMITED
 from kraft.findings import Finding
 from kraft.vocab import ChainEvent
-
-
-def _agent(task_id, **fields):
-    return {"id": task_id, "kind": "agent", "harness": "fake", "prompt": "Do it.", **fields}
-
-
-def _builtin(task_id):
-    return {"id": task_id, "kind": "builtin", "ref": "kraft.verify_changed_test_scopes"}
 
 
 def _steps(*groups):
@@ -306,14 +299,6 @@ def test_merge_queue_statuses_are_handled_at_their_tier(status, tier):
 
 
 # -- a pending `needs_context` question --------------------------------------
-
-
-_NEEDS_CONTEXT_NODE = {
-    "id": "verify",
-    "kind": "exec",
-    "tasks": [_builtin("suite")],
-    "fix_loop": {"tasks": [_agent("fix")], "judge": _agent("judge")},
-}
 
 
 async def _asked(it, sid, path, question, *, round=0):

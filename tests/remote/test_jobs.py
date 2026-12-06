@@ -10,32 +10,9 @@ from pathlib import Path
 import pytest
 from support.acp import agent_argv
 from support.acp import spec as acp_spec
+from support.jobs import _run, _runner, _spec
 
-from kraft.remote.jobs import JobRunner, JobSpec
-
-
-def _spec(argv, *, env=None, setup=None, dirs=(), **extra):
-    return JobSpec(
-        work_item_id="w1",
-        session_id="s1",
-        node_id="n",
-        hook_point="n.main.a",
-        argv=argv,
-        cwd="/srv/wt",
-        env={"KRAFT_SESSION_ID": "w1/s1", **(env or {})},
-        repo_env={},
-        passthrough=extra.pop("passthrough", []),
-        setup_command=setup,
-        branch="kraft/x",
-        head="h",
-        base="b",
-        identity={},
-        server_run_dir="/srv/run",
-        server_worktree="/srv/wt",
-        dirs=list(dirs),
-        rw=[],
-        **extra,
-    )
+from kraft.remote.jobs import JobSpec
 
 
 def test_job_spec_ignores_unknown_fields():
@@ -50,22 +27,8 @@ def test_job_spec_round_trips_its_acp_field():
     assert JobSpec.from_frame({**spec.to_frame(), "acp": None}).acp is None
 
 
-def _runner(tmp_path, spec, **kw):
-    (tmp_path / "area" / "items" / "w1" / "repo").mkdir(parents=True)
-    return JobRunner(spec, area=tmp_path / "area", api_port=4242, **kw)
-
-
 def _text(frames) -> str:
     return b"".join(base64.b64decode(f["data"]) for f in frames if f["t"] == "log").decode()
-
-
-async def _run(runner):
-    frames = []
-
-    async def emit(frame):
-        frames.append(frame)
-
-    return await runner.run(emit), frames
 
 
 async def test_the_log_streams_in_order_and_the_exit_code_comes_back(tmp_path):

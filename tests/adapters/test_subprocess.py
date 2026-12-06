@@ -16,17 +16,23 @@ from types import SimpleNamespace
 
 import psutil
 import pytest
-from support.harness import entry_of, fails_once, fake_docker_bin, own_files
+from support.harness import entry_of, fails_once, own_files
+from support.subprocess_adapter import (  # noqa: F401 -- the fixtures
+    DOCKER,
+    _cancelled,
+    _row,
+    _running,
+    fixture_docker,
+    fixture_run,
+)
+from support.subprocess_result_files import _REJECTED
 
 from kraft import events, logs, store
 from kraft.adapters import subprocess as sp
 from kraft.worker import refstore
 from kraft.worker.backends import docker as docker_backend
 
-from .test_subprocess_result_files import _REJECTED
-
 _FAKE_CLAUDE = Path(__file__).resolve().parents[2] / "fixtures" / "fake-claude.sh"
-DOCKER = {"kind": "docker", "image": "kraft-worker:py"}
 
 
 def _writes_result(payload: dict) -> list[str]:
@@ -35,57 +41,6 @@ def _writes_result(payload: dict) -> list[str]:
 
 
 # --- run_task ----------------------------------------------------------------------------
-
-
-@pytest.fixture
-async def run(database, run_dirs, tmp_path):
-    """`await run(cmd, sid, **run_task_kwargs)` -> `(status, session row)`: one
-    real `run_task` for work item `w1`, in `tmp_path`."""
-    await database.write(
-        lambda c: store.create_work_item(
-            c,
-            id="w1",
-            bead_id="B",
-            title="t",
-            repo="/r",
-            chain_template="quick-task",
-            chain_definition="{}",
-        )
-    )
-
-    async def go(cmd, sid="s1", **kw):
-        kw = {"node_id": "verify", "hook_point": "on.test.run", "cwd": tmp_path, **kw}
-        status = await sp.run_task(
-            database, run_dirs, session_id=sid, work_item_id="w1", cmd=cmd, **kw
-        )
-        return status, _row(database, sid)
-
-    return go
-
-
-def _row(database, sid) -> dict | None:
-    row = database.read(
-        lambda c: c.execute("SELECT * FROM worker_sessions WHERE id = ?", (sid,)).fetchone()
-    )
-    return dict(row) if row else None
-
-
-async def _running(database, sid) -> dict:
-    """The session row, once its child is running with a pid."""
-    for _ in range(250):
-        row = _row(database, sid)
-        if row and row["status"] == "running" and row["pid"]:
-            return row
-        await asyncio.sleep(0.02)
-    raise AssertionError(f"session {sid} never started")
-
-
-async def _cancelled(task) -> None:
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
 
 
 async def test_run_task_result_file_wins(run, database):
@@ -505,16 +460,6 @@ async def test_run_task_waits_for_the_flush_only_when_the_row_is_paused(run, mon
 
 
 # --- the docker sandbox ------------------------------------------------------------------
-
-
-@pytest.fixture
-def docker(tmp_path, monkeypatch) -> Path:
-    """A fake `docker` first on PATH; `docker rm` names land in the returned log."""
-    monkeypatch.setenv("PATH", f"{fake_docker_bin(tmp_path)}:{os.environ['PATH']}")
-    monkeypatch.setenv("FAKE_DOCKER_CALLED", str(tmp_path / "docker-was-called"))
-    rm_log = tmp_path / "docker-rm-log"
-    monkeypatch.setenv("FAKE_DOCKER_RM_LOG", str(rm_log))
-    return rm_log
 
 
 async def test_run_task_runs_sandboxed_through_docker_and_removes_the_container_by_name(

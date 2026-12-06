@@ -12,33 +12,25 @@ to it and the manual run are `test_egress_docker.py`'s:
     KRAFT_E2E_REQUIRE=docker,podman just test tests/worker/test_credentials_docker.py --no-testmon
 """
 
-import asyncio
 import shlex
-import shutil
-import ssl
 import subprocess
-import tempfile
-from pathlib import Path
 
 import pytest
+from support.credentials_docker import IMAGE, REAL, fixture_api  # noqa: F401 -- the fixture
+
+# Shared, not copied: the runtime under test, over each transport.
+from support.egress_docker import (  # noqa: F401 -- the fixtures
+    _pulled,
+    fixture_launch,
+    fixture_probed,
+    fixture_runtime,
+    fixture_short_run,
+)
 from support.harness import entry_of
 
 from kraft import harness
-from kraft.paths import RunDirs, config_dir
 from kraft.policy import SandboxCredential
-from kraft.worker import ca
 
-# Shared, not copied: the runtime under test, over each transport.
-from worker.test_egress_docker import (  # noqa: F401
-    _pulled,
-    launch,
-    probed,
-    runtime,
-    short_run,
-)
-
-IMAGE = "docker.io/curlimages/curl:latest"
-REAL = "sk-real-e2e-7f3a9c"
 SENTINEL = "sk-sentinel-e2e"
 CREDENTIAL = SandboxCredential.model_validate(
     {
@@ -66,57 +58,9 @@ echo " rc=$?" >> out
 """
 
 
-@pytest.fixture
-async def api(probed):  # noqa: F811
-    """`api(host, header)`: a fake API for `host` on this machine, answering
-    200 only when `header` is the real key: its port, and `header`'s value on
-    every request it saw. A test CA signs it, and the daemon trusts that CA
-    through `sandbox.yaml`, never the Kraft CA."""
-    test_ca = RunDirs(Path(tempfile.mkdtemp(prefix="kraft-e2e-ca-"))).ensure()
-    templates = config_dir()
-    sandbox_yaml = templates / "sandbox.yaml"
-    ca_bundle = ca.ensure_ca(test_ca)[0]
-    sandbox_yaml.write_text(f"{sandbox_yaml.read_text()}ca_bundle: {ca_bundle}\n")
-    servers = []
-
-    async def start(host: str, header: str, real: str = REAL):
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(*ca.mint_host_leaf(test_ca, host))
-        seen: list[str] = []
-
-        async def serve(reader, writer):
-            head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
-            values = [
-                line.split(":", 1)[1].strip()
-                for line in head.split("\r\n")
-                if line.lower().startswith(f"{header}:")
-            ]
-            seen.append(values[0] if len(values) == 1 else f"{len(values)} values")
-            ok = seen[-1] == real
-            body = b"api-answered" if ok else b"wrong-key"
-            status = b"200 OK" if ok else b"401 Unauthorized"
-            writer.write(
-                b"HTTP/1.1 "
-                + status
-                + b"\r\nContent-Length: %d\r\n" % len(body)
-                + b"Connection: close\r\n\r\n"
-                + body
-            )
-            await writer.drain()
-            writer.close()
-
-        servers.append(await asyncio.start_server(serve, "127.0.0.1", 0, ssl=context))
-        return servers[-1].sockets[0].getsockname()[1], seen
-
-    yield start
-    for server in servers:
-        server.close()
-    shutil.rmtree(test_ca.base, ignore_errors=True)
-
-
 async def test_a_managed_key_reaches_only_the_host_and_never_the_container(
-    launch,  # noqa: F811
-    runtime,  # noqa: F811
+    launch,
+    runtime,
     api,
 ):
     """(a) The key is in no process's environ and on no mount, where the
@@ -190,8 +134,8 @@ def _cli_image(cli: str, harness_id: str) -> str:
 # An image not built yet is built here, once, well past the default timeout.
 @pytest.mark.timeout(1800)
 async def test_the_real_cli_sends_the_sentinel_and_trusts_the_bundle(
-    launch,  # noqa: F811
-    runtime,  # noqa: F811
+    launch,
+    runtime,
     api,
     harness_id,
     tmp_path,

@@ -11,7 +11,6 @@ from support.addons import (
     AGENT,
     a_terminal,
     accept_repo_library,
-    addon_cli_home,
     chain,
     child_manifest,
     edit_addons_yaml,
@@ -21,6 +20,15 @@ from support.addons import (
     repo_with_library,
 )
 from support.addons import run_addon_cli as _run
+from support.cli_addon import (  # noqa: F401 -- the fixtures
+    GOOD,
+    ID,
+    TWO,
+    _install_team,
+    fixture_added,
+    fixture_home,
+    fixture_installed,
+)
 
 from kraft import cli
 from kraft.addons import fetch
@@ -28,33 +36,7 @@ from kraft.cli import addon as addon_cli
 from kraft.client import actions
 from kraft.config import write_yaml
 
-GOOD = {"release": {"library": {"tasks": {"base": AGENT}}, "chains": {"ship": chain("base")}}}
-
-
 # ── collections, install, update ──
-
-ID = "release@acme"
-TWO = {**GOOD, "tools": GOOD["release"]}
-
-
-@pytest.fixture
-def home(tmp_path, monkeypatch):
-    """This process's Kraft home, no add-on installed, and the collection
-    `acme` (publishing `release` and `tools`) not yet added."""
-    return addon_cli_home(tmp_path, monkeypatch, TWO)
-
-
-@pytest.fixture
-def added(home, capsys):
-    assert _run(capsys, "collection", "add", home.repo.as_uri())[0] == 0
-    return home
-
-
-@pytest.fixture
-def installed(added, capsys):
-    assert _run(capsys, "install", ID, "-y")[0] == 0
-    added.reloads.clear()
-    return added
 
 
 @pytest.mark.parametrize(
@@ -266,22 +248,6 @@ def test_collection_remove_refused_while_installed(installed, capsys):
     assert _run(capsys, "uninstall", ID)[0] == 0
     assert _run(capsys, "collection", "remove", "acme")[0] == 0
     assert installed.yaml()["collections"] == {} and not mirror.exists()
-
-
-TEAM = {
-    "library": {"tasks": {"scan": {"extends": "release:base"}}},
-    "chains": {"scan": chain("scan")},
-    "manifest": {"requires": {"kraft": "2", "harnesses": ["codex"], "addons": {ID: "1"}}},
-}
-
-
-def _install_team(home, tmp_path, accepts="1"):
-    """`team@payments`, which builds on the `release@acme` versions `accepts`
-    takes, installed and enabled."""
-    requires = {**TEAM["manifest"]["requires"], "addons": {ID: accepts}}
-    team = {**TEAM, "manifest": {"requires": requires}}
-    collection = make_collection(tmp_path, {"team": team}, name="payments")
-    install(home.config, home.addons, collection, "team")
 
 
 def _local_references(home, tmp_path, capsys):

@@ -8,6 +8,16 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 from support import harness
+from support.executor_gates import (
+    _agent_task,
+    _cap,
+    _exec,
+    _no_review,
+    _requested,
+    _resolved,
+    _review,
+    _reviewed,
+)
 from support.harness import entry_of, fake_harness_home, v1_chain, v1_resolved, v1_walk
 
 from kraft import events, executor, item_paths, store
@@ -22,18 +32,6 @@ from kraft.templates.models import MaterializedChain
 NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 
-def _exec(node_id, task_id="run"):
-    return {
-        "id": node_id,
-        "kind": "exec",
-        "tasks": [{"id": task_id, "kind": "subprocess", "command": "true"}],
-    }
-
-
-def _agent_task(id="reviewer", **kw):
-    return {"id": id, "kind": "agent", "harness": "fake", "prompt": "review it", **kw}
-
-
 def _spec_gate(**gate_extra):
     """spec (exec) -> spec_approval (gate) -> implementation (exec)."""
     return [
@@ -43,28 +41,10 @@ def _spec_gate(**gate_extra):
     ]
 
 
-def _reviewed(*, declare=True):
-    """spec -> spec_approval, whose gate declares an agent reviewer (or not)."""
-    return [
-        _exec("spec", "write"),
-        {
-            "id": "spec_approval",
-            "kind": "gate",
-            "artifact": "spec",
-            "reject_to": "spec",
-            **({"auto_review": _agent_task()} if declare else {}),
-        },
-    ]
-
-
 def _walk(it, **kwargs):
     return executor.run_once(
         it.database, it.run_dirs, work_item_id=it.id, launch=NO_SETUP, **kwargs
     )
-
-
-def _cap(attempts):
-    return _policy.Policy(loops={}, default=_policy.Cap(attempts=attempts, wall_clock_s=3600))
 
 
 def _fake_state(it):
@@ -81,25 +61,6 @@ def _evt(t, **payload):
     return {"type": t, "payload": payload, "created_at": "2026-09-12T00:00:00+00:00"}
 
 
-async def _requested(it, gate="spec_approval"):
-    await it.database.write(
-        lambda c: events.append(c, it.id, "gate_requested", {"gate": gate, "node_id": gate})
-    )
-
-
-def _review(it, **kwargs):
-    return gates_module.review_gates(
-        "awaiting_gate", it.database, it.run_dirs, work_item_id=it.id, **kwargs
-    )
-
-
-def _no_review(monkeypatch, why):
-    def _boom(*a, **kw):
-        raise AssertionError(why)
-
-    monkeypatch.setattr(gates_module.gate_review, "review", _boom)
-
-
 def _launch_review(it, node=None, launch=NO_SETUP):
     return gates_module.gate_review.review(
         it.database,
@@ -109,10 +70,6 @@ def _launch_review(it, node=None, launch=NO_SETUP):
         node=node or it.chain.chain.nodes[1],
         launch=launch,
     )
-
-
-async def _resolved(value):
-    return value
 
 
 # -- rejection ----------------------------------------------------------------

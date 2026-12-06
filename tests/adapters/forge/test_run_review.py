@@ -2,8 +2,6 @@
 reviewers reach the task (`dispatch._reviewers`), and where a task may name
 them. What each reviewer's read returns is test_automated_review.py."""
 
-# ruff: noqa: F811 -- `rig` is an imported fixture, taken by name.
-
 from __future__ import annotations
 
 import json
@@ -12,19 +10,20 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from support.harness import commit_all, entry_of, v1_resolved, write
+from support.forge_run_chain import RED, _run_task
+from support.forge_run_review import _both_halves_changed
+from support.harness import entry_of, v1_resolved
 from support.review_rig import A as _A
 from support.review_rig import B as _B
 from support.review_rig import feedback as _feedback
+from support.review_rig import fixture_rig  # noqa: F401 -- the fixture
 from support.review_rig import review_node as _review_node
-from support.review_rig import rig  # noqa: F401 -- the fixture
 
 from kraft import executor, store, waits
 from kraft.adapters import forge
 from kraft.automated_review import CheckReviewer, as_reviewers
 
 from .nodes import forge_node
-from .test_run_chain import RED, _multi_repo_item, _run_task, _with_origin
 
 _BOT = {"bot": "coderabbitai"}
 _TASK_BOT = {"bot": "task-bot"}
@@ -434,18 +433,6 @@ async def test_a_check_with_nothing_reading_it_takes_the_direct_path_and_its_tim
     got = await _run_task(database, run_dirs, it, it.worktree, "kraft/w1", fake, monkeypatch, **ask)
 
     assert got == "capped_out"
-
-
-async def _both_halves_changed(item_on, database, run_dirs, tmp_path, halves=("pkg", "root")):
-    """A workspace item whose `halves` (the member `repos/pkg`, the root) changed,
-    so each opens a merge request and the review wait reads those."""
-    it, worktree, branch = await _multi_repo_item(item_on, database, run_dirs, tmp_path, "ignore")
-    _with_origin(tmp_path, it, worktree)
-    for where, name in ((worktree / "repos" / "pkg", "pkg"), (worktree, "root")):
-        if name in halves:
-            write(where, f"{name}.txt", "x\n")
-            commit_all(where)
-    return it, worktree, branch
 
 
 @pytest.mark.parametrize(

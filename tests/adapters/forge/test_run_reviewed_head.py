@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from support.addons import with_origin
+from support.forge_run_merge_queue import _on_branch, _open
 from support.harness import commit_all, entry_of, git, write
 from support.workspace import only_the_root_has_an_identity, publishable_item, run_forge_task
 
@@ -20,7 +21,6 @@ from kraft.adapters import forge
 from kraft.executor.context import LANDED_UNREVIEWED, UNREVIEWED_HEAD
 
 from .nodes import back_half, forge_node
-from .test_run_merge_queue import _on_branch, _open
 
 ON_A_FORGE = entry_of({"setup_command": "", "forge": "github"})
 NO_SETUP = entry_of({"setup_command": ""})

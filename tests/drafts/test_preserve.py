@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from support.preserve import LIBRARY, TASKS
 
 from kraft.drafts import preserve
 
@@ -375,26 +376,6 @@ def test_a_rewrite_that_would_not_read_back_is_refused(monkeypatch, tail, why):
         preserve.rewrite("a: 1\n", {"a": 2})
 
 
-TASKS = """\
-nodes:
-  # the node
-  - id: feedback
-    kind: exec
-    tasks:
-      # the task
-      - id: review
-        kind: forge
-        target: mr.automated_review
-        # who we wait for
-        reviewers: [{bot: a}]
-        policy: {total_time_cap_minutes: 10}
-      # the sibling
-      - id: other
-        kind: forge
-        target: mr.ci
-"""
-
-
 def _after(text: str, line: str) -> str:
     """The line after the first that is `line`, stripped."""
     lines = [x.strip() for x in text.splitlines()]
@@ -415,31 +396,6 @@ def test_a_template_rewrite_keeps_comments_by_entry_id_and_new_keys_in_place():
     assert _after(written, "# who we wait for") == "config:"
     assert _after(written, "# the sibling") == "- id: other"
     assert "policy: {total_time_cap_minutes: 10}" in written
-
-
-#: The shipped library's shape: `wait` last in the component, a blank line,
-#: then the next component's own documentation.
-LIBRARY = """\
-tasks:
-  await_review:
-    kind: forge
-    target: mr.automated_review
-    policy:
-      total_time_cap_minutes: 30
-    wait:
-      grace_period: 60s
-      polling:
-        initial_interval: 30s
-
-  # Describes the MR.
-  describe_mr:
-    kind: agent
-    prompt: x
-
-  last:
-    kind: forge
-    target: mr.ci
-"""
 
 
 def test_a_key_added_at_the_end_leaves_the_next_components_comments_with_it():

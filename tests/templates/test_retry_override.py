@@ -8,12 +8,12 @@ import dataclasses
 
 import pytest
 from support.harness import v1_node, v1_task, v1_task_at
+from support.time_caps import _materialize
 
 from kraft.policy import InstancePolicy, InstancePolicyInput
 from kraft.templates.environment import WorkItemTarget
 from kraft.templates.models import Chain, HarnessReach, MaterializedChain, ResolvedChain
 from kraft.templates.retry import RetryOverrideError, validate_retry_override
-from templates.test_time_caps import _materialize
 
 
 def _agent(id: str, **kw) -> dict:

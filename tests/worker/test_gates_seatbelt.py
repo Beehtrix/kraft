@@ -28,6 +28,9 @@ from pathlib import Path
 
 import psutil
 import pytest
+
+# Shared, not copied: the run dir short enough for a unix socket path.
+from support.egress_docker import _unavailable, fixture_short_run  # noqa: F401 -- the fixture
 from support.harness import git
 from support.os_gates import (
     WAIT_S,
@@ -44,9 +47,6 @@ from kraft.adapters import subprocess as sp
 from kraft.vocab import SandboxEvent
 from kraft.worker import host_view
 from kraft.worker.backends import seatbelt
-
-# Shared, not copied: the run dir short enough for a unix socket path.
-from worker.test_egress_docker import _unavailable, short_run  # noqa: F401
 
 SANDBOX = {"kind": "os", "network": {"runtime": {"allow": ["x.io"]}}}
 ORPHAN = "3141"
@@ -147,7 +147,7 @@ if __name__ == "__main__":
 
 
 @pytest.fixture
-def daemon(short_run, tmp_path, monkeypatch):  # noqa: F811
+def daemon(short_run, tmp_path, monkeypatch):
     if reason := seatbelt.probe_darwin():
         _unavailable("sandbox-exec", f"e2e: {reason}")
     # The system's tools, which the sandbox shows: a Homebrew one first on PATH

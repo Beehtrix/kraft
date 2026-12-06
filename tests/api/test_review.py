@@ -8,44 +8,17 @@ import subprocess
 import time
 from pathlib import Path
 
-import pytest
 from support.api import (
     _approve_review,
     _await_gate,
     _held_at,
     _poll_node_started,
-    _review_early,
     _set_status,
     _slow_at,
     _started,
 )
+from support.api_review import _REVIEW, _new_thread, _post, _worktree, fixture_gated  # noqa: F401 -- the fixture
 from support.permissions import add_session
-
-_REVIEW = pytest.mark.api_client(edit_templates=_review_early)
-
-
-def _post(client, repo):
-    return _started(
-        client,
-        {
-            "title": "make the failing test pass",
-            "repo": str(repo),
-            "chain_template": "review-early",
-        },
-    )
-
-
-def _worktree(client, wid) -> Path:
-    return Path(client.get(f"/api/work-items/{wid}").json()["worktree_path"])
-
-
-@pytest.fixture
-def gated(client, repo, monkeypatch):
-    """An item parked at its `chain_review` gate, attempt 1."""
-    monkeypatch.setenv("KRAFT_FAKE_CLAUDE", "fix")
-    wid = _post(client, repo)
-    _await_gate(client, wid, "chain_review")
-    return wid
 
 
 @_REVIEW
@@ -158,19 +131,6 @@ def test_gateless_fix_target_is_the_target_request_changes_then_returns(client, 
     r = client.post(f"/api/work-items/{wid}/review", json={"outcome": "request_changes"})
     assert r.status_code == 200, r.text
     assert r.json()["target"] == ft["node"]
-
-
-def _new_thread(client, wid, **kw):
-    body = {
-        "body": "use a set",
-        "file_path": "a.py",
-        "side": "new",
-        "start_line": 3,
-        "end_line": 4,
-        "label": "must_fix",
-    }
-    body.update(kw)
-    return client.post(f"/api/work-items/{wid}/threads", json=body)
 
 
 @_REVIEW

@@ -4,10 +4,10 @@ already has (spec "Item files and IDs", part 3)."""
 from __future__ import annotations
 
 import pytest
+from support.entry import _intake
 from support.harness import git
 from support.schema import insert_item
 
-from executor.test_entry import _intake  # `tests/` is on sys.path (CLAUDE.md)
 from kraft import ids, item_paths
 
 #: The first candidate every row below draws, taken one way per row.

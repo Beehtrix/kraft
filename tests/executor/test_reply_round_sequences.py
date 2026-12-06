@@ -1,29 +1,13 @@
 """A reply round across a retry, a resume, a red pipeline and a new head: the sequences the design
 requires, walked against a `FakeForge` with live bot threads (`support.live_bot`)."""
 
-# ruff: noqa: F811 -- `rig` is an imported fixture, taken by name.
-
 import asyncio
 
 import pytest
 from support.bot_threads import bot_thread, note
 from support.harness import git
 from support.live_bot import live_bot
-from support.review_rig import (  # noqa: F401
-    DECLINE,
-    FLAG,
-    bot_on,
-    events_of,
-    filed,
-    rig,
-    t1,
-    walk_to_completion,
-)
-
-from kraft import waits
-from kraft.executor import dispatch
-
-from .test_reply_round_walks import (
+from support.reply_round_walks import (
     _RED,
     _ci_in_the_round,
     _early,
@@ -31,6 +15,19 @@ from .test_reply_round_walks import (
     _round_records,
     _walk_answering,
 )
+from support.review_rig import (  # noqa: F401 -- the fixture
+    DECLINE,
+    FLAG,
+    bot_on,
+    events_of,
+    filed,
+    fixture_rig,
+    t1,
+    walk_to_completion,
+)
+
+from kraft import waits
+from kraft.executor import dispatch
 
 
 def _declined(body):

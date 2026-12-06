@@ -5,8 +5,8 @@ import os
 
 import pytest
 from support import worktree as wtree
+from support.builtins_local_files import _linked_worktree
 from support.harness import commit_all, entry_of, git, write
-from test_builtins_local_files import _linked_worktree
 
 from kraft import builtins as kraft_builtins
 from kraft import carried

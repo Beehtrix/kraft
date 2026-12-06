@@ -14,11 +14,11 @@ from support.harness import (
     IN_PLACE,
     entry_of,
     git,
-    make_repo,
     seed_v1_library,
     write,
     write_harness_profiles,
 )
+from support.review_reply import GATE, NODES, _item, _published_unanswered_thread
 
 from kraft import executor, inplace, item_paths, review_reply, reviewed_head, store
 
@@ -26,17 +26,6 @@ _FAKE_AGENT = Path(__file__).parent / "support" / "fake_agent.py"
 FAKE_AGENT_COMMAND = f"{sys.executable} {_FAKE_AGENT}"
 
 LAUNCH = executor.LaunchContext(repo_entry=entry_of({"setup_command": ""}))
-
-GATE = "review"
-
-NODES = [
-    {
-        "id": "implementation",
-        "kind": "exec",
-        "tasks": [{"id": "a", "kind": "agent", "harness": "fake", "prompt": "Fix it."}],
-    },
-    {"id": GATE, "kind": "gate"},
-]
 
 
 def _seed(tmp_path, monkeypatch):
@@ -48,40 +37,6 @@ def _seed(tmp_path, monkeypatch):
     monkeypatch.setenv("KRAFT_FAKE_AGENT_PROMPT_LOG", str(prompts))
     monkeypatch.setenv("KRAFT_FAKE_AGENT_ARGV_LOG", str(argv))
     return prompts, argv
-
-
-async def _item(item_on, run_dirs, chain=NODES):
-    """An item at a pending gate, with a real git repo standing in for its
-    worktree (`review_reply.run` reads it through `read_only`).
-
-    `.engineering/` is gitignored, matching every real Kraft repo (CLAUDE.md):
-    otherwise every launch's own session-summary write -- required of every
-    agent, `read_only` or not -- would read as a worktree change on its own.
-    """
-    it = await item_on(chain, GATE, status="needs_human")
-    worktree = make_repo(run_dirs.worktrees, name=it.id)
-    (worktree / ".gitignore").write_text(".engineering/\n")
-    git(worktree, "add", ".gitignore")
-    git(worktree, "commit", "-qm", "ignore .engineering")
-    return it
-
-
-async def _published_unanswered_thread(it, *, body="why a list?"):
-    tid = await it.database.write(
-        lambda c: store.create_thread(c, wid=it.id, gate=GATE, anchor_sha="deadbeef", body=body)
-    )
-    await it.database.write(
-        lambda c: store.submit_review(
-            c,
-            wid=it.id,
-            gate=GATE,
-            outcome="comment",
-            summary=None,
-            head_sha="deadbeef",
-            base_sha="deadbeef",
-        )
-    )
-    return tid
 
 
 @pytest.mark.parametrize("final", [False, True], ids=["a-gate", "the-final-gate"])

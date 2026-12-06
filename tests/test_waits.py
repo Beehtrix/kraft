@@ -16,23 +16,14 @@ from datetime import datetime
 
 import pytest
 from support.harness import entry_of, v1_chain, v1_item, v1_resolved
+from support.waits import ON_A_FORGE, fixture_walk, forge_node  # noqa: F401 -- the fixture
 
 from kraft import events, executor, policy, store, waits
 from kraft.adapters import forge
 from kraft.policy import InstancePolicy, InstancePolicyInput, PolicyError
 
-ON_A_FORGE = entry_of({"setup_command": "", "forge": "github"})
 #: A `now` every parked wait is due by.
 LATER = "2999-01-01T00:00:00+00:00"
-
-
-def forge_node(node_id: str, target: str, **task) -> dict:
-    """A one-task exec node running forge `target` (as tests/adapters/forge/nodes.py)."""
-    return {
-        "id": node_id,
-        "kind": "exec",
-        "tasks": [{"id": node_id, "kind": "forge", "target": target, **task}],
-    }
 
 
 def _wait(minutes=10, initial="30s", maximum="2m") -> dict:
@@ -42,33 +33,6 @@ def _wait(minutes=10, initial="30s", maximum="2m") -> dict:
         "policy": {"total_time_cap_minutes": minutes},
         "wait": {"polling": {"initial_interval": initial, "max_interval": maximum}},
     }
-
-
-@pytest.fixture
-def walk(database, run_dirs, monkeypatch):
-    """`await walk(fake, item)`: `executor.run` on `item` from its own cursor,
-    with every forge task answered by `fake` -- the same re-entry the scheduler
-    makes. Returns the run's status."""
-
-    async def go(fake, it):
-        monkeypatch.setattr(forge.run, "resolve", lambda name: fake)
-        if it.status() == "waiting":
-            await database.write(lambda c: store.mark_reentered(c, it.id))
-        return await executor.run(
-            database,
-            run_dirs,
-            work_item_id=it.id,
-            # No stuck escalation: these tests are about the stop, not what
-            # answers it.
-            policy=policy.Policy(
-                loops={},
-                default=policy.Cap(attempts=3, wall_clock_s=3600),
-                auto_escalate_stuck=False,
-            ),
-            launch=executor.LaunchContext(repo_entry=ON_A_FORGE),
-        )
-
-    return go
 
 
 @pytest.fixture

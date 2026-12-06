@@ -10,6 +10,7 @@ import asyncio
 
 import pytest
 from support.console_board import _text
+from support.console_server import ACTIVE, RELEASE, _quiet
 from textual.widgets import Button, RichLog
 
 from kraft import client, update
@@ -47,43 +48,12 @@ DEGRADED = {
     "addon_updates": {},
 }
 HELD = {**HEALTH, "storage": {**HEALTH["storage"], "state": "held"}}
-RELEASE = {"installed": "2.4.0", "latest": "v2.5.0", "behind": True}
-UP_TO_DATE = {"installed": "2.4.0", "latest": "v2.4.0", "behind": False}
 FEED_DOWN = client.ClientError("the release feed did not answer", kind=client.Failure.UNREACHABLE)
 OK_LINES = [
     "● ok · v2.4.0 (2.5.0 available) · up 3h 12m · pid 4120 · 127.0.0.1:8765",
     "Config  templates ✓  policy ✓  intake ✓  forges ✓  ·  Index  ready",
     "Storage  3.1G of 20G  ·  Add-ons  1 update waiting",
 ]
-ACTIVE = [
-    {
-        "id": "a1b2c3d4",
-        "title": "Fix the [/] parser",
-        "current_node_id": "implement",
-        "in_place": True,
-    }
-]
-
-
-def _quiet(monkeypatch, releases=(UP_TO_DATE,)) -> list:
-    """No health poll answers, so each test hands the view its health; the
-    release feed answers `releases` in turn, the last one again after.
-    Returns the feed's calls."""
-    calls: list[None] = []
-
-    async def health():
-        await asyncio.Event().wait()
-
-    async def update_available(channel=None):
-        calls.append(None)
-        answer = releases[min(len(calls), len(releases)) - 1]
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    monkeypatch.setattr(client, "health", health)
-    monkeypatch.setattr(client, "update_available", update_available)
-    return calls
 
 
 def _reading_release(app) -> bool:

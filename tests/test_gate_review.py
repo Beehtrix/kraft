@@ -11,8 +11,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from inplace.test_taking import _spec
-from skills.test_gate_review import (  # noqa: F401
+from support.gate_review import (  # noqa: F401 -- autouse
     _IN_PLACE,
     _chain2,
     _claude_profile,
@@ -26,6 +25,7 @@ from skills.test_gate_review import (  # noqa: F401
     _stub_walk,
 )
 from support.harness import fake_harness_home, git, write
+from support.taking import _spec
 from support.worktree import ensure
 
 from kraft import events, executor, gate_review, inplace, item_paths, store

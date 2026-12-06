@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from support import worktree as wtree
+from support.builtin_tasks import _item_behind_main, _plant_head
 from support.harness import (
     commit_all,
     entry_of,
@@ -622,21 +623,6 @@ def _refs(repo: Path) -> str:
     return git_read(repo, "for-each-ref", "--format=%(refname) %(objectname)")
 
 
-async def _item_behind_main(database, run_dirs, repo):
-    """An item worktree with a commit of its own, behind a `main` that moved,
-    so a refresh would rebase. Returns `(worktree, branch, gitdir)`."""
-    write(repo, "first.txt", "first\n")
-    commit_all(repo, "first")
-    await wtree.make_item(database, repo)
-    worktree = await wtree.ensure(database, run_dirs, repo)
-    write(worktree, "work.txt", "work\n")
-    commit_all(worktree, "worktree work")
-    write(repo, "moved.txt", "moved on\n")
-    commit_all(repo, "moved on")
-    gitdir = Path(git_read(worktree, "rev-parse", "--absolute-git-dir"))
-    return worktree, wtree.branch(database), gitdir
-
-
 async def _door(door: str, worktree: Path, repo: Path, branch: str, gitdir: Path) -> None:
     """Plant the state `door` acts on, then have Kraft walk through it."""
     if door == "refresh":
@@ -731,11 +717,6 @@ async def test_a_planted_head_never_rebases_another_branch(database, run_dirs, r
 
     assert git_read(repo, "rev-parse", "side") == side
     assert f"is not on {branch}" in stopped
-
-
-def _plant_head(worktree: Path, ref: str) -> None:
-    """A worker pointing its worktree's HEAD at one of the operator's branches."""
-    Path(git_read(worktree, "rev-parse", "--absolute-git-dir"), "HEAD").write_text(f"ref: {ref}\n")
 
 
 async def test_a_planted_root_head_never_takes_the_members_repoint(database, run_dirs, tmp_path):

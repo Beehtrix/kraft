@@ -9,9 +9,9 @@ import sys
 import uuid
 
 import pytest
+from support.egress_docker import _pulled
 from support.harness import entry_of, git
 from support.sandbox_image import build_git_image
-from worker.test_egress_docker import _pulled
 
 from kraft.adapters import subprocess as sp
 from kraft.worker import channel

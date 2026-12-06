@@ -1,11 +1,10 @@
 """`kraft admin addon enable` for an add-on that builds on another: the
 child is enabled only while its parent loads and accepts it. The fixtures and
-the child are `test_addon`'s."""
+the child are `support.cli_addon`'s."""
 
-# ruff: noqa: F811 -- `home`, `added` and `installed` are imported fixtures, taken by name.
 import pytest
-
-from cli.test_addon import ID, _install_team, _run, added, home, installed  # noqa: F401
+from support.addons import run_addon_cli as _run  # noqa: F401
+from support.cli_addon import ID, _install_team, fixture_added, fixture_home, fixture_installed  # noqa: F401 -- the fixtures
 
 
 def _child_disabled(home, tmp_path, capsys, accepts="1"):

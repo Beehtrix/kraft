@@ -2,8 +2,6 @@
 commit confirms it, `fix_pending` in the triage's copy, the summary comment and the
 reply report. Walked against a `FakeForge`; the verdict's halves over seeded events."""
 
-# ruff: noqa: F811 -- `rig` is an imported fixture, taken by name.
-
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -11,13 +9,13 @@ from pathlib import Path
 import pytest
 from support.bot_threads import VIEWER, bot_thread, note
 from support.harness import entry_of, git
-from support.review_rig import (  # noqa: F401
+from support.review_rig import (  # noqa: F401 -- the fixture
     FLAG,
     bot_on,
     filed,
     fix_walk,
+    fixture_rig,
     review_node,
-    rig,
     t1,
     walk_to_completion,
 )

@@ -4,10 +4,10 @@ except carries, the other branch of the except `test_walk.py`'s wrapped-
 
 from __future__ import annotations
 
+from support.walk import _walk
+
 from kraft import builtins as kraft_builtins
 from kraft.config import ConfigError
-
-from .test_walk import _walk
 
 
 async def test_a_bare_configerror_preparing_the_runtime_stops_config(

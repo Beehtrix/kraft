@@ -1,7 +1,7 @@
 """`policy.yaml`'s slice caps: `max_slices` and `max_concurrent_slices`."""
 
 import pytest
-from test_policy import _BASE
+from support.policy import _BASE
 
 from kraft import policy
 

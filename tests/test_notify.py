@@ -19,6 +19,7 @@ import yaml
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from support.harness import fake_templates_dir, isolated_bd
+from support.notify import _notifier
 
 from kraft import config, events, notify
 from kraft import db as kdb
@@ -133,24 +134,6 @@ async def _seed_item(database, wid="w1", title="Ship the thing", parent_id=None)
             (wid, title, parent_id),
         )
     )
-
-
-def _notifier(tmp_path, database, sends, *, answer=200, base_url=None, **kw):
-    """A Notifier whose transport is a recording stub. `sends` collects
-    (url, body) tuples; `answer` is what the endpoint does: a status code to
-    answer with, or an exception to raise."""
-    cfg = tmp_path / "notify.yaml"
-    config.Notify(enabled=True, url="https://hook.invalid/t0ken", base_url=base_url).save(cfg)
-
-    async def transport(request: httpx.Request) -> httpx.Response:
-        sends.append((str(request.url), json.loads(request.content)))
-        if isinstance(answer, Exception):
-            raise answer
-        return httpx.Response(answer)
-
-    n = notify.Notifier(database, cfg, fallback_base_url="http://127.0.0.1:8765", **kw)
-    n._transport = httpx.MockTransport(transport)
-    return n
 
 
 async def _drain(database, n: notify.Notifier) -> None:

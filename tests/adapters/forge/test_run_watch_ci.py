@@ -2,28 +2,25 @@
 pipeline at every check, and ends on a red one as its node's CI wait's finding.
 Walked through the executor and `forge.run_task` against a `FakeForge`."""
 
-# ruff: noqa: F811 -- `rig` is an imported fixture, taken by name.
-
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
+from support.forge_run_chain import RED, _run_task
+from support.forge_run_push import fixture_on_branch  # noqa: F401 -- the fixture
+from support.forge_run_review import _both_halves_changed
 from support.harness import own_files
 from support.review_rig import A as _A
 from support.review_rig import feedback as _feedback
+from support.review_rig import fixture_rig  # noqa: F401 -- the fixture
 from support.review_rig import review_node as _review_node
-from support.review_rig import rig  # noqa: F401 -- the fixture
 
 from kraft import events, store
 from kraft.adapters import forge
 from kraft.adapters.forge import ForgeError
 from kraft.adapters.forge.models import FailedJob
 from kraft.executor.round_prompts import CI_LOG_NOTE
-
-from .test_run_chain import RED, _run_task
-from .test_run_push import on_branch  # noqa: F401 -- the fixture
-from .test_run_review import _both_halves_changed
 
 _WAIT, _CI = "feedback.settle.review", "feedback.ci.await_ci"
 

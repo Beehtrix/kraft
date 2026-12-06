@@ -29,6 +29,7 @@ from types import SimpleNamespace
 import pytest
 from support import worktree as wtree
 from support.addons import drop_store, install_release, pinned_chain
+from support.executor_gates import _requested, _resolved, _review, _reviewed
 from support.harness import (
     commit_all,
     entry_of,
@@ -46,8 +47,6 @@ from kraft.executor import gates as gates_module
 from kraft.executor.context import LaunchContext
 from kraft.templates import revision
 from kraft.templates.library import TemplateLibrary
-
-from .test_gates import _requested, _resolved, _review, _reviewed
 
 GATE = "revision_approval"
 

@@ -3,12 +3,11 @@
 import pytest
 from support import worktree as wtree
 from support.harness import entry_of, write
+from support.scopes import _BUILTIN, _verify
 
 from kraft import carried, executor
 from kraft.executor import dispatch
 from kraft.templates.models import TestSuite
-
-from .test_scopes import _BUILTIN, _verify
 
 _CARRY = entry_of({"carry": [".testmondata"]})
 _BASE = {

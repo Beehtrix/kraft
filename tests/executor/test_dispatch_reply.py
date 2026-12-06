@@ -6,12 +6,11 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from support.dispatch import NO_SETUP
 
 from kraft import events
 from kraft.adapters.forge.replies import owed
 from kraft.executor import dispatch, reply_round
-
-from .test_dispatch import NO_SETUP
 
 _REVIEW = {
     "id": "review",

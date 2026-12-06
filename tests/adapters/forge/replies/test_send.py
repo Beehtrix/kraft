@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from support.harness import v1_node, v1_task
+from support.record import _PAYLOAD
 
 from kraft import events
 from kraft.adapters import forge
@@ -17,8 +18,6 @@ from kraft.adapters.forge.models import ForgeError, ForgeNote, Posted
 from kraft.adapters.forge.replies import record, send
 from kraft.adapters.forge.replies.facts import body_hash, marker_of, reply_marker, summary_marker
 from kraft.adapters.forge.replies.send import classify
-
-from .test_record import _PAYLOAD
 
 
 @pytest.mark.parametrize(

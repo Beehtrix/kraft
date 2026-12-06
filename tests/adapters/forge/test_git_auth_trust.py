@@ -1,7 +1,6 @@
 """What a repo's own config can do to trust and to git-lfs on a credentialed call: it can name a
 CA, an LFS endpoint, or a key at an LFS path, and none of it may move the header."""
 
-# ruff: noqa: F811  (fixtures imported from the HTTPS rows)
 from __future__ import annotations
 
 import contextlib
@@ -11,6 +10,14 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from support.git_auth_https import (  # noqa: F401 -- the fixtures
+    _LFS_POINTER,
+    OURS,
+    _fetch_and_push,
+    _script,
+    fixture_planted,
+    fixture_remote,
+)
 from support.git_https import bare_header_env, plant_keys
 from support.harness import commit_all, git, write
 
@@ -18,15 +25,6 @@ from kraft import builtins
 from kraft.adapters.forge import git as forge_git
 from kraft.adapters.forge import git_auth
 from kraft.adapters.forge.models import ForgeError
-
-from .test_git_auth_https import (  # noqa: F401
-    _LFS_POINTER,
-    OURS,
-    _fetch_and_push,
-    _script,
-    planted,
-    remote,
-)
 
 
 @pytest.fixture
@@ -250,7 +248,7 @@ async def test_a_git_tls_failure_is_a_stop_whatever_the_curl_behind_it_says(
 ):
     """Each wording stamps as a certificate stop (so a fetch stops instead of using a stale
     base), and a push, whose error passes through the same stamp, names ca_file."""
-    from .test_git_auth import HTTPS, acct, auth, rig
+    from support.git_auth import HTTPS, acct, auth, rig
 
     assert auth().stops(text) and auth().untrusted(text)
     exc = auth().stamp(ForgeError(text))

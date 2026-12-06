@@ -1,8 +1,6 @@
 """`executor.replies`: the triage's replies read, and the posting points a walk
 reaches, against a `FakeForge`."""
 
-# ruff: noqa: F811 -- `rig` is an imported fixture, taken by name.
-
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -10,7 +8,7 @@ from pathlib import Path
 import pytest
 from support.bot_threads import VIEWER, bot_thread, kraft_note, note
 from support.harness import entry_of, git, write
-from support.review_rig import bot_on, filed, review_node, rig, t1  # noqa: F401 -- the fixture
+from support.review_rig import bot_on, filed, fixture_rig, review_node, t1  # noqa: F401 -- the fixture
 from support.review_rig import events_of as _of
 
 from kraft import events, executor, store

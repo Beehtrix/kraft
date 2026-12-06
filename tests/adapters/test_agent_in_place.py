@@ -8,12 +8,11 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from support.agent import PY_FAKE, _system_prompt
 from support.harness import IN_PLACE, git, v1_node, write
 
 from kraft import builtins, caps, inplace, store
 from kraft.adapters import agent
-
-from .test_agent import PY_FAKE, _system_prompt
 
 
 def test_an_in_place_agent_is_told_whose_checkout_it_is(run, in_place):

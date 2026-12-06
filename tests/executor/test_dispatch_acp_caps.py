@@ -7,10 +7,10 @@ itself, so no caller can miss it."""
 from pathlib import Path
 
 import pytest
-from skills.test_gate_review import _chain2, _seed_at_gate
+from support.gate_review import _chain2, _seed_at_gate
 from support.harness import v1_node, v1_task
-from test_review_reply import GATE, _published_unanswered_thread
-from test_review_reply import _item as _reply_item
+from support.review_reply import GATE, _published_unanswered_thread
+from support.review_reply import _item as _reply_item
 
 from kraft import escalate, executor, gate_review, harness, review_reply, store
 from kraft import policy as _policy

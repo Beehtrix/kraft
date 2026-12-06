@@ -1,8 +1,6 @@
 """Resolving a bot thread at node completion: only a thread whose fix Kraft confirmed, from a fresh
 read, and never a decline or an answer. Walked through the executor against a `FakeForge`."""
 
-# ruff: noqa: F811 -- `rig` is an imported fixture, taken by name.
-
 import json
 from dataclasses import replace
 from datetime import timedelta
@@ -12,7 +10,7 @@ import pytest
 from support.bot_threads import bot_thread, note
 from support.harness import git
 from support.live_bot import bot_says, live_bot
-from support.review_rig import (  # noqa: F401
+from support.review_rig import (  # noqa: F401 -- the fixture
     DECLINE,
     FIXED,
     FLAG,
@@ -20,9 +18,9 @@ from support.review_rig import (  # noqa: F401
     events_of,
     filed,
     fix_walk,
+    fixture_rig,
     report_of,
     review_node,
-    rig,
     t1,
     walk_to_completion,
 )

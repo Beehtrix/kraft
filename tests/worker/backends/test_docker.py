@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 
 import pytest
+from support.docker_backend import _volumes
 from support.harness import fake_docker_bin
 from support.workspace import member_checkout
 
@@ -135,10 +136,6 @@ def _member_launch(tmp_path, nested=False):
         tmp_path / "run", ws.wt, "kraft/x", members=ws.checkout.members, session_id="s1"
     )
     return ws
-
-
-def _volumes(argv):
-    return [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
 
 
 @pytest.mark.parametrize("nested", [False, True], ids=["own-repository", "inside-the-roots-gitdir"])

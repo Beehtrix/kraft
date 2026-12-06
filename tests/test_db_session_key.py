@@ -3,7 +3,7 @@ rebuild keeps every row of every item, every column and the `rowid` order, and
 then takes a second item's session with an id the first item's has."""
 
 from support import schema
-from test_db_migrations import _build_old_db
+from support.db_migrations import _build_old_db
 
 from kraft import db
 

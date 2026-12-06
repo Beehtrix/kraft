@@ -8,11 +8,10 @@ from __future__ import annotations
 import json
 
 import pytest
+from support.reattach import _CHAIN, DEAD, IMPLEMENT
 
 from kraft import escalate, item_paths, store
 from kraft.worker import reattach
-
-from .test_reattach import _CHAIN, DEAD, IMPLEMENT
 
 
 @pytest.mark.parametrize(

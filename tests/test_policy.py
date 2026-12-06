@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from support.policy import _BASE
 
 from kraft import policy
 
@@ -57,9 +58,6 @@ def test_resolve_cap_override_replaces_only_named_fields(tmp_path):
     assert policy.resolve_cap(p, "verify_fix_loop", {"wall_clock_s": 99}) == policy.Cap(5, 99)
     assert policy.resolve_cap(p, "verify_fix_loop", {}) == policy.Cap(5, 10)
     assert policy.resolve_cap(p, "verify_fix_loop", None) == policy.Cap(5, 10)
-
-
-_BASE = "default: { attempts: 1, wall_clock_s: 1 }\n"
 
 
 @pytest.mark.parametrize(

@@ -18,6 +18,7 @@ from support.api import (
     _set_status,
     assert_refusal_hides_the_override,
 )
+from support.skip import _at_spec_approval
 
 from kraft import store
 from kraft.executor import walk
@@ -78,8 +79,6 @@ def test_a_retry_at_a_pending_gate_closes_it(client, repo, retried):
     again when it gets there. Until then nothing may approve it: the approve
     door cancels a live walk, so an approval during the re-run would let the
     unverified work past the gate."""
-    from .test_skip import _at_spec_approval
-
     wid = _at_spec_approval(client, repo)
 
     assert client.post(f"/api/work-items/{wid}/retry", json={"path": "spec"}).status_code == 200

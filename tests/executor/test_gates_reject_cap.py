@@ -4,11 +4,10 @@ sibling of test_gates.py, which is at its line ceiling."""
 from __future__ import annotations
 
 import pytest
+from support.executor_gates import _cap, _exec
 
 from kraft import executor, store
 from kraft import policy as _policy
-
-from .test_gates import _cap, _exec
 
 
 async def test_apply_rejection_returns_the_reentry_index_then_stops_at_the_cap(item_on):

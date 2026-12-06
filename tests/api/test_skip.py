@@ -8,6 +8,7 @@ import time
 import httpx
 import pytest
 from support.api import _poll_events, _poll_node_started, _post_default, _wait_for_status
+from support.skip import _at_spec_approval
 
 
 def test_skip_is_refused_on_an_item_that_has_not_started(client, repo):
@@ -467,24 +468,6 @@ def _unskippable_spec_approval(templates_dir):
     old = "  - id: spec_approval\n    kind: gate\n"
     assert old in text
     chain.write_text(text.replace(old, old + "    skippable: false\n"))
-
-
-def _at_spec_approval(client, repo):
-    """A not-started item put straight onto the default chain's first gate."""
-    from kraft import store
-
-    wid = client.post(
-        "/api/work-items",
-        json={"title": "t", "repo": str(repo), "chain_template": "default", "autostart": False},
-    ).json()["id"]
-    db = client.app.state.db
-
-    async def at_the_gate():
-        await db.write(lambda c: store.load_chain(c, wid, "spec_approval"))
-        await db.write(lambda c: store.request_gate(c, wid, "spec_approval", "spec_approval"))
-
-    client.portal.call(at_the_gate)
-    return wid
 
 
 @pytest.mark.api_client(edit_templates=_unskippable_spec_approval)

@@ -2,19 +2,11 @@
 earlier measurement's findings and the judge's history of a round. The reader's own tests
 are in `test_reply_round.py`."""
 
-# ruff: noqa: F811 -- `judge` is an imported fixture, taken by name.
-
 import json
 
 import pytest
-
-from kraft import events, store
-from kraft import policy as _policy
-from kraft.executor import dispatch, replies, reply_round, walk
-from kraft.executor.reply_round import ReplyRound
-
-from .test_measurement import _NEEDS_CONTEXT_NODE
-from .test_walk_early import (  # noqa: F401 -- the walk's own rig, and its judge fixture
+from support.measurement import _NEEDS_CONTEXT_NODE
+from support.walk_early import (  # noqa: F401 -- the walk's own rig, and its judge fixture
     CLEAN,
     LAUNCH,
     REAL,
@@ -24,8 +16,13 @@ from .test_walk_early import (  # noqa: F401 -- the walk's own rig, and its judg
     _node,
     _reporting,
     _walk,
-    judge,
+    fixture_judge,
 )
+
+from kraft import events, store
+from kraft import policy as _policy
+from kraft.executor import dispatch, replies, reply_round, walk
+from kraft.executor.reply_round import ReplyRound
 
 
 def _record(cycle, message, *, marked=False):

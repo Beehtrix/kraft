@@ -8,13 +8,8 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-
-from kraft.adapters.forge.replies import facts
-
-from .api_outputs import READ_BRANCH
-from .outputs import glab_mr
-from .test_automated_review import GH, GH_PR, GLAB, GLAB_MR, HEAD
-from .test_reviewer_feedback import (
+from support.automated_review import GH, GH_PR, GLAB, GLAB_MR, HEAD
+from support.reviewer_feedback import (
     BOT,
     GH_ISSUE_COMMENTS,
     GH_REVIEWS,
@@ -25,6 +20,11 @@ from .test_reviewer_feedback import (
     _glab_discussion,
     _glab_note,
 )
+
+from kraft.adapters.forge.replies import facts
+
+from .api_outputs import READ_BRANCH
+from .outputs import glab_mr
 
 SINCE = datetime(2026, 1, 1, 9, 0, 0, tzinfo=UTC)
 KRAFT = facts.Kraft("kraft-user", "wi1", {})

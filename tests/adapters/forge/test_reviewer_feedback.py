@@ -9,13 +9,7 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-
-from kraft.adapters import forge
-from kraft.automated_review import BotReviewer, CheckReviewer
-
-from .api_outputs import READ_BRANCH, READ_THREAD
-from .outputs import glab_mr
-from .test_automated_review import (
+from support.automated_review import (
     GH,
     GH_PR,
     GH_RUNS,
@@ -25,15 +19,26 @@ from .test_automated_review import (
     GLAB_STATUSES,
     HEAD,
 )
+from support.reviewer_feedback import (
+    BOT,
+    GH_ISSUE_COMMENTS,
+    GH_REVIEWS,
+    GLAB_DISCUSSIONS,
+    GLAB_NOTES,
+    _gh_comment_node,
+    _gh_threads,
+    _glab_discussion,
+    _glab_note,
+)
+
+from kraft.adapters import forge
+from kraft.automated_review import CheckReviewer
+
+from .api_outputs import READ_BRANCH, READ_THREAD
+from .outputs import glab_mr
 
 SINCE = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
-BOT = BotReviewer(bot="coderabbitai")
 CHECK = CheckReviewer(check="review-bot")
-
-GH_ISSUE_COMMENTS = "api repos/{owner}/{repo}/issues/7/comments"
-GH_REVIEWS = "api repos/{owner}/{repo}/pulls/7/reviews"
-GLAB_NOTES = "api projects/:id/merge_requests/9/notes"
-GLAB_DISCUSSIONS = "api projects/:id/merge_requests/9/discussions"
 
 
 def _gh_comment(login, body, at):
@@ -51,51 +56,12 @@ def _gh_review(state, at, *, commit=HEAD, login="coderabbitai[bot]", body="looks
     }
 
 
-def _gh_comment_node(id, login, body, at, **extra):
-    return {
-        "id": f"C_{id}",
-        "fullDatabaseId": "901",
-        "author": {"login": login, "__typename": "Bot"},
-        "body": body,
-        "path": "calc.py",
-        "line": None,
-        "originalLine": 3,
-        "createdAt": at,
-        "updatedAt": at,
-        "state": "SUBMITTED",
-        "replyTo": None,
-        "pullRequestReview": {"fullDatabaseId": "51"},
-        **extra,
-    }
-
-
 def _gh_thread(id, resolved, login, body, at, *more):
     return {
         "id": id,
         "isResolved": resolved,
         "comments": {"nodes": [_gh_comment_node(id, login, body, at), *more]},
     }
-
-
-def _gh_threads(*nodes, more_after=None):
-    page = {"hasNextPage": more_after is not None, "endCursor": more_after}
-    pull = {"reviewThreads": {"pageInfo": page, "nodes": list(nodes)}}
-    return json.dumps({"data": {"repository": {"pullRequest": pull}}})
-
-
-def _glab_note(id, username, body, at, **extra):
-    return {
-        "id": id,
-        "author": {"username": username},
-        "body": body,
-        "created_at": at,
-        "updated_at": at,
-        **extra,
-    }
-
-
-def _glab_discussion(id, *notes):
-    return {"id": id, "notes": list(notes)}
 
 
 _GH_BOT = {

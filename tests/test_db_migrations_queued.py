@@ -1,7 +1,7 @@
 """The migrations that rebuilt `work_items` for the `queued` and `blocked` statuses."""
 
 from support import schema
-from test_db_migrations import _build_old_db
+from support.db_migrations import _build_old_db
 
 from kraft import db
 

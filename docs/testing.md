@@ -129,7 +129,15 @@ fixture refuses to answer a `param == "bd"` request against the fake).
   composes with another: pull, don't hope for order.
 
 - **One file, one concern.** Split a file when it passes the line budget
-  (below) or mixes concerns. Its name says what it covers.
+  (below) or mixes concerns. Its name says what it covers. A helper both
+  halves need moves to `tests/support/` (a fixture may go to their
+  directory's `conftest.py` instead): a file under `tests/` never imports
+  from another test file, and `just check-tests` enforces it.
+- **A fixture in `tests/support/` that a test file imports and takes by
+  name is defined as `fixture_<name>`,** registered with
+  `@pytest.fixture(name="<name>")`. A test file imports it with
+  `# noqa: F401 -- the fixture` and takes it as `<name>`, so ruff reads
+  neither the import as unused nor the parameter as redefining it.
 - **No behaviour pinned twice across files.** Before writing a test, search
   for an existing one covering the same branch.
 - **Frontend:** `it.each` / `describe.each`, and the render helpers and
@@ -307,7 +315,7 @@ when `NEW` doesn't collect.
   `worker 'gwN' crashed while running '<test>'`; `<test>` is the one that
   hung, and the `Timeout` stack dump above says where. Its teardown never
   runs, so what it started outside the process stays. The sandbox e2e
-  fixture (`tests/worker/test_egress_docker.py`) removes the relays, volume
+  fixture (`tests/support/egress_docker.py`) removes the relays, volume
   and worker a killed run left at the next run, so a test's own wait must
   end well inside that timeout, or the test must raise its own with
   `@pytest.mark.timeout(N)`: a wait the timeout cuts short never gets to
@@ -365,6 +373,10 @@ shape rules that don't, over both testpaths, `tests/` and
   sits more than a small margin above the real count fails until it's
   tightened (`just shape-report --print-helper-ceiling` prints the real
   numbers).
+- **(f)** no file under `tests/` imports from a test module or a
+  `conftest.py`, at module level or inside a function: what two files share
+  lives in `tests/support/` (or, for a fixture, a `conftest.py` nothing
+  imports). The kraft-lite plugin's tests are outside this rule.
 
 A parse failure in the checker is a failure, not a skip: a checker that
 can't read a file must not read as "passing" (this is the same bug class

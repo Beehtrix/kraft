@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from support.addons import installed
 from support.harness import v1_node, v1_task
+from support.revision import _run
 
 from kraft.policy import InstancePolicy, InstancePolicyInput
 from kraft.templates import revision
@@ -175,15 +176,6 @@ def test_anything_but_one_strict_change_set_is_refused(text, match):
 # ── applying a change set to a materialized chain ──
 
 GATE = "revision_approval"
-
-
-def _run(id: str, **kw) -> dict:
-    return {
-        "id": id,
-        "kind": "exec",
-        "tasks": [{"id": "run", "kind": "subprocess", "command": "true"}],
-        **kw,
-    }
 
 
 def _chain(*, extra=(), **maxima):

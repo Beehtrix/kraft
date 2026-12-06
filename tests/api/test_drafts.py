@@ -8,6 +8,7 @@ import json
 
 import pytest
 import yaml
+from support.api_drafts import WIDE
 
 pytestmark = pytest.mark.api_client(default_setup=False)
 
@@ -340,8 +341,6 @@ BOMB = "".join(
     f"l{n}: &l{n} {{<<: [{','.join([f'*l{n - 1}'] * 10)}]}}\n" if n else "l0: &l0 {a: 1}\n"
     for n in range(8)
 )
-#: About 30,000 nodes: past a one-off chain's bound, well inside a library save's.
-WIDE = "a: &a [" + ",".join(["1"] * 1000) + "]\nb: [" + ",".join(["*a"] * 30) + "]\n"
 
 
 @pytest.mark.parametrize(

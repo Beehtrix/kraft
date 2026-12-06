@@ -5,7 +5,7 @@ is something an AST walk can decide without running anything. What actually
 proves a test pins something -- the mutate-and-watch-it-fail procedure --
 needs a human or an agent, and stays out of this script on purpose.
 
-Five checks, over both testpaths (`tests/` and `plugins/kraft-lite/tests/`):
+Six checks, over both testpaths (`tests/` and `plugins/kraft-lite/tests/`):
 
   (a) every `pytest.mark.e2e` names at least one CLI. The runtime version of
       this lives in `tests/conftest.py`'s `pytest_collection_modifyitems`;
@@ -67,6 +67,10 @@ Five checks, over both testpaths (`tests/` and `plugins/kraft-lite/tests/`):
       not); a ceiling more than DUPLICATE_HELPER_STALE_MARGIN above the real
       count is stale. Rule (c) is satisfied by splitting a file; this is
       what makes a split safe.
+  (f) no file under `tests/` imports from a test module or a conftest: a
+      helper two files share lives in `tests/support/` (or, for a fixture, a
+      `conftest.py` nothing imports). The kraft-lite plugin's tests are
+      outside this rule.
 
 A file this script cannot parse is a failure, not a skip: a checker that
 reads a parse error as "nothing to check here" is the exact bug this
@@ -107,9 +111,9 @@ LINE_BUDGET = 800
 #: held to LINE_BUDGET from the day it's added.
 LINE_BUDGET_ALLOWLIST: dict[str, int] = {
     "tests/adapters/test_agent.py": 856,
-    "tests/executor/test_gates.py": 880,
-    "tests/executor/test_dispatch.py": 898,
-    "tests/executor/test_walk.py": 1199,
+    "tests/executor/test_gates.py": 837,
+    "tests/executor/test_dispatch.py": 864,
+    "tests/executor/test_walk.py": 1161,
 }
 
 #: How far an allowlisted ceiling may sit above the file's real current size
@@ -186,7 +190,7 @@ EXPECTATION_ALLOWLIST: set[str] = {
 #: and the message names every copy so the new one is easy to find. A ceiling
 #: that sits more than its margin above the real count is stale: tighten it.
 #: Re-seed with `just shape-report --print-helper-ceiling`; hand-edit only to tighten.
-DUPLICATE_HELPER_CEILING = {"groups": 70, "copies": 162}
+DUPLICATE_HELPER_CEILING = {"groups": 70, "copies": 161}
 DUPLICATE_HELPER_STALE_MARGIN = {"groups": 1, "copies": 2}
 
 
@@ -965,6 +969,38 @@ def check_duplicate_helper_ceiling_is_current(counts: dict[str, int]) -> list[st
 
 
 # ---------------------------------------------------------------------------
+# (f) no file under tests/ imports from another test file
+# ---------------------------------------------------------------------------
+
+
+def _is_test_module(dotted: str) -> bool:
+    last = dotted.rpartition(".")[2]
+    return last.startswith("test_") or last == "conftest"
+
+
+def check_no_import_from_a_test_module(tree: ast.Module, relpath: str) -> list[str]:
+    """`from .test_x import y`, `from worker.test_x import y`, `from worker
+    import test_x`, `from .conftest import y` and `import test_x` each make a
+    test module a support module nothing marks as shared."""
+    if not relpath.startswith(f"{TESTS.as_posix()}/"):
+        return []
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            named = [m for m in (node.module, *(a.name for a in node.names)) if m]
+        elif isinstance(node, ast.Import):
+            named = [a.name for a in node.names]
+        else:
+            continue
+        hit = next((name for name in named if _is_test_module(name)), None)
+        if hit:
+            out.append(
+                f"{relpath}:{node.lineno}: imports test-named `{hit}`; share through tests/support/"
+            )
+    return out
+
+
+# ---------------------------------------------------------------------------
 
 
 def main() -> int:
@@ -986,6 +1022,7 @@ def main() -> int:
         real_cli[relpath] = len(real_cli_hits(tree, relpath))
         violations.extend(check_no_real_cli_outside_e2e(tree, relpath))
         violations.extend(check_every_test_has_an_expectation(tree, relpath))
+        violations.extend(check_no_import_from_a_test_module(tree, relpath))
 
     violations.extend(check_line_budget_allowlist_is_current(actual_lines))
     violations.extend(check_expectation_allowlist_is_current(all_test_ids))
@@ -1003,7 +1040,7 @@ def main() -> int:
     print(
         "ok: e2e markers name a CLI, no unit test reaches a real bd/agent/forge CLI, "
         "every test file is in budget, every test has an expectation, "
-        "no helper body is copied across test files"
+        "no helper body is copied across test files, no test file imports from another"
     )
     return 0
 

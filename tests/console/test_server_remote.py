@@ -7,9 +7,9 @@ these here. The health poll and the release feed are faked at `kraft.client`
 from __future__ import annotations
 
 import pytest
+from support.console_server import ACTIVE, RELEASE, UP_TO_DATE, _quiet
 from textual.widgets import Button
 
-from console.test_server import ACTIVE, RELEASE, UP_TO_DATE, _quiet
 from kraft import client
 from kraft.console import tail
 from kraft.console.dialogs import Confirm

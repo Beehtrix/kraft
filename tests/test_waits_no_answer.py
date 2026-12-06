@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-from test_waits import ON_A_FORGE, forge_node, walk  # noqa: F401
+from support.waits import ON_A_FORGE, fixture_walk, forge_node  # noqa: F401 -- the fixture
 
 from kraft import events, executor, waits
 from kraft.adapters import forge
@@ -45,7 +45,7 @@ def _hooks(it) -> list[str]:
 
 
 async def test_a_dropped_connection_parks_launches_nothing_and_recovers(
-    walk,  # noqa: F811
+    walk,
     item_on,
     wait_clock,
 ):
@@ -86,7 +86,7 @@ async def test_a_dropped_connection_parks_launches_nothing_and_recovers(
 
 @pytest.mark.parametrize("control", ["on_failure", "fix_loop"])
 async def test_a_drop_in_a_repairs_sync_does_not_run_the_repair_again(
-    walk,  # noqa: F811
+    walk,
     item_on,
     wait_clock,
     control,
@@ -132,7 +132,7 @@ async def test_a_drop_in_a_repairs_sync_does_not_run_the_repair_again(
 
 
 async def test_a_merge_that_landed_but_lost_its_answer_is_not_asked_again(
-    walk,  # noqa: F811
+    walk,
     item_on,
     wait_clock,
 ):
@@ -164,7 +164,7 @@ async def test_a_merge_that_landed_but_lost_its_answer_is_not_asked_again(
     ids=["cli-gone", "unsafe-worktree", "the-forge-answered"],
 )
 async def test_only_an_answer_from_the_forge_ends_the_count_of_tries(
-    walk,  # noqa: F811
+    walk,
     item_on,
     wait_clock,
     error,
@@ -185,7 +185,7 @@ async def test_only_an_answer_from_the_forge_ends_the_count_of_tries(
 
 
 async def test_a_local_refusal_on_the_next_try_keeps_the_count(
-    walk,  # noqa: F811
+    walk,
     item_on,
     wait_clock,
     monkeypatch,
@@ -223,7 +223,7 @@ async def test_a_local_refusal_on_the_next_try_keeps_the_count(
     ],
 )
 async def test_the_limit_stops_for_a_person_naming_the_network_and_a_retry_starts_over(
-    walk,  # noqa: F811
+    walk,
     item_on,
     wait_clock,
     answered_before,
@@ -268,7 +268,7 @@ async def test_the_limit_stops_for_a_person_naming_the_network_and_a_retry_start
 
 @pytest.mark.parametrize("clears", [True, False], ids=["lands-on-a-later-ask", "never-clears"])
 async def test_a_merge_the_forge_is_still_making_is_read_again_and_asked_again(
-    walk,  # noqa: F811
+    walk,
     item_on,
     wait_clock,
     clears,

@@ -1,0 +1,46 @@
+"""Helpers from `tests/worker/test_reattach.py`, shared with the
+test files that import them."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from contextlib import contextmanager
+
+import psutil
+
+#: An agent node, then a subprocess node: the two kinds `_adopted_status`
+#: tells apart.
+_CHAIN = """
+- id: implementation
+  kind: exec
+  tasks: [{id: implement, kind: agent, harness: fake, prompt: p}]
+- id: verify
+  kind: exec
+  tasks:
+    - {id: check, kind: subprocess, command: "true"}
+    - {id: review, kind: agent, harness: fake, prompt: Review it.}
+"""
+
+
+IMPLEMENT = "implementation.main.implement"
+
+
+#: A definitely-dead pid, with a start time; and whose sessions these are (`item`).
+DEAD = (2_000_000_000, 123.0)
+
+
+@contextmanager
+def _child(argv, **popen):
+    """A live, detached child and its create_time, reaped on the way out."""
+    proc = subprocess.Popen(argv, start_new_session=True, **popen)
+    try:
+        yield proc, psutil.Process(proc.pid).create_time()
+    finally:
+        if proc.stdin:
+            proc.stdin.close()
+        proc.wait()
+
+
+def _sleeper(seconds=2):
+    return _child([sys.executable, "-c", f"import time; time.sleep({seconds})"])

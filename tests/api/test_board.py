@@ -19,8 +19,9 @@ from support.api import (
     _set_status,
     _wait_for_status,
 )
+from support.api_board import _append, _seed_events, _seed_repo
 
-from kraft import events, store
+from kraft import store
 
 
 def test_list_work_items_shape_and_cursor(client, tmp_path):
@@ -144,37 +145,6 @@ def test_an_item_says_whether_it_runs_in_the_checkout(client, repo, in_place):
     assert listed["in_place"] is detail["in_place"] is in_place
     assert (detail["worktree_path"] == str(repo)) is in_place
     assert detail["head_sha"] == (tip if in_place else None)
-
-
-def _seed_repo(client, wid, **kwargs):
-    """Write a `work_item_repos` row directly — same reasoning as `_seed_events`:
-    `Database` exposes only an async `write`, and a multi-repo item's row is
-    otherwise only ever created by `ensure_worktree`/the §3a submodule scan,
-    neither of which a detail-payload test needs to actually run."""
-    db_path = Path(os.environ["KRAFT_RUN_DIR"]) / "orchestrator.db"
-    conn = sqlite3.connect(db_path)
-    mr_ref = kwargs.pop("mr_ref", None)
-    try:
-        row_id = store.add_repo(conn, work_item_id=wid, **kwargs)
-        if mr_ref:
-            store.update_repo_state(conn, row_id, merge_state="open", mr_ref=mr_ref)
-        conn.commit()
-    finally:
-        conn.close()
-
-
-def _seed_events(client, wid, payloads, event_type="findings_measured"):
-    """Write events directly — no orchestration needed to test a read path.
-    `Database` exposes only an async `write`, so this opens its own sqlite3
-    connection to the run directory's database."""
-    db_path = Path(os.environ["KRAFT_RUN_DIR"]) / "orchestrator.db"
-    conn = sqlite3.connect(db_path)
-    try:
-        for payload in payloads:
-            events.append(conn, wid, event_type, payload)
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def test_deferred_minor_findings_reach_the_detail_payload(client, repo):
@@ -743,17 +713,6 @@ def test_a_v1_item_lists_and_renders_its_chain_nodes(client, repo):
         "spec_approval",
     ]
     assert started["current_node_id"] == "spec"
-
-
-def _append(wid: str, type: str, payload: dict) -> int:
-    conn = sqlite3.connect(Path(os.environ["KRAFT_RUN_DIR"]) / "orchestrator.db")
-    conn.row_factory = sqlite3.Row
-    try:
-        seq = events.append(conn, wid, type, payload)
-        conn.commit()
-        return seq
-    finally:
-        conn.close()
 
 
 def test_a_card_marks_an_item_whose_last_launch_ran_on_a_fallback(client, tmp_path):

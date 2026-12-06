@@ -8,6 +8,10 @@ from __future__ import annotations
 import json
 
 import pytest
+from support.forge_cli_contract import GLAB_API, HEAD, _contract_token  # noqa: F401 -- autouse
+from support.forge_run_description import _BOT, _OURS, gl_page
+from support.github_parity import ROWS as GITHUB_ROWS
+from support.thread_io import _GLAB_NOTE_ANSWER, _GLAB_REPLY, _glab_thread
 
 from kraft.adapters import forge
 
@@ -15,10 +19,6 @@ from . import outputs
 from .api_outputs import gql
 from .nodes import Api
 from .parity import BR, Row, assert_alike, feedback, methods_without_a_row, review
-from .test_forge_cli_contract import GLAB_API, HEAD, _contract_token  # noqa: F401
-from .test_github_parity import ROWS as GITHUB_ROWS
-from .test_run_description import _BOT, _OURS, gl_page
-from .test_thread_io import _GLAB_NOTE_ANSWER, _GLAB_REPLY, _glab_thread
 
 MR54 = forge.MR(54, "u")
 QUEUED = forge.MRRef(54, "u", state="open", merge_queued=True)

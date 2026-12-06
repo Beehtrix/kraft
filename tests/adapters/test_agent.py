@@ -5,10 +5,10 @@ Python fake agent (`tests/support/fake_agent.py`) through `run_agent_task`."""
 import json
 import os
 import shlex
-import sys
 from pathlib import Path
 
 import pytest
+from support.agent import PY_FAKE, _system_prompt
 from support.harness import entry_of, harness_without, own_files, write, write_harness_profiles
 
 from kraft import skill, store
@@ -16,9 +16,7 @@ from kraft.adapters import agent
 from kraft.adapters.subprocess import read_concerns, read_question
 from kraft.worker import steering
 
-_FAKE = Path(__file__).resolve().parents[1] / "support" / "fake_agent.py"
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-PY_FAKE = f"{sys.executable} {_FAKE}"
 
 
 # --- real launches of the fake agent ------------------------------------------------
@@ -267,10 +265,6 @@ async def test_run_agent_task_still_builds_todays_claude_command_line(
 
 
 # --- the command line, captured before launch ------------------------------------------
-
-
-def _system_prompt(cmd):
-    return cmd[cmd.index("--append-system-prompt") + 1]
 
 
 def test_default_profile_reproduces_todays_command_line(run):

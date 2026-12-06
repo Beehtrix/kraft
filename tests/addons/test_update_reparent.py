@@ -4,8 +4,7 @@ that parent moves too, and its new one are reviewed and accepted as one
 
 import pytest
 from support.addons import chain, child_manifest, make_tree, publish
-
-from .test_update_tree import COMPANY, TEAM, TREE, _company, _update, _version
+from support.update_tree import COMPANY, TEAM, TREE, _company, _update, _version
 
 OTHER = "other@corp"
 DEPT = "dept@corp"

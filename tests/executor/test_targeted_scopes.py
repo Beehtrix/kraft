@@ -7,21 +7,11 @@ from pathlib import Path
 
 import pytest
 from support.harness import commit_all, entry_of, git, write
+from support.scopes import _BUILTIN, _SRC, _UI, _dispatch, _exited, _on_a_branch, _selected, _verify
 
 from kraft import events, executor, store
 from kraft.executor import dispatch
 from kraft.remote import local_link
-
-from .test_scopes import (
-    _BUILTIN,
-    _SRC,
-    _UI,
-    _dispatch,
-    _exited,
-    _on_a_branch,
-    _selected,
-    _verify,
-)
 
 _WEB_AREA = {
     "web": {

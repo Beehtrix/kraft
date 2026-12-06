@@ -9,89 +9,13 @@ from pathlib import Path
 
 import pytest
 from support.harness import commit_all, entry_of, git, v1_chain, v1_walk, write
+from support.scopes import _BUILTIN, _SRC, _UI, _dispatch, _exited, _on_a_branch, _selected, _verify
+from support.walk import _stop_reason, _walk
 
-from kraft import executor, store
+from kraft import store
 from kraft.config import probe_repo
 from kraft.executor import dispatch
 from kraft.findings import JobRef
-
-from .test_walk import _stop_reason, _walk
-
-_BUILTIN = {"id": "t", "kind": "builtin", "ref": "kraft.verify_changed_test_scopes"}
-_FRONTEND = {"paths": ["frontend/**"], "command": "frontend-cmd"}
-_BACKEND = {"paths": ["backend/**"], "command": "backend-cmd"}
-
-
-def _verify(task=_BUILTIN, node_id="verify"):
-    return [{"id": node_id, "kind": "exec", "tasks": [task]}]
-
-
-async def _on_a_branch(item_on, repo):
-    """An item on the builtin, its branch based at `repo`'s current HEAD."""
-    it = await item_on(_verify())
-    base = git(repo, "rev-parse", "HEAD")
-    await it.database.write(lambda c: store.set_base_ref(c, it.id, base))
-    return it
-
-
-def _selected(it, round, scopes=(_FRONTEND, _BACKEND)):
-    to_run, _ = dispatch._select_scopes(
-        it.database,
-        it.id,
-        it.repo,
-        "verify",
-        "verify.main.t",
-        round,
-        entry_of({"test_scopes": list(scopes)}),
-    )
-    return [tuple(s["cmd"]) for s in to_run]
-
-
-async def _dispatch(
-    item_on,
-    *,
-    test_scopes,
-    task=_BUILTIN,
-    node_id="verify",
-    wid="w1",
-    test_command=None,
-    changed: dict[str, str] | None = None,
-    seed=None,
-    round=0,
-):
-    """Dispatch the builtin once, on a repo whose own test scopes are
-    `test_scopes`. Returns the status and the item.
-
-    `changed` is a branch's one commit on top of its base: the base is pinned
-    at the repo's HEAD, then each file is written and committed (`{}` pins the
-    base and commits nothing). `seed(it)` runs after that, before the
-    dispatch, at `round`."""
-    it = await item_on(_verify(task, node_id), wid=wid)
-    if changed is not None:
-        base = git(it.repo, "rev-parse", "HEAD")
-        await it.database.write(lambda c: store.set_base_ref(c, it.id, base))
-        for name, body in changed.items():
-            write(it.repo, name, body)
-        if changed:
-            commit_all(it.repo)
-    if seed is not None:
-        await seed(it)
-    node = it.chain.chain.nodes[0]
-    status = await dispatch.dispatch_node(
-        it.database,
-        it.run_dirs,
-        node.steps[0].tasks[0],
-        node,
-        it.row(),
-        it.repo,
-        launch=executor.LaunchContext(
-            repo_entry=entry_of(
-                {"setup_command": "", "test_scopes": test_scopes, "test_command": test_command}
-            ),
-        ),
-        round=round,
-    )
-    return status, it
 
 
 async def test_a_repo_that_declares_no_test_command_stops_naming_what_to_configure(item_on):
@@ -121,8 +45,6 @@ async def test_a_repo_that_declares_it_has_no_tests_passes_verify_saying_so(item
 
 
 _ROOT = {"paths": ["*", "src/**", "docs/**", "!frontend/**"], "command": "root"}
-_SRC = {"paths": ["src/**"], "command": "backend"}
-_UI = {"paths": ["frontend/**"], "command": "frontend"}
 _ALL = {"paths": ["**"], "command": "all"}
 
 
@@ -428,17 +350,6 @@ async def test_the_repos_declared_env_reaches_a_test_scopes_run_task(tmp_path, r
 
 
 # -- per-scope result identity (Batch C·MR1 Task 1, Kraft-s7c04.9/.8/.14) ----
-
-
-async def _exited(it, rows, *, round=0):
-    """Seed one exited session per `(sid, status, command, log text)` row, all
-    at the builtin's own task path: one session per scope under one path."""
-    for sid, status, command, log in rows:
-        if log:
-            (it.run_dirs.logs / f"{sid}.log").write_text(log)
-        await it.session(
-            sid, "verify.main.t", status, round=round, head_sha=f"sha-{round}", command=command
-        )
 
 
 async def test_collect_findings_reports_an_early_scope_failure_even_when_a_later_scope_passes(

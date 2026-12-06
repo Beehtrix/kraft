@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 from support.harness import v1_node, v1_task
+from support.revision import _run
 
 from kraft.policy import InstancePolicy, InstancePolicyInput
 from kraft.templates import revision, slicing
 from kraft.templates.environment import WorkItemTarget
 from kraft.templates.library import TemplateLibrary
 from kraft.templates.models import Chain, GroupNode, ResolvedChain
-from templates.test_revision import _run
 
 GATE = "revision_approval"
 

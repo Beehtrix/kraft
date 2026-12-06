@@ -4,8 +4,8 @@ form, so moving them there is no change and a change keeps its wording."""
 import copy
 
 from support.addons import extracted
+from support.addons_review import BASE, _reviewers_added
 
-from addons.test_review import BASE, _reviewers_added
 from kraft.addons import review
 
 _FLAT = {"kind": "forge", "target": "mr.automated_review", "reviewers": [{"bot": "x"}]}

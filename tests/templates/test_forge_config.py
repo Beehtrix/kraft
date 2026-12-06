@@ -8,14 +8,14 @@ import logging
 
 import pytest
 import yaml
-from drafts.test_authored import SLOTS, TEMPLATES
 from pydantic import ValidationError
+from support.authored import SLOTS, TEMPLATES
+from support.time_caps import _materialize
 
 from kraft.drafts import authored
 from kraft.templates import models as tm
 from kraft.templates.library import TemplateLibrary
 from kraft.templates.models import MaterializedChain
-from templates.test_time_caps import _materialize
 
 
 def _task(target: str, **kw) -> dict:
