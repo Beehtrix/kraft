@@ -8,6 +8,8 @@ import pytest
 from kraft import store
 from kraft.executor import gates as gates_module
 
+from .test_escalation import _taken_over
+from .test_gates import _no_review, _requested, _review, _reviewed
 from .test_gates_feedback import NO_SETUP, _published_thread
 
 _CHAIN = [
@@ -21,18 +23,22 @@ _CHAIN = [
 
 
 @pytest.mark.parametrize(
-    ("at_gate", "calls"),
+    ("at_gate", "taken", "calls"),
     [
         (
             True,
+            False,
             [("reply", "review"), ("review", "awaiting_gate"), ("escalate", "awaiting_gate")],
         ),
-        (False, [("review", "needs_human"), ("escalate", "needs_human")]),
+        (False, False, [("review", "needs_human"), ("escalate", "needs_human")]),
+        # A person has the session open (`kraft item takeover`): no agent goes
+        # into the worktree beside them, not even the reply.
+        (True, True, []),
     ],
-    ids=["at-a-gate", "stuck"],
+    ids=["at-a-gate", "stuck", "taken-over"],
 )
 async def test_a_follow_up_runs_what_the_walk_runs_where_it_stopped(
-    item_on, monkeypatch, at_gate, calls
+    item_on, monkeypatch, at_gate, taken, calls
 ):
     """At a gate: the reply agent for its unanswered threads, then its review.
     At a stop: the auto-escalation. Each checks for itself what is due."""
@@ -40,6 +46,8 @@ async def test_a_follow_up_runs_what_the_walk_runs_where_it_stopped(
     if at_gate:
         await it.database.write(lambda c: store.request_gate(c, it.id, "review", "review"))
         await _published_thread(it, gate="review", label="question")
+    if taken:
+        await _taken_over(it)
     seen = []
 
     async def reply(db, run_dirs, **kw):
@@ -75,3 +83,15 @@ async def test_a_gate_review_stands_aside_while_its_follow_up_waits(item_on):
     )
 
     assert status == "queued"
+
+
+async def test_a_gate_review_stands_aside_while_a_person_has_the_session(item_on, monkeypatch):
+    """`kraft item takeover`'s lock keeps the reviewer out: its `fixed` verdict
+    would commit into the worktree beside the person. Armed and opted in, so
+    only the lock stands between the gate and the patched reviewer."""
+    _no_review(monkeypatch, "reached the reviewer while a person held the session")
+    it = await item_on(_reviewed(), auto_gate=True)
+    await _requested(it)
+    await _taken_over(it)
+
+    assert await _review(it) == "awaiting_gate"

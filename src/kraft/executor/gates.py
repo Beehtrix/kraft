@@ -433,8 +433,13 @@ async def review_gates(
     having bumped `<gate>_reject_loop`, so the loop is bounded by policy rather
     than by how agreeable the reviewer is.
     """
+    from kraft import takeover
     from kraft.executor import walk
 
+    # A person has the item's session open: a reviewer's `fixed` verdict would
+    # commit into the worktree beside them.
+    if await takeover.held(db, run_dirs, work_item_id) is not None:
+        return status
     while status == "awaiting_gate":
         evts = db.read(lambda c: events.read_after(c, 0, work_item_id))
         gate = pending_gate(db, work_item_id, evts=evts)
@@ -724,9 +729,15 @@ async def follow_up(
     reply agent at a pending gate, the gate's review, the stop's
     auto-escalation. Each checks again what is due, and waits again if the
     checkout is taken. None of it is a person's, so nothing resets a count."""
+    from kraft import takeover
     from kraft.executor import walk
 
     gate = pending_gate(db, work_item_id)
+    status = "awaiting_gate" if gate is not None else "needs_human"
+    # A person has the item's session open: no reply agent or reviewer goes
+    # into the worktree beside them.
+    if await takeover.held(db, run_dirs, work_item_id) is not None:
+        return status
     if gate is not None:
         row = db.read(
             lambda c: c.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
@@ -736,7 +747,6 @@ async def follow_up(
             db, run_dirs, work_item_id=work_item_id, gate=gate, nodes=nodes, launch=launch
         )
     kw = dict(policy=policy, launch=launch, bd_cwd=bd_cwd, on_approve=on_approve)
-    status = "awaiting_gate" if gate is not None else "needs_human"
     status = await review_gates(status, db, run_dirs, work_item_id=work_item_id, **kw)
     return await auto_escalate_stuck(status, db, run_dirs, work_item_id=work_item_id, **kw)
 

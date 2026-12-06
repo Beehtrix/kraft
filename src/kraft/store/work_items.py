@@ -535,6 +535,18 @@ def folder_holder(conn: sqlite3.Connection, folder: str, other_than: str) -> str
     )
 
 
+def folder_takeovers(conn: sqlite3.Connection, folder: str, other_than: str) -> list:
+    """The in-place items, other than `other_than`, in `folder` whose row holds
+    a takeover lock (`kraft item takeover`), live or stale: the caller checks
+    the lock's process. `folder_holder` sees neither a status nor a session row
+    for one, since a takeover writes neither."""
+    folder = _folder(folder)
+    rows = conn.execute(
+        "SELECT * FROM work_items WHERE id != ? AND takeover_pid IS NOT NULL", (other_than,)
+    )
+    return [o for o in rows if is_in_place(o) and _folder(o["repo"]) == folder]
+
+
 def _folder(path: str):
     """A folder by its device and inode, so a link or, on a case-insensitive
     volume, another case of its name is the same folder; resolved, for one

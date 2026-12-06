@@ -9,17 +9,20 @@ inserts no worker session, and it never changes the item's status.
 
 IF an item is not paused or needs_human, runs in a sandbox, ran its step on a
 remote worker, uses a harness with no `interactive:` block, has no agent
-session on its current node, has several agent tasks side by side in the
+session in a step of its current node (a judge's or a gate reviewer's doesn't
+count), has several agent tasks side by side in the
 step, or has no worktree on disk, THEN the system SHALL refuse the takeover and take no lock.
-enforced-by: tests/test_takeover.py::test_prepare_refuses[wrong-status], tests/test_takeover.py::test_prepare_refuses[sandboxed], tests/test_takeover.py::test_prepare_refuses[remote], tests/test_takeover.py::test_prepare_refuses[no-interactive-block], tests/test_takeover.py::test_prepare_refuses[acp-without-interactive], tests/test_takeover.py::test_prepare_refuses[no-session], tests/test_takeover.py::test_prepare_refuses[several-tasks], tests/test_takeover.py::test_prepare_refuses[no-worktree]
+enforced-by: tests/test_takeover.py::test_prepare_refuses[wrong-status], tests/test_takeover.py::test_prepare_refuses[sandboxed], tests/test_takeover.py::test_prepare_refuses[remote], tests/test_takeover.py::test_prepare_refuses[no-interactive-block], tests/test_takeover.py::test_prepare_refuses[acp-without-interactive], tests/test_takeover.py::test_prepare_refuses[no-session], tests/test_takeover.py::test_prepare_refuses[only-the-judge-ran], tests/test_takeover.py::test_prepare_refuses[at-a-reviewed-gate], tests/test_takeover.py::test_prepare_refuses[several-tasks], tests/test_takeover.py::test_prepare_refuses[no-worktree]
 origin: src/kraft/takeover.py §prepare
 
 ## REQ takeover-refuses-while-something-else-drives-the-worktree
 
 IF a person already has the session open, a worker session or the item's walk
-is still stopping, the start queue has claimed the item, or an escalation
-turn is running, THEN the system SHALL refuse the takeover and take no lock.
-enforced-by: tests/test_takeover.py::test_prepare_refuses[already-live], tests/test_takeover.py::test_prepare_refuses[live-worker], tests/test_takeover.py::test_prepare_refuses[walk-running], tests/test_takeover.py::test_prepare_refuses[start-queue], tests/test_takeover.py::test_prepare_refuses[escalation]
+is still stopping, the start queue has claimed the item, an escalation
+turn is running, or another in-place item is working in the same checkout
+or is taken over,
+THEN the system SHALL refuse the takeover and take no lock.
+enforced-by: tests/test_takeover.py::test_prepare_refuses[already-live], tests/test_takeover.py::test_prepare_refuses[live-worker], tests/test_takeover.py::test_prepare_refuses[walk-running], tests/test_takeover.py::test_prepare_refuses[start-queue], tests/test_takeover.py::test_prepare_refuses[escalation], tests/test_takeover.py::test_prepare_refuses_a_checkout_another_item_uses[its-agent-works], tests/test_takeover.py::test_prepare_refuses_a_checkout_another_item_uses[a-person-took-it-over]
 origin: src/kraft/takeover.py §prepare
 
 ## REQ takeover-lock-goes-to-one-of-two-concurrent-callers
@@ -80,8 +83,9 @@ origin: src/kraft/api/deps.py §refuse_if_taken_over
 ## REQ takeover-keeps-agents-out-of-the-worktree
 
 WHILE a person has the item's session open, the system SHALL NOT dispatch an
-automatic escalation into the item.
-enforced-by: tests/test_auto_escalate_delay.py::test_tick_dispatches_a_needs_human_item_once_its_delay_has_elapsed[taken-over]
+automatic escalation, a gate's agent review or a gate's reply agent into the
+item.
+enforced-by: tests/test_auto_escalate_delay.py::test_tick_dispatches_a_needs_human_item_once_its_delay_has_elapsed[taken-over], tests/executor/test_gates_follow_up.py::test_a_gate_review_stands_aside_while_a_person_has_the_session, tests/executor/test_gates_follow_up.py::test_a_follow_up_runs_what_the_walk_runs_where_it_stopped[taken-over]
 origin: src/kraft/auto_escalate_delay.py §tick
 
 ## REQ takeover-is-a-local-persons-door

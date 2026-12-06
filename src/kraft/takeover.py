@@ -82,9 +82,12 @@ def _find_node(nodes, node_id: str):
 
 
 def _latest_agent_session(db, row, node):
-    """The node's most recent agent session row, which picks the task and the
-    harness, or None when no agent task of it has run."""
-    paths = [t.path for t in node.tasks() if isinstance(t.task, AgentTask)]
+    """The node's most recent agent session row in one of its steps, which picks
+    the task and the harness, or None when no agent task of a step has run."""
+    # A step's tasks only: `node.tasks()` also yields the judge, the escalation
+    # and a gate's reviewer, whose sessions aren't the step's to hand a person.
+    tasks = {t.path: t for step in node.steps_in() for t in step.tasks}
+    paths = [p for p, t in tasks.items() if isinstance(t.task, AgentTask)]
     if not paths:
         return None, {}
     session = db.read(
@@ -94,7 +97,7 @@ def _latest_agent_session(db, row, node):
             (row["id"], node.id, *paths),
         ).fetchone()
     )
-    return session, {t.path: t for t in node.tasks()}
+    return session, tasks
 
 
 def since_text(iso: str, now: datetime | None = None) -> str:
@@ -230,6 +233,18 @@ async def prepare(
             raise TakeoverRefused(f"a person has this item's session open (since {since(held)})")
         if _live_worker(conn, wid):
             raise TakeoverRefused(still_stopping)
+        # Another in-place item working in the same checkout: the person's
+        # session and its agent would edit one folder at once.
+        if (holder := store.checkout_holder(conn, wid)) is not None:
+            title = store.checkout_reason(conn, holder)["held_by_title"]
+            raise TakeoverRefused(f"the checkout is in use by {title}; try again when it stops")
+        if store.is_in_place(row):
+            for other in store.folder_takeovers(conn, row["repo"], wid):
+                if lock_live(other):
+                    raise TakeoverRefused(
+                        f"the checkout is in use by {other['title']}, which a person has "
+                        "taken over; try again when they're done"
+                    )
         store.take_takeover_lock(
             conn,
             wid,

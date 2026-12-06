@@ -13,7 +13,7 @@ from pathlib import Path
 
 import psutil
 import pytest
-from support.harness import git, write
+from support.harness import IN_PLACE, git, write
 from support.pidfile import dead_pid
 
 from kraft import executor, harness, store, takeover
@@ -33,6 +33,28 @@ TWO_TASKS = """
   tasks:
     - {id: impl, kind: agent, harness: fake, prompt: Build it.}
     - {id: docs, kind: agent, harness: fake, prompt: Document it.}
+"""
+
+JUDGED = """
+- id: work
+  kind: exec
+  tasks:
+    - {id: impl, kind: agent, harness: fake, prompt: Build it.}
+  fix_loop:
+    tasks:
+      - {id: repair, kind: agent, harness: fake, prompt: Fix it.}
+    judge: {id: judge, kind: agent, harness: fake, prompt: Judge it.}
+"""
+
+GATED = """
+- id: work
+  kind: exec
+  tasks:
+    - {id: impl, kind: agent, harness: fake, prompt: Build it.}
+- id: review
+  kind: gate
+  reject_to: work
+  auto_review: {id: check, kind: agent, harness: fake, prompt: Review it.}
 """
 
 TASK = "work.main.impl"
@@ -130,6 +152,18 @@ async def _worker_alive(it, monkeypatch):
     await it.session("s1", TASK, running=ME)
 
 
+async def _only_the_judge_ran(it, monkeypatch):
+    # A judge's (or a gate reviewer's) session sits on the node but in no step.
+    await _no_session(it, monkeypatch)
+    await it.session("j1", "work.fix_loop.judge", "done")
+
+
+async def _at_a_reviewed_gate(it, monkeypatch):
+    # The gate's agent review ran last; the gate itself has no step.
+    await it.database.write(lambda c: store.enter_node(c, it.id, "review"))
+    await it.session("r1", "review.auto_review", "done")
+
+
 async def _escalating(it, monkeypatch):
     await it.session("e1", "escalation", running=(1, 0.0))
 
@@ -168,6 +202,22 @@ async def _escalating(it, monkeypatch):
             "paused",
             "nothing has run on this step yet; resume it instead",
             id="no-session",
+        ),
+        pytest.param(
+            _only_the_judge_ran,
+            {},
+            JUDGED,
+            "needs_human",
+            "nothing has run on this step yet; resume it instead",
+            id="only-the-judge-ran",
+        ),
+        pytest.param(
+            _at_a_reviewed_gate,
+            {},
+            GATED,
+            "needs_human",
+            "nothing has run on this step yet; resume it instead",
+            id="at-a-reviewed-gate",
         ),
         pytest.param(
             _gemini,
@@ -246,6 +296,33 @@ async def test_prepare_refuses(item_on, monkeypatch, setup, kwargs, chain, statu
     after = _lock(it)
     assert (after and after["takeover_session_id"]) == (before and before["takeover_session_id"])
     assert it.status() == status
+    assert not it.events("takeover_started")
+
+
+@pytest.mark.parametrize(
+    ("status", "setup", "message"),
+    [
+        ("active", None, "the checkout is in use by the parser; try"),
+        # Neither a status nor a session row says a person holds it: the lock does.
+        ("paused", _taken, "the checkout is in use by the parser, which a person has taken over"),
+    ],
+    ids=["its-agent-works", "a-person-took-it-over"],
+)
+async def test_prepare_refuses_a_checkout_another_item_uses(item_on, status, setup, message):
+    """Two in-place items share one checkout: a person's session and the other
+    item's agent, or another person's session, would edit one folder at once."""
+    other = await item_on(
+        CHAIN, "work", wid="a", target=IN_PLACE, status=status, title="the parser"
+    )
+    if setup is not None:
+        await setup(other, None)
+    it = await item_on(CHAIN, "work", wid="b", target=IN_PLACE, status="paused")
+    await it.session("s0", TASK, "paused")
+
+    with pytest.raises(takeover.TakeoverRefused, match=message):
+        await _prepare(it)
+
+    assert _lock(it) is None
     assert not it.events("takeover_started")
 
 
