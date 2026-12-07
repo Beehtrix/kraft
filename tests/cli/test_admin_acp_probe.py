@@ -77,6 +77,15 @@ def test_a_harness_that_cannot_be_probed_is_refused_with_the_reason(
     assert "Traceback" not in done.stderr
 
 
+def test_the_effort_flag_reaches_the_launch(tmp_path):
+    # The probe's entry maps a model and no effort: an --effort that reached the launch is refused
+    # by name, and one the verb dropped would leave the session conforming.
+    done = run_verb(tmp_path, "--file", entry_file(tmp_path), "--effort", "high", "--json")
+    assert done.returncode == 1, done.stdout + done.stderr
+    report = json.loads(done.stdout)
+    assert any("effort='high'" in p and "maps no 'effort'" in p for p in report["problems"])
+
+
 def test_an_addon_entry_without_executable_is_refused_naming_the_flag(tmp_path):
     """An add-on's entry names no command: the verb asks for `--executable`
     instead of running nothing."""

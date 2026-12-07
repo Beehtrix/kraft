@@ -1868,6 +1868,7 @@ def _cmd_acp_probe(ns: argparse.Namespace) -> None:
             h,
             executable=ns.executable,
             model=ns.model,
+            effort=ns.effort,
             timeout_s=ns.timeout,
             env_passthrough=ns.env_passthrough,
         )
@@ -2432,6 +2433,7 @@ def _add_admin(subs, common: argparse.ArgumentParser) -> None:
         "whole command line",
     )
     acp_probe.add_argument("--model", help="the agent's model; default: the agent's own default")
+    acp_probe.add_argument("--effort", help="the agent's effort; default: the agent's own default")
     acp_probe.add_argument("--timeout", type=float, default=300.0, help="seconds, default 300")
     acp_probe.add_argument(
         "--env-passthrough",

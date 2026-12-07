@@ -1,26 +1,31 @@
 # Pi over ACP, through the adapter `pi-acp` (0.0.35), which runs `pi --mode rpc`
 # (`@earendil-works/pi-coding-agent`; the adapter needs pi 0.81.0 or later).
 # Copy to $KRAFT_HOME/config/harnesses/pi-acp.yaml. Kraft never installs the adapter or pi: both
-# must be on the PATH Kraft's workers get, and pi needs its own provider login or key.
-# Measured by `kraft admin acp-probe` over pi 1.8.0 on 7 December 2026, with a turn; what the probe
-# didn't reach is marked as read from pi-acp's source (docs: reference/harnesses/acp-measured#pi).
+# must be on the PATH Kraft's workers get. Pi needs its own provider login, or a provider key in
+# its environment. Measured: ANTHROPIC_API_KEY works with no login, and Kraft's worker environment
+# already carries it; another provider's key needs a repo's `env_passthrough` (not measured).
+# Measured by `kraft admin acp-probe` over pi 1.8.0 on 7 December 2026, with a turn
+# (docs: reference/harnesses/acp-measured#pi).
 id: pi-acp
 kind: acp
 command: [pi-acp]
-# Measured: pi-acp offers the session config option `model`, valued `provider/id`
-# (`anthropic/claude-haiku-4-5`), and takes a bare id (`claude-haiku-4-5`) too, looking up its
-# provider. Without a model, pi uses its own default. pi-acp also offers `thought_level`, not mapped: the probe
-# never set it.
+# Measured: pi-acp offers the session config options `model`, valued `provider/id`
+# (`anthropic/claude-haiku-4-5`) or a bare id (`claude-haiku-4-5`), and `thought_level`.
+# Without them pi uses its own defaults. pi clamps an effort to what the model has, silently:
+# `xhigh` and `max` run as `high` on Claude Haiku 4.5.
 options:
   model: { config: model }
+  effort: { config: thought_level }
 # Measured: pi-acp sends only context occupancy (`usage_update` with `used` and `size`), and the
 # prompt's result has no `usage`: no turn usage, no cost.
 reports: []
-# No `asks_everything`. Measured: pi ran a read, a write and three shell commands without one
+# No `asks_everything`. Measured: pi ran read, write, edit, bash, grep, find and ls without one
 # `session/request_permission`. From source: pi-acp asks only for a Pi extension's UI prompt.
 # A task with a tool policy refuses to launch on this entry.
-# Measured: a tool call has no `name`, only a `kind` (and a `title`: the tool for read and write, the
-# command line for bash): read -> read, write -> edit, bash -> execute. From source: edit -> edit too,
-# and pi's grep, find and ls -> other, which names no tool.
+# Measured: a tool call has no `name`, only a `kind` and a `title` (the tool's name, or for bash
+# the command line): read -> read, write and edit -> edit, bash -> execute, and grep, find and
+# ls -> other, which names no tool and is left unmapped (an extension's tools are `other` too):
+# a launch without a tool policy runs them, and `acp-probe` reports one as a mismatch.
+# grep, find and ls are off unless pi's settings turn them on.
 # Pi's write and edit share a kind, so Kraft can't tell them apart: `edit` is both.
 tool_names: { read: [Read], edit: [Write, Edit], execute: [Bash] }

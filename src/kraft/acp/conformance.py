@@ -192,6 +192,7 @@ async def run(
     *,
     executable: str | None = None,
     model: str | None = None,
+    effort: str | None = None,
     timeout_s: float = 300.0,
     env_passthrough: Sequence[str] = (),
 ) -> Report:
@@ -200,8 +201,9 @@ async def run(
     nothing (`policy` is off, so every ask is answered `allow_once` with no gate and no server, and
     the log is judged afterwards), and it has no repository, so only `env_passthrough` stands in
     for a repo's own on top of the worker allowlist a launch gets. Spends a few tokens on the
-    agent's default model (or `model`). If this coroutine is cancelled (Ctrl-C), the client's
-    process group is killed: it runs in its own session, so the terminal never signals it."""
+    agent's default model and effort (or `model` and `effort`). If this coroutine is cancelled
+    (Ctrl-C), the client's process group is killed: it runs in its own session, so the terminal
+    never signals it."""
     with tempfile.TemporaryDirectory(prefix="kraft-acp-probe-") as scratch:
         root = Path(scratch)
         work = root / "work"
@@ -215,6 +217,7 @@ async def run(
             context="",
             result_path=root / "result.json",
             model=model,
+            effort=effort,
         ).model_copy(update={"policy": False, "allowlist": False})
         spec_path = root / "acp-launch.json"
         spec_path.write_text(spec.model_dump_json())

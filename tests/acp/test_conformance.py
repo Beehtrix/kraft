@@ -299,6 +299,24 @@ def test_the_probe_sends_no_host_access_enforces_no_policy_and_sets_no_model(mon
     assert all(word in text for word in ("probe-notes.txt", "Glob", "Grep"))
 
 
+@pytest.mark.parametrize(
+    ("given", "sent"),
+    [
+        ({"effort": "high"}, [("effort", "high")]),
+        ({"model": "big", "effort": "low"}, [("model", "big"), ("effort", "low")]),
+    ],
+    ids=["effort-alone", "model-and-effort"],
+)
+def test_the_probe_sets_the_model_and_effort_it_is_given(monkeypatch, tmp_path, given, sent):
+    monkeypatch.setenv("KRAFT_FAKE_ACP_RECORD", str(tmp_path / "rec"))
+    options = {"model": {"config": "model"}, "effort": {"config": "effort"}}
+    got = probe(monkeypatch, entry={"options": options}, **given)
+    assert got.ok, (got.problems, got.mismatches)
+    msgs = [json.loads(x) for x in (tmp_path / "rec").read_text().splitlines()]
+    sets = [m["params"] for m in msgs if m.get("method") == "session/set_config_option"]
+    assert [(p["configId"], p["value"]) for p in sets] == sent
+
+
 def test_the_probe_enforces_nothing_even_when_the_entry_always_denies_a_tool(monkeypatch):
     # The mutation that matters: drop `policy=False` in `run` and the client, with an `always_deny`
     # entry, rejects Bash (reject_once, and the call that runs anyway is a policy violation).

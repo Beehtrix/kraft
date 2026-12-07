@@ -60,10 +60,12 @@ def test_the_pi_entry_never_asks_so_any_tool_policy_refuses(limits, refused):
         None,
         frozenset(),
     )
-    # measured by the probe: pi-acp's `model` config option takes Kraft's model; no effort
-    assert h.acp.options == {"model": "model"}
-    # pi-acp names no tool, only a kind, and pi's write and edit share `edit`
+    # measured by the probe: pi-acp's `model` and `thought_level` config options take them
+    assert h.acp.options == {"model": "model", "effort": "thought_level"}
+    # measured: pi-acp names no tool, only a kind; write and edit share `edit`, and grep, find,
+    # ls (and any extension's tool) are `other`, which names no Kraft tool
     assert h.tool_names["edit"] == ("Write", "Edit")
+    assert "other" not in h.tool_names
     got = launch.tool_limit_refusal(
         h, **{"allowed_tools": None, "deny_tools": (), "permission_mode": None, **limits}
     )
