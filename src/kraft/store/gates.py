@@ -16,14 +16,21 @@ from kraft.vocab.events import GATE_CLOSED
 from kraft.vocab.stop import StopKind
 
 
-def request_gate(conn: sqlite3.Connection, work_item_id, node_id, gate) -> None:
+def request_gate(
+    conn: sqlite3.Connection, work_item_id, node_id, gate, *, unflagged_conflicts=()
+) -> None:
+    """Stop for a person at `gate`. `unflagged_conflicts`, when any, rides the
+    request: resolutions its document could not name (Kraft-ikp81)."""
     if not write_status(
         conn,
         "UPDATE work_items SET status = 'needs_human', updated_at = ? WHERE id = ?",
         (_now(), work_item_id),
     ):
         return
-    events.append(conn, work_item_id, GateEvent.REQUESTED, {"gate": gate, "node_id": node_id})
+    payload = {"gate": gate, "node_id": node_id}
+    if unflagged_conflicts:
+        payload["unflagged_conflicts"] = list(unflagged_conflicts)
+    events.append(conn, work_item_id, GateEvent.REQUESTED, payload)
 
 
 def gate_waiting(conn: sqlite3.Connection, work_item_id) -> str | None:

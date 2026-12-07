@@ -170,7 +170,12 @@ async def completed(db, worktree, wid: str, node_id: str, *, run_dirs=None) -> N
         await asyncio.to_thread(pin_ref, wt, wid, node_id, attempt, sha)
 
 
-async def gate_requested(db, worktree, wid: str, gate: str, *, run_dirs=None) -> None:
+async def gate_requested(
+    db, worktree, wid: str, gate: str, *, run_dirs=None, unflagged_conflicts=()
+) -> None:
+    """Request `gate`, pinning the head it is about. `unflagged_conflicts`: the
+    nodes of resolved conflicts the final review's document could not name
+    (`gates.flag_resolved_conflicts`), recorded on the request."""
     wt = _live(worktree)
     row = _row(db, wid)
     sha = _tip(row, wt) if wt else None
@@ -185,7 +190,7 @@ async def gate_requested(db, worktree, wid: str, gate: str, *, run_dirs=None) ->
         await asyncio.to_thread(pin_ref, wt, wid, gate, attempt, sha)
 
     def write(c):
-        store.request_gate(c, wid, gate, gate)
+        store.request_gate(c, wid, gate, gate, unflagged_conflicts=unflagged_conflicts)
         if moved:
             store.set_base_ref(c, wid, moved)
         if sha:

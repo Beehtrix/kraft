@@ -21,6 +21,7 @@ from kraft import builtins as _builtins
 from kraft import events, executor, item_paths, store
 from kraft import policy as _policy
 from kraft.addons import load
+from kraft.executor import gates
 from kraft.templates import revision
 from kraft.templates.library import TemplateLibrary
 from kraft.templates.models import RecoveryPlan
@@ -363,32 +364,87 @@ async def _rebase_onto(it, sha):
     git(it.worktree, "rebase", sha)
 
 
-async def test_the_final_review_names_a_conflict_the_lent_resolver_resolved(item_on, script):
+#: A node's own handler, restarting at the node itself so the walk goes on to
+#: the final review.
+_DECLARED = {
+    "on_base_changed": {"restart_from": "rebase", "on_conflict": {"tasks": [_sub("resolve")]}}
+}
+#: A name `git diff --name-only` C-quotes unless given `-z`, with a leading
+#: space a stripped read would drop.
+_SHARED = " shared ø.txt"
+
+
+@pytest.mark.parametrize(
+    ("door", "fields", "branch", "files"),
+    [
+        ("retry", {}, "edits", [_SHARED]),
+        ("resume", _DECLARED, "edits", [_SHARED]),
+        ("retry", {}, "renames", [_SHARED]),
+        ("retry", {}, "lost-base", []),
+        ("agents-retry", {}, "capped", [_SHARED]),
+        ("retry", {}, "no-brief", [_SHARED]),
+    ],
+    ids=[
+        "the-lent-resolver",
+        "the-nodes-own-on-conflict",
+        "the-branch-renamed-what-the-base-changed",
+        "the-old-base-is-unreachable",
+        "the-restart-cap-is-spent",
+        "the-brief-is-missing",
+    ],
+)
+async def test_the_final_review_names_a_conflict_a_resolver_resolved(
+    item_on, script, door, fields, branch, files
+):
     """Kraft-1l7se: the node reruns only itself, so the gate before it stays
     approved over what the resolver changed; the final review's brief names
-    the node and the files both the base and the branch changed."""
-    verify, review, rebase, publish = _gated()
+    the node, which handler resolved it, and the files both the base and the
+    branch changed: a rename by its old name too, and with none it can read,
+    it says so. The record stands when the restart it asks for is capped.
+    With no brief to name them in, the gate's request does (Kraft-ikp81)."""
+    verify, review, rebase, publish = _gated(**fields)
     final = {**_FINAL, "artifact": "review_brief"}
     it = await item_on([verify, review, rebase, publish, final], "rebase")
     await approve(it, "review")
     lines = [f"line {n}\n" for n in range(10)]
-    (it.repo / "shared.txt").write_text("".join(lines))
+    (it.repo / _SHARED).write_text("".join(lines))
     commit_all(it.repo, "shared")
     await _prepared(it)
-    (it.worktree / "shared.txt").write_text("".join(["ours\n", *lines[1:]]))
+    if branch == "renames":
+        git(it.worktree, "mv", _SHARED, "moved.txt")
+    else:
+        (it.worktree / _SHARED).write_text("".join(["ours\n", *lines[1:]]))
     commit_all(it.worktree, "the item's change")
-    (it.repo / "shared.txt").write_text("".join([*lines[:9], "theirs\n"]))
+    (it.repo / _SHARED).write_text("".join([*lines[:9], "theirs\n"]))
     sha = commit_all(it.repo, "the base's change")
     script.effects = {"resolve": lambda _row: _rebase_onto(it, sha)}
     brief = item_paths.document_name(it.id, "review_brief")
-    write(*item_paths.locate(it.run_dirs, it.id, brief), "# brief\n")
+    if branch != "no-brief":
+        write(*item_paths.locate(it.run_dirs, it.id, brief), "# brief\n")
+    if branch == "lost-base":
+        await it.database.write(lambda c: store.set_base_ref(c, it.id, "0" * 40))
+    cap = _policy.Cap(3, 3600)
+    for _ in range(3 if branch == "capped" else 0):
+        await it.database.write(
+            lambda c: store.bump_counter(c, it.id, "rebase.on_base_changed", cap)
+        )
 
-    assert await _enter_with_conflict(it, "retry", resolver=_RESOLVER) == "awaiting_gate"
+    ends = await _enter_with_conflict(it, door, resolver=_RESOLVER)
 
     [resolved] = it.events("rebase_conflict_resolved")
-    assert resolved["payload"] == {"node_id": "rebase", "files": ["shared.txt"], "lent": True}
+    assert resolved["payload"] == {"node_id": "rebase", "files": files, "lent": not fields}
+    if branch == "capped":
+        assert ends == "needs_human" and it.row()["stop_kind"] == "cap"
+        return
+    assert ends == "awaiting_gate" and gates.pending_gate(it.database, it.id) == "final_review"
+    requested = it.events("gate_requested")[-1]["payload"]
+    assert requested.get("unflagged_conflicts") == (["rebase"] if branch == "no-brief" else None)
+    if branch == "no-brief":
+        return
     text = item_paths.read_document(it.run_dirs, it.id, brief)
-    assert "node `rebase`, by the library's resolver" in text and "`shared.txt`" in text
+    by = "the library's resolver" if not fields else "its `on_conflict`"
+    named = f"`{_SHARED}`" if files else "no file both sides changed could be read"
+    assert f"node `rebase`, by {by}" in text and named in text
 
 
 @pytest.mark.parametrize(

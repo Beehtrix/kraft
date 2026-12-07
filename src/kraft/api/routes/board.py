@@ -961,7 +961,8 @@ def _concerns(st, wid: str) -> list[str]:
         }
     )
     out: list[str] = []
-    for e in reversed(st.db.read(lambda c: events.read_after(c, 0, wid))):
+    evts = st.db.read(lambda c: events.read_after(c, 0, wid))
+    for e in reversed(evts):
         if e["type"] in (GateEvent.APPROVED, GateEvent.REJECTED):
             break
         if (
@@ -971,6 +972,19 @@ def _concerns(st, wid: str) -> list[str]:
         ):
             out.append(e["payload"]["concerns"])
     out.reverse()  # oldest first
+    # Kraft's own: the final review's document should have named these
+    # (`gates.flag_resolved_conflicts`) and could not (Kraft-ikp81). Only
+    # while the item waits at that request's gate: a superseded gate, or an
+    # item cancelled or completed, has no review left to say it to.
+    if executor.pending_gate(st.db, wid, evts) is not None:
+        request = next(e for e in reversed(evts) if e["type"] == GateEvent.REQUESTED)
+        if unflagged := request["payload"].get("unflagged_conflicts"):
+            nodes = ", ".join(f"`{n}`" for n in unflagged)
+            out.append(
+                f"An agent resolved a rebase conflict in node {nodes} since a person last "
+                "approved this review, and the review has no document Kraft could name it "
+                "in: look at what it changed."
+            )
     return out
 
 

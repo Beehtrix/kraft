@@ -393,9 +393,10 @@ async def maybe_gate(
             lambda c: c.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
         )
         folder = inplace.item_folder(run_dirs, row) if row else run_dirs.worktrees / work_item_id
-    if run_dirs is not None:
-        flag_resolved_conflicts(db, run_dirs, work_item_id, node)
-    await node_runs.gate_requested(db, folder, work_item_id, node.id, run_dirs=run_dirs)
+    unflagged = flag_resolved_conflicts(db, run_dirs, work_item_id, node) if run_dirs else []
+    await node_runs.gate_requested(
+        db, folder, work_item_id, node.id, run_dirs=run_dirs, unflagged_conflicts=unflagged
+    )
     return True
 
 
@@ -425,22 +426,27 @@ def unapproved_resolutions(evts: list, gate: str) -> list[dict]:
     return found[::-1]
 
 
-def flag_resolved_conflicts(db, run_dirs, work_item_id: str, node: ResolvedNode) -> None:
+def flag_resolved_conflicts(db, run_dirs, work_item_id: str, node: ResolvedNode) -> list[str]:
     """When `node` is the final review, put a section naming every rebase
     conflict an agent resolved since a person last approved it at the top of
     its document (Kraft-1l7se). A node that reruns only itself after one
     leaves the gates before it approved over code they never saw, so this
     review is where a person must look at it. Replaces the one an earlier
-    request wrote, and removes it when there is none left to name."""
-    kind = node.node.artifact if node.node.chain_finalized else None
-    if not kind:
-        return
-    name = item_paths.document(run_dirs, work_item_id, kind)
-    text = item_paths.read_document(run_dirs, work_item_id, name) if name else None
-    if name is None or text is None:
-        return
+    request wrote, and removes it when there is none left to name.
+
+    Returns the nodes of the resolutions it could not name there: the gate
+    has no document, or it is a worker's, or the write failed. The gate's
+    request records them, and the item's concerns say so (Kraft-ikp81)."""
+    if not node.node.chain_finalized:
+        return []
     evts = db.read(lambda c: events.read_after(c, 0, work_item_id))
     resolved = unapproved_resolutions(evts, node.id)
+    unflagged = list(dict.fromkeys(str(r.get("node_id")) for r in resolved))
+    kind = node.node.artifact
+    name = item_paths.document(run_dirs, work_item_id, kind) if kind else None
+    text = item_paths.read_document(run_dirs, work_item_id, name) if name else None
+    if name is None or text is None:
+        return unflagged
     body = _RESOLVED_SECTION.sub("", text)
     if resolved:
         lines = [
@@ -461,6 +467,8 @@ def flag_resolved_conflicts(db, run_dirs, work_item_id: str, node: ResolvedNode)
         body = "\n".join([*lines, _RESOLVED_CLOSE, "", ""]) + body
     if body != text and not item_paths.replace_document(run_dirs, work_item_id, name, body):
         logger.warning("could not flag resolved conflicts in %s for %s", name, work_item_id)
+        return unflagged
+    return []
 
 
 #: `kraft.api.routes.artifacts.DIFF_MAX_BYTES`'s twin: the executor layer has

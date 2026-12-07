@@ -978,18 +978,34 @@ def _unfinished_rebase(worktree, branch: str) -> str | None:
 def _both_changed(worktree, old_base: str | None, new_base: str) -> list[str]:
     """The files both the base (`old_base` to `new_base`) and the item's
     branch (since `new_base`) changed: where a rebase conflict can be. Empty
-    when either cannot be read."""
+    when either cannot be read.
+
+    `-z`, unstripped: a path git would quote (non-ASCII, a quote) or one
+    starting with a space reads as itself.
+    `--no-renames`: a rename lists both its names, so a file one side renamed
+    and the other changed is named by the old one; with rename detection, one
+    side lists only the new name and the two never meet."""
+
+    def changed(*revs: str) -> set[str] | None:
+        out = _config.git_read(
+            Path(worktree),
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            *revs,
+            expected_failure=True,
+            strip=False,
+        )
+        return None if out is None else {p for p in out.split("\0") if p}
+
     if not old_base:
         return []
-    theirs = _config.git_read(
-        Path(worktree), "diff", "--name-only", old_base, new_base, expected_failure=True
-    )
-    ours = _config.git_read(
-        Path(worktree), "diff", "--name-only", new_base, "HEAD", expected_failure=True
-    )
+    theirs = changed(old_base, new_base)
+    ours = changed(new_base, "HEAD")
     if theirs is None or ours is None:
         return []
-    return sorted(set(theirs.splitlines()) & set(ours.splitlines()))
+    return sorted(theirs & ours)
 
 
 def _member_conflict(excs) -> _builtins.RebaseConflict | None:
