@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from kraft import update
@@ -78,11 +79,15 @@ def _message(error: dict | str) -> str:
     return str(error.get("message", error)) if isinstance(error, dict) else error
 
 
-async def handshake(argv: list[str], *, cwd: str, timeout_s: float = 20) -> Handshake:
-    """Start `argv` (the agent's own command); report what `initialize` and `session/new` say."""
+async def handshake(
+    argv: list[str], *, cwd: str, env: Mapping[str, str] | None = None, timeout_s: float = 20
+) -> Handshake:
+    """Start `argv` (the agent's own command) with `env` (None: this process's); report
+    what `initialize` and `session/new` say."""
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
+            env=env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,

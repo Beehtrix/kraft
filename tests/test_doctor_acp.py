@@ -19,7 +19,9 @@ from kraft.paths import config_dir, default_harnesses_dir
 # `app` fixture: tests/conftest.py. It points KRAFT_CONFIG_DIR at a hermetic library.
 
 
-def _arrange(command: list[str], reports: list[str] | None = None) -> None:
+def _arrange(
+    command: list[str], reports: list[str] | None = None, launch_env: dict | None = None
+) -> None:
     """One chain whose one task runs the `fake-acp` profile over an ACP entry at `command`."""
     live = config_dir()
     shutil.rmtree(live / "chains")
@@ -33,6 +35,8 @@ def _arrange(command: list[str], reports: list[str] | None = None) -> None:
     entry = {"id": "fake-acp", "kind": "acp", "command": command}
     if reports is not None:
         entry["reports"] = reports
+    if launch_env is not None:
+        entry["launch_env"] = launch_env
     (default_harnesses_dir() / "fake-acp.yaml").write_text(yaml.safe_dump(entry))
 
 
@@ -62,9 +66,13 @@ def test_a_missing_agent_program_is_an_agent_row_and_is_not_probed(app):
     assert not [n for n in rows if n.startswith("acp")]
 
 
-def test_an_agent_that_asks_for_a_login_fails_its_row(app, monkeypatch):
-    _arrange([sys.executable, str(FAKE)])
-    monkeypatch.setenv("KRAFT_FAKE_ACP", "auth")
+@pytest.mark.parametrize("via", ["environment", "launch-env"])
+def test_an_agent_that_asks_for_a_login_fails_its_row(app, monkeypatch, via):
+    # launch-env: doctor starts the agent with its entry's `launch_env`, as a launch does
+    launch_env = {"KRAFT_FAKE_ACP": "auth"} if via == "launch-env" else None
+    _arrange([sys.executable, str(FAKE)], launch_env=launch_env)
+    if via == "environment":
+        monkeypatch.setenv("KRAFT_FAKE_ACP", "auth")
     row = _rows()["acp: fake-acp"]
     assert not row["ok"] and "log in" in row["detail"]
 

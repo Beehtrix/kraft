@@ -873,7 +873,9 @@ async def _acp_checks() -> list[dict]:
         done.add(provider.id)
         with tempfile.TemporaryDirectory() as scratch:
             shake = await probe.handshake(
-                acp_launch.agent_argv(provider, profile.executable), cwd=scratch
+                acp_launch.agent_argv(provider, profile.executable),
+                cwd=scratch,
+                env={**os.environ, **provider.launch_env},  # as a launch sets them
             )
         if shake.needs_login:
             checks.append(

@@ -11,8 +11,6 @@ command: [goose, acp]
 # `anthropic` provider reads; another provider's key needs a repo's `env_passthrough`.
 # From goose's docs, not measured: GOOSE_DISABLE_KEYRING keeps goose from reading the macOS
 # keychain with no one there to answer, and these variables override a person's own goose config.
-# Measured: `kraft admin doctor` starts the agent without `launch_env`, so its `acp:` row fails
-# (`Internal error`) unless goose is configured in doctor's own environment; launches still work.
 launch_env:
   GOOSE_DISABLE_KEYRING: "1"
   GOOSE_PROVIDER: anthropic
