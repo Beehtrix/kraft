@@ -57,6 +57,26 @@ def _auto_update(repo) -> bool:
 
 
 @pytest.mark.parametrize(
+    "argv, outcome",
+    [
+        pytest.param([], "refused", id="plain-refused"),
+        pytest.param([], "failed", id="plain-failed"),
+        pytest.param(["-y"], "refused", id="yes-refused"),
+        pytest.param(["-y"], "failed", id="yes-failed"),
+        pytest.param(["--json"], "refused", id="json-refused"),
+        pytest.param(["--json"], "failed", id="json-failed"),
+    ],
+)
+def test_a_refused_or_failed_library_fails_the_run(monkeypatch, argv, outcome):
+    async def answer(_path):
+        return {"path": "/app", "outcome": outcome, "problems": [f"repo library {outcome}"]}
+
+    monkeypatch.setattr(client, "repo_library", answer)
+
+    assert _main(["repo", "library", *argv]) == 1
+
+
+@pytest.mark.parametrize(
     "argv, typed, key, says",
     [
         pytest.param(

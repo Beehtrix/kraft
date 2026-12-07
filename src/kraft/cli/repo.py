@@ -516,9 +516,14 @@ def _cmd_library(ns: argparse.Namespace) -> None:
             _say_library(found)
         if ns.check:
             raise SystemExit(_LIBRARY_EXIT.get(found["outcome"], 3))
-        return
-    interactive = sys.stdin.isatty() and sys.stdout.isatty()
-    _take_library(ns.path, ask=interactive, yes=ns.yes)
+    else:
+        interactive = sys.stdin.isatty() and sys.stdout.isatty()
+        found = _take_library(ns.path, ask=interactive, yes=ns.yes)
+    # The graded codes are `--check`'s; here a library that would be refused,
+    # or one that could not be checked, is 1, and the rest 0, so a script
+    # that runs without `--check` still learns that nothing was taken.
+    if found["outcome"] in ("refused", "failed"):
+        raise SystemExit(1)
 
 
 def _web_choices(host: str, path: str | None, port: int | None = None) -> list[str]:
