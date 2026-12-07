@@ -856,7 +856,11 @@ def log_reader(h: _harness.Harness) -> str | None:
 
 
 def _config_dir(
-    run_dirs, h: _harness.Harness, name: str, sandbox_home: Path | None = None
+    run_dirs,
+    h: _harness.Harness,
+    name: str,
+    sandbox_home: Path | None = None,
+    dest: Path | None = None,
 ) -> dict[str, str]:
     """The env pointing `h`'s CLI at a config directory Kraft owns, freshly
     written, or `{}` for a harness that declares none (Kraft-bosip). `name`
@@ -878,11 +882,14 @@ def _config_dir(
     trusted: the directory is opened one component at a time with no link
     followed (`open_dir_no_symlinks`), and each file is written relative to
     it, so a link a worker planted is refused or replaced, never written
-    through. A refusal is `LaunchRefused`, naming the directory."""
+    through. A refusal is `LaunchRefused`, naming the directory.
+
+    `dest` replaces the shared directory for a person's takeover (never with a
+    sandbox home)."""
     if h.config_env is None:
         return {}
     if sandbox_home is None:
-        directory = run_dirs.base / "harness-config" / h.id
+        directory = dest if dest is not None else run_dirs.base / "harness-config" / h.id
         directory.mkdir(parents=True, exist_ok=True)
         for file, text in h.config_files.items():
             tmp = directory / f".{file}.{name}"

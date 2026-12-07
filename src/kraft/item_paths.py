@@ -370,6 +370,20 @@ def sandbox_home(run_dirs, wid: str) -> Path:
     return old if is_old else new
 
 
+def takeover_configs(run_dirs, wid: str) -> Path:
+    """`items/<id>/takeover-config/`: holds one folder per takeover, named by its lock's
+    token. `takeover.prepare` empties it before making its own."""
+    return item_dir(run_dirs, wid) / "takeover-config"
+
+
+def takeover_config(run_dirs, wid: str, token: str) -> Path:
+    """`items/<id>/takeover-config/<token>/`: the config folder a person's agent runs on
+    during one takeover (Cursor's `CURSOR_CONFIG_DIR`), private so nothing the person saves
+    in it reaches a worker. Named by the lock's token so a late release removes only its
+    own. `takeover.release` removes it."""
+    return takeover_configs(run_dirs, wid) / _component(token, "takeover token")
+
+
 def thread_folder(thread: int | str) -> str:
     """The session-folder name an escalation thread's turns share."""
     return _component(f"escalation-{thread}", "thread")

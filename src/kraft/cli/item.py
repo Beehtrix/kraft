@@ -244,6 +244,8 @@ def _cmd_takeover(ns: argparse.Namespace) -> None:
         print(f"forking your session from {began['resumed_from']}")
     else:
         print("starting a fresh session (nothing to resume)")
+    for warning in began.get("warnings") or []:
+        print(f"warning: {warning}")
     env = {k: v for k, v in os.environ.items() if k not in _WORKER_ENV}
     env.update(began.get("env") or {})
     # Ctrl-C belongs to the agent in front of the person, not to this wrapper.

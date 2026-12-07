@@ -1006,6 +1006,7 @@ async def takeover_work_item(wid: str, body: Takeover, request: Request):
         "in_place": prepared.in_place,
         "agent": prepared.agent,
         "env": prepared.env,
+        "warnings": prepared.warnings,
     }
 
 

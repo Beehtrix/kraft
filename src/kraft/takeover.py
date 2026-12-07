@@ -22,10 +22,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from kraft import escalate, events, proc_identity, store
+from kraft import escalate, events, item_paths, proc_identity, store
 from kraft import harness as _harness
 from kraft import usage as _usage
 from kraft.adapters import agent as _agent
+from kraft.adapters import hook_install as _hook_install
 from kraft.executor import dispatch
 from kraft.remote import placement
 from kraft.takeover_lookup import LOOKUPS, LookupRequest
@@ -53,8 +54,10 @@ class Prepared:
     in_place: bool
     #: The agent's name as the CLI says it.
     agent: str
-    #: Extra environment for the person's agent (none yet).
+    #: Extra environment for the person's agent (Cursor's private config folder).
     env: dict[str, str]
+    #: Things a person should know before the agent starts.
+    warnings: list[str]
 
 
 @dataclass(frozen=True)
@@ -72,7 +75,7 @@ class Released:
 
 #: What a person reads for each agent; an unlisted harness shows its id. Parts 3-4 add
 #: their own names here.
-_AGENT_NAMES = {"claude": "Claude Code", "codex": "Codex"}
+_AGENT_NAMES = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor"}
 
 
 def agent_name(h: _harness.Harness) -> str:
@@ -178,6 +181,27 @@ def _tip_of(cwd: Path, branch: str) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
+#: What of Cursor's config folder a takeover shares with the workers: the chats, so
+#: `agent --resume X` finds the worker's chat. Never the folder root or `cli-config.json`.
+#: Task 6's test 1 decides whether this is enough; see the plan's decisions.
+_SHARED_ENTRIES = ("chats",)
+
+
+def _private_config(run_dirs, h: _harness.Harness, wid: str, token: str) -> dict[str, str]:
+    """The env that points the person's CLI at a config folder of this takeover's own:
+    Kraft's config files written there, and a link to each shared entry. The caller holds
+    the item's takeover lock, so any folder already under `takeover-config/` is a stale
+    one (a crashed takeover's) and goes first. Raises OSError."""
+    item_paths.remove_tree(item_paths.takeover_configs(run_dirs, wid))
+    dest = item_paths.takeover_config(run_dirs, wid, token)
+    env = _agent._config_dir(run_dirs, h, f"takeover-{wid}", dest=dest)
+    shared = run_dirs.base / "harness-config" / h.id
+    for entry in _SHARED_ENTRIES:
+        (shared / entry).mkdir(parents=True, exist_ok=True)
+        (dest / entry).symlink_to(shared / entry, target_is_directory=True)
+    return env
+
+
 async def prepare(
     db,
     run_dirs,
@@ -255,6 +279,12 @@ async def prepare(
     branch = store.branch_for(row)
     tip = await asyncio.to_thread(_tip_of, cwd, branch)
     minted = str(uuid.uuid4())
+    warnings = (
+        [w]
+        if h.permission_hook == "cursor"
+        and (w := await asyncio.to_thread(_hook_install.broken_cursor_hook, cwd))
+        else []
+    )
     argv = _harness.build_interactive_argv(
         h, session_id=minted, resume=resumed[1] if resumed else None
     )
@@ -309,6 +339,31 @@ async def prepare(
         )
 
     await db.write(take)
+    env: dict[str, str] = {}
+    if h.interactive.private_config:
+        try:
+            env = await asyncio.to_thread(_private_config, run_dirs, h, wid, minted)
+        except OSError as exc:
+            await asyncio.to_thread(
+                item_paths.remove_tree, item_paths.takeover_config(run_dirs, wid, minted)
+            )
+
+            def abandon(conn: sqlite3.Connection) -> None:
+                held = store.takeover_lock(conn, wid)
+                if held is None or held["takeover_session_id"] != minted:
+                    return  # not ours any more: nothing to end
+                store.clear_takeover_lock(conn, wid)
+                events.append(
+                    conn,
+                    wid,
+                    WorkItemEvent.TAKEOVER_ENDED,
+                    {"recorded": False, "warnings": [], "in_place": in_place, "session_id": None},
+                )
+
+            await db.write(abandon)  # the lock cleared and TAKEOVER_STARTED matched, in one commit
+            raise TakeoverRefused(
+                f"could not make the takeover's private config folder: {exc}"
+            ) from exc
     return Prepared(
         argv=argv,
         cwd=str(cwd),
@@ -316,7 +371,8 @@ async def prepare(
         resumed_from=resumed_from,
         in_place=in_place,
         agent=agent_name(h),
-        env={},
+        env=env,
+        warnings=warnings,
     )
 
 
@@ -486,6 +542,11 @@ async def release(db, run_dirs, work_item_id: str, harnesses: _harness.HarnessSe
         return True
 
     await db.write(end)
+    # Whether or not `end` ended a lock: a token is unique to one takeover, so this can't
+    # touch another's folder.
+    await asyncio.to_thread(
+        item_paths.remove_tree, item_paths.takeover_config(run_dirs, work_item_id, token)
+    )
     return Released(
         status=row["status"],
         recorded=session_id is not None,

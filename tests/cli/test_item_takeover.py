@@ -227,6 +227,16 @@ def test_takeover_gives_the_agent_the_environment_the_server_names(takeover, mon
     assert ran["env"] == {"KRAFT_HOME": "/kept", "SOME_CONFIG_DIR": "/private"}
 
 
+def test_takeover_prints_the_begin_warnings_before_the_agent_starts(takeover, capsys):
+    calls, _, answers = takeover
+    answers["began"] = {**BEGAN, "warnings": ["the hook is gone"]}
+
+    cli.main(["item", "takeover", "w1"])
+
+    assert "warning: the hook is gone" in capsys.readouterr().out
+    assert calls[:3] == ["begin", "starting", "run"]
+
+
 _UNRECORDED = "the session won't be recorded, so the next resume carries no takeover note"
 
 

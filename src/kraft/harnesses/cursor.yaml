@@ -94,6 +94,17 @@ config_dir:
       network: { useHttp1ForAgent: false }
       attribution: { attributeCommitsToAgent: false, attributePRsToAgent: false }
 
+# Takeover (Kraft-8hzry). `agent --resume X` continues the worker's own chat, which Cursor
+# cannot fork, so the person's turns stay in it. `config_dir: private` points the
+# person's CURSOR_CONFIG_DIR at a folder of the takeover's own (the config_dir
+# above, written there) so an "always allow" saved in cli-config.json never reaches a
+# worker's launch; only the chat store is shared.
+interactive:
+  command: [agent]
+  resume: { cli: ["--resume", "{value}"] }
+  fork: false
+  config_dir: private
+
 # Absent, deliberately. A binding naming one of these is rejected at load,
 # naming this file.
 # - effort: no flag. A model id can carry it, `--model 'name[effort=high]'`,

@@ -445,3 +445,37 @@ def test_codex_that_cannot_trust_the_hook_is_an_error(
 def test_a_codex_that_is_not_installed_is_an_error(fake_codex, tmp_path):
     with pytest.raises(hi.CodexTrustError, match="no-such-codex"):
         asyncio.run(hi.codex_hook_flags(["no-such-codex-xyz"], CODEX_ARGV, tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("command", "warns"),
+    [
+        pytest.param(
+            "/gone/python -I -m kraft admin permission-hook cursor", True, id="interpreter-gone"
+        ),
+        pytest.param(
+            f"{sys.executable} -I -m kraft admin permission-hook cursor",
+            False,
+            id="interpreter-there",
+        ),
+        pytest.param(
+            "/sandbox/kraft admin permission-hook cursor", False, id="a-sandbox-shim-is-not-checked"
+        ),
+        pytest.param("echo hi", False, id="not-krafts-entry"),
+    ],
+)
+def test_broken_cursor_hook(tmp_path, command, warns):
+    (tmp_path / ".cursor").mkdir()
+    (tmp_path / ".cursor" / "hooks.json").write_text(
+        json.dumps(
+            {"version": 1, "hooks": {"preToolUse": [{"command": command, "failClosed": True}]}}
+        )
+    )
+    got = hi.broken_cursor_hook(tmp_path)
+    assert (got is not None) is warns
+    if warns:
+        assert "/gone/python" in got and ".cursor/hooks.json" in got
+
+
+def test_broken_cursor_hook_is_silent_without_a_hooks_file(tmp_path):
+    assert hi.broken_cursor_hook(tmp_path) is None

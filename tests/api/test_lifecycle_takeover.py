@@ -55,7 +55,17 @@ def test_post_then_delete_round_trips_the_lock(client, repo):
 
     taken = _take(client, wid)
 
-    assert set(taken) == {"argv", "cwd", "session_id", "resumed_from", "in_place", "agent", "env"}
+    assert set(taken) == {
+        "argv",
+        "cwd",
+        "session_id",
+        "resumed_from",
+        "in_place",
+        "agent",
+        "env",
+        "warnings",
+    }
+    assert taken["warnings"] == []
     assert (taken["in_place"], taken["agent"], taken["env"]) == (False, "Claude Code", {})
     assert taken["argv"][-2:] == ["--session-id", taken["session_id"]]
     assert taken["resumed_from"] is None  # the item's last session failed: nothing to fork

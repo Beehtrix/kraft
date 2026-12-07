@@ -484,3 +484,58 @@ def _row(cli=(None, None), *, agent=(None, None), starting=None):
 )
 def test_lock_live(row, want):
     assert takeover.lock_live(row) is want
+
+
+async def test_release_removes_the_private_config_and_never_follows_its_link(item_on):
+    it = await _item(item_on)
+    await _on_harness(it, "cursor")
+    _log_init(it, "s0", "X")
+    prepared = await _prepare(it)
+    shared_chat = it.run_dirs.base / "harness-config" / "cursor" / "chats" / "keep.txt"
+    shared_chat.write_text("a worker's chat")
+    await _agent(it, pid_of=dead_pid())
+
+    await takeover.release(it.database, it.run_dirs, it.id, HARNESSES)
+
+    assert not (
+        it.run_dirs.base / "items" / it.id / "takeover-config" / prepared.session_id
+    ).exists()
+    assert shared_chat.read_text() == "a worker's chat"  # the link was removed, not followed
+
+
+async def test_a_stale_release_removes_its_own_private_config_and_leaves_a_newer_takeovers(
+    item_on,
+):
+    it = await _item(item_on)
+    await _on_harness(it, "cursor")
+    _log_init(it, "s0", "X")
+    a = await _prepare(it)
+    root = it.run_dirs.base / "items" / it.id / "takeover-config"
+    await _agent(it, pid_of=dead_pid())
+
+    class RaceBeforeEnd:
+        """Hands the real database over, but first lets takeover B start and take the
+        lock in the gap between release reading A's lock and committing its `end`."""
+
+        def __init__(self, db):
+            self.db = db
+            self.raced = False
+
+        def read(self, fn):
+            return self.db.read(fn)
+
+        async def write(self, fn):
+            if fn.__name__ == "end" and not self.raced:
+                self.raced = True
+                await self.db.write(
+                    lambda c: store.clear_takeover_lock(c, it.id)
+                )  # A force-cleared
+                self.b = await _prepare(it)  # B takes the lock and makes its own folder
+            return await self.db.write(fn)
+
+    racing = RaceBeforeEnd(it.database)
+    await takeover.release(racing, it.run_dirs, it.id, HARNESSES)  # A's release, A's stale token
+
+    assert racing.b.session_id != a.session_id
+    assert [p.name for p in root.iterdir()] == [racing.b.session_id]  # B's survives, A's is gone
+    assert (root / racing.b.session_id / "cli-config.json").is_file()

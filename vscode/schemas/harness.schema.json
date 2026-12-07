@@ -237,6 +237,18 @@
           "default": [],
           "title": "Command Resume"
         },
+        "config_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Config Dir"
+        },
         "fork": {
           "default": true,
           "title": "Fork",

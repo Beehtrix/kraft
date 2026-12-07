@@ -24,6 +24,8 @@ _FORK = ["claude", "--resume", "X", "--fork-session", "--session-id", "U"]
         pytest.param("claude", None, ["claude", "--session-id", "U"], id="fresh"),
         # The bridge's ACP session id is Claude Code's own: the same fork, of the ACP id.
         pytest.param("claude-acp", "X", _FORK, id="acp-forks"),
+        pytest.param("cursor", "X", ["agent", "--resume", "X"], id="cursor-continues-the-chat"),
+        pytest.param("cursor", None, ["agent"], id="cursor-fresh"),
     ],
 )
 def test_interactive_argv_for_claude(name, resume, expected):
@@ -103,6 +105,16 @@ _MINI = {
             "lookup 'glob' needs 'session_file'",
             id="glob-needs-its-pattern",
         ),
+        pytest.param(
+            {"command": ["x"], "fork": False, "config_dir": "private"},
+            "interactive 'config_dir: private' needs the file's own 'config_dir'",
+            id="private-config-needs-a-config-dir",
+        ),
+        pytest.param(
+            {"command": ["x"], "fork": False, "config_dir": "shared"},
+            "interactive 'config_dir' must be 'private'",
+            id="config-dir-only-takes-private",
+        ),
     ],
 )
 def test_a_malformed_interactive_block_is_refused(interactive, expect):
@@ -145,6 +157,29 @@ def test_interactive_resume_via_command_resume_replaces_the_prefix():
 def test_interactive_fork_and_lookup_resolve(interactive, fork, lookup):
     h = harness.Harness.from_mapping({**_MINI, "interactive": interactive}, where="t")
     assert (h.interactive.fork, h.interactive.lookup) == (fork, lookup)
+
+
+def test_a_private_config_dir_resolves_when_the_file_has_one():
+    h = harness.Harness.from_mapping(
+        {
+            **_MINI,
+            "config_dir": {"env": "X_CONFIG_DIR", "files": {}},
+            "interactive": {"command": ["x"], "fork": False, "config_dir": "private"},
+        },
+        where="t",
+    )
+    assert h.interactive.private_config is True
+    assert (
+        harness.Harness.from_mapping(
+            {**_MINI, "interactive": {"command": ["x"], "fork": False}}, where="t"
+        ).interactive.private_config
+        is False
+    )
+
+
+def test_the_shipped_cursor_block_continues_in_place_on_a_private_config():
+    i = harness.load(None).valid["cursor"].interactive
+    assert (i.fork, i.lookup, i.private_config) == (False, None, True)
 
 
 def test_the_shipped_claude_block_still_forks_through_the_glob_lookup():

@@ -709,3 +709,11 @@ def test_a_file_that_grows_after_it_was_measured_is_copied_only_to_its_measured_
 
     assert item_paths.copy_in(*args, "items/w1/copy.txt") is True
     assert (run_dirs.base / "items/w1/copy.txt").read_text() == "0123"
+
+
+def test_a_takeovers_config_folder_is_named_by_its_token(run_dirs):
+    root = run_dirs.base / "items" / "w1" / "takeover-config"
+    assert item_paths.takeover_configs(run_dirs, "w1") == root
+    assert item_paths.takeover_config(run_dirs, "w1", "tok") == root / "tok"
+    with pytest.raises(ValueError):
+        item_paths.takeover_config(run_dirs, "w1", "../x")

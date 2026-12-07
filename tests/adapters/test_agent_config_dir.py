@@ -178,3 +178,21 @@ def test_a_claude_launch_writes_no_cursor_hook(run, tmp_path):
     cwd = _repo(tmp_path)
     run(harness="claude", deny_tools=("Bash",), grants=("git-push",), cwd=str(cwd))
     assert not (cwd / ".cursor").exists()
+
+
+def test_config_dir_writes_kraft_files_into_a_given_folder_and_leaves_the_shared_one(tmp_path):
+    from kraft import harness
+    from kraft.adapters import agent
+
+    run_dirs = RunDirs(base=tmp_path / "run")
+    h = harness.load(None).valid["cursor"]
+    dest = tmp_path / "private"
+
+    env = agent._config_dir(run_dirs, h, "w1-s1", dest=dest)
+
+    assert env == {"CURSOR_CONFIG_DIR": str(dest)}
+    assert json.loads((dest / "cli-config.json").read_text())["attribution"] == {
+        "attributeCommitsToAgent": False,
+        "attributePRsToAgent": False,
+    }
+    assert not (run_dirs.base / "harness-config").exists()  # the shared folder is untouched

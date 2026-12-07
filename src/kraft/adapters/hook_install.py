@@ -317,6 +317,38 @@ def refresh_cursor_hooks(worktrees: Path) -> list[Path]:
     return fixed
 
 
+def broken_cursor_hook(worktree: Path) -> str | None:
+    """A warning when Kraft's entry in the worktree's `hooks.json` names a host
+    interpreter that is gone. Cursor runs the entry for a person's session too and the
+    entry is `failClosed`, so Cursor would deny every tool call. A sandbox shim's entry
+    (no `-m`) isn't a host path and isn't checked. None when all is well or the file is
+    absent or unreadable: the file is a worker's, so nothing it holds may raise here."""
+    try:
+        dfd = os.open(
+            worktree / ".cursor", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
+        )
+    except OSError:
+        return None
+    try:
+        for entry in _read_hooks(dfd, worktree / _REL).get("hooks", {}).get("preToolUse", []):
+            command = str(entry.get("command", ""))
+            if _OURS not in command:
+                continue
+            argv = shlex.split(command)
+            if "-m" not in argv or (os.path.isfile(argv[0]) and os.access(argv[0], os.X_OK)):
+                continue
+            return (
+                f"Kraft's permission hook in {_REL} runs {argv[0]}, which is gone, and Cursor "
+                f"denies every tool call when a hook command fails. Delete that entry "
+                f"(Kraft writes it back on its next run)."
+            )
+    except Exception as exc:  # noqa: BLE001 -- a worker wrote the file; see the docstring
+        logger.warning("could not check %s: %r", worktree / _REL, exc)
+    finally:
+        os.close(dfd)
+    return None
+
+
 # -- codex ---------------------------------------------------------------------
 #
 # Codex takes a hook per launch (`-c hooks.PreToolUse=...`) but skips it,

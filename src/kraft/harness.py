@@ -165,6 +165,9 @@ class Interactive:
     #: The `takeover_lookup.LOOKUPS` key that finds the session the person used.
     #: `session_file` alone resolves to `glob`. None when `fork` is false.
     lookup: str | None = None
+    #: True when the person's CLI gets the variable the file's `config_dir.env` names,
+    #: pointed at a folder private to the takeover, never the one the workers share.
+    private_config: bool = False
 
 
 @dataclass(frozen=True)
@@ -396,7 +399,9 @@ class Harness:
         return cls(
             id=parsed.id,
             kind=kind,
-            interactive=_interactive(parsed.interactive, where),
+            interactive=_interactive(
+                parsed.interactive, where, config.env if config is not None else None
+            ),
             command=tuple(parsed.command),
             command_resume=command_resume,
             capabilities=caps,
@@ -626,6 +631,7 @@ class InteractiveInput(BaseModel):
     session_file: StrictStr | None = None
     fork: StrictBool = True
     lookup: StrictStr | None = None
+    config_dir: StrictStr | None = None
 
 
 class HarnessInput(BaseModel):
@@ -775,7 +781,9 @@ def _capability(name: str, raw: CapabilityInput, where: str) -> Capability:
     )
 
 
-def _interactive(raw: InteractiveInput | None, where: str) -> Interactive | None:
+def _interactive(
+    raw: InteractiveInput | None, where: str, config_env: str | None = None
+) -> Interactive | None:
     if raw is None:
         return None
     if not raw.command:
@@ -827,6 +835,13 @@ def _interactive(raw: InteractiveInput | None, where: str) -> Interactive | None
             f"{where}: interactive needs 'lookup' or 'session_file' to find the forked "
             "session, or 'fork: false'"
         )
+    if raw.config_dir is not None and raw.config_dir != "private":
+        raise HarnessError(f"{where}: interactive 'config_dir' must be 'private'")
+    if raw.config_dir and config_env is None:
+        raise HarnessError(
+            f"{where}: interactive 'config_dir: private' needs the file's own 'config_dir' "
+            "naming the variable to point at the private folder"
+        )
     return Interactive(
         command=tuple(raw.command),
         command_resume=tuple(raw.command_resume),
@@ -835,6 +850,7 @@ def _interactive(raw: InteractiveInput | None, where: str) -> Interactive | None
         session_file=raw.session_file,
         fork=raw.fork,
         lookup=lookup,
+        private_config=raw.config_dir == "private",
     )
 
 
