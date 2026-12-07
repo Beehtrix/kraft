@@ -103,6 +103,35 @@ def test_the_goose_entry_names_no_tool_so_any_tool_policy_refuses(limits, refuse
 
 
 @pytest.mark.parametrize(
+    ("limits", "refused"),
+    [
+        ({}, False),
+        ({"deny_tools": ["Bash"]}, True),
+        ({"allowed_tools": ["Read", "Write", "Edit", "Bash"]}, True),
+    ],
+    ids=["no-limit", "deny-list", "allowlist"],
+)
+def test_the_cline_entry_cannot_hold_a_sub_agent_so_any_tool_policy_refuses(limits, refused):
+    h = load("cline-acp")
+    assert (h.kind, h.command) == ("acp", ("cline", "--acp"))
+    # measured: Cline asks for its own calls, but a sub-agent's run unasked, and `ux_verifier` is
+    # `other`, so a deny list couldn't hold either: no `asks_everything`
+    assert h.acp.asks_everything is None
+    # measured: no `usage_update` and no prompt `usage`; and no effort option, only `model`
+    assert (h.acp.reports, h.acp.options) == (frozenset(), {"model": "model"})
+    assert h.launch_env == {"CLINE_PROVIDER": "anthropic"}  # the key comes by env_passthrough
+    # measured: calls carry only a kind; Cline's sub-agent tool `spawn_agent` is `think`
+    assert (h.tool_names["think"], h.tool_names["edit"]) == (("Agent",), ("Write", "Edit"))
+    assert "other" not in h.tool_names
+    got = launch.tool_limit_refusal(
+        h, **{"allowed_tools": None, "deny_tools": (), "permission_mode": None, **limits}
+    )
+    assert (got is not None) is refused
+    if refused:
+        assert "declares no `asks_everything`" in got
+
+
+@pytest.mark.parametrize(
     ("limits", "reason"),
     [
         ({"allowed_tools": ["Write", "Bash"]}, "runs Read without asking"),

@@ -1,0 +1,43 @@
+# Cline over ACP (`cline --acp`, 3.0.76 from npm's `cline`).
+# Copy to $KRAFT_HOME/config/harnesses/cline-acp.yaml. Kraft never installs cline: it must be on the
+# PATH Kraft's workers get.
+# Measured by `kraft admin acp-probe` over cline 3.0.76 on 7 December 2026, with a turn
+# (docs: reference/harnesses/acp-measured#cline).
+id: cline-acp
+kind: acp
+command: [cline, --acp]
+# Measured: `session/new` answers `Authentication required` until Cline has a provider and its key.
+# The only route measured is CLINE_PROVIDER here and CLINE_API_KEY from the daemon's environment,
+# passed by the repo's repos.yaml entry (`env_passthrough: [CLINE_API_KEY]`). A key saved with
+# `cline auth` isn't read in ACP mode. With the `anthropic` provider the default model is
+# claude-sonnet-5-5.
+launch_env:
+  CLINE_PROVIDER: anthropic
+# Measured: Cline offers the session config options `provider`, `model`, `mode` (plan, act) and
+# `auto_approve`. It has no effort option (`--thinking` is a launch flag), so an effort is refused.
+options:
+  model: { config: model }
+# Measured: no `usage_update` and no `usage` on the prompt's result: no tokens and no cost.
+reports: []
+# No `asks_everything`, although Cline asks: with `auto_approve` off (its ACP default) it sent
+# `session/request_permission` before each top-level call. A sub-agent's calls run unasked once
+# `spawn_agent` (kind `think`) or `ux_verifier` (kind `other`) is allowed, and `other` names no
+# Kraft tool, so a deny list couldn't stop it. Any tool policy therefore refuses at launch.
+# Measured: calls carry no `name`, only a `kind`; the title starts with Cline's tool name.
+# read_files is `read`, search_codebase `search`, editor `edit` (it writes and edits),
+# run_commands `execute`, fetch_web_content `fetch` and spawn_agent `think`.
+tool_names:
+  read: [Read]
+  search: [Grep, Glob]
+  edit: [Write, Edit]
+  execute: [Bash]
+  fetch: [WebFetch]
+  think: [Agent]
+# `kraft item takeover`: the ACP session ID is Cline's own. `cline --id ID` opened it with its
+# history, a turn typed there went into the same session, and Kraft's next `session/load` saw it.
+# Cline has no fork, so the person continues the session in place. Measured both ways. The CLI
+# runs on the provider it last used, not the session's, and opens with auto-approve on.
+interactive:
+  command: [cline]
+  resume: { cli: ["--id", "{value}"] }
+  fork: false

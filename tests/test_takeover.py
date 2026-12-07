@@ -466,6 +466,8 @@ AGY_LOG = {"type": "init", "conversation_id": "X"}  # antigravity-stream-json
             ["goose", "session", "--resume", "--session-id", "X"],
             id="goose-acp",
         ),
+        # Cline's ACP session id is its own (measured on cline 3.0.76).
+        pytest.param("cline-acp", "acp-log", ["cline", "--id", "X"], id="cline-acp"),
     ],
 )
 async def test_prepare_continues_the_workers_session_in_place_when_the_agent_cannot_fork(

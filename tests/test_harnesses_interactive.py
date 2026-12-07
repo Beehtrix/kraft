@@ -36,6 +36,8 @@ _FORK = ["claude", "--resume", "X", "--fork-session", "--session-id", "U"]
             ["goose", "session", "--resume", "--session-id", "X"],
             id="goose-acp",
         ),
+        # Cline's ACP session id is its own, and its CLI has no fork: `--id` continues it.
+        pytest.param("cline-acp", "X", ["cline", "--id", "X"], id="cline-acp"),
         pytest.param("cursor", "X", ["agent", "--resume", "X"], id="cursor-continues-the-chat"),
         pytest.param("cursor", None, ["agent"], id="cursor-fresh"),
     ],
