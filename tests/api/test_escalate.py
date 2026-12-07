@@ -84,7 +84,7 @@ def _session_status(session_id="running-turn"):
     return _sql("SELECT status FROM worker_sessions WHERE id = ?", session_id)[0][0]
 
 
-def _settled(client, repo):
+def _settled(client, repo, post=_post):
     """A fresh item whose walk has finished, so the route's own `task_is_live`
     409 (Kraft-s7c04.20) is out of the way and only its status check decides.
     The walk has to be gone from the task registry, not just off `active`:
@@ -92,7 +92,7 @@ def _settled(client, repo):
     import kraft.api as api
     from kraft.api import deps
 
-    wid = _post(client, repo)
+    wid = post(client, repo)
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline and deps.task_is_live(api.app, wid):
         time.sleep(0.05)
@@ -177,19 +177,42 @@ def test_escalate_refuses_a_second_call_while_one_is_running(client, repo):
     assert "running-turn" in r.json()["detail"]
 
 
-def test_retry_kills_a_running_escalation_turn_and_proceeds(client, repo, monkeypatch):
-    """`retry` dispatches into the same worktree an escalation agent may
-    already be committing in -- a stranger's retry (no matching session
-    header) kills that turn first rather than refusing outright
-    (Kraft-vyk8), here on a real `needs_human` stop rather than a forced one
+def _an_escalation_turn(client, repo):
+    wid = _needs_human_item(client, repo)
+    _seed_running_escalation(client, wid, pid=4242)
+    return wid
+
+
+def _a_reviewer_a_restart_left(client, repo):
+    """A gate's reviewer still at work with no walk behind it: a restart
+    adopts the session as its own task, never the item's, and a stop leaves
+    nothing running to resume."""
+    from support.api_gates import _create_running_session
+
+    wid = _settled(client, repo, _post_default)
+    _poll_events(client, wid, "gate_requested")
+    _create_running_session(wid, "running-turn", "spec_approval", pid=4242)
+    return wid
+
+
+@pytest.mark.parametrize(
+    "seed", [_an_escalation_turn, _a_reviewer_a_restart_left], ids=["escalation", "gate-reviewer"]
+)
+def test_a_strangers_retry_stops_what_still_runs_on_the_stop_and_proceeds(
+    client, repo, monkeypatch, seed
+):
+    """`retry` dispatches into the same worktree an agent may still be
+    committing in -- an escalation turn, or a gate's reviewer a restart left
+    running -- so a stranger's retry (no matching session header) stops it
+    first rather than refusing outright (Kraft-vyk8), here on a real
+    `needs_human` stop rather than a forced one
     (test_lifecycle.py's test_retry_kills_a_strangers_running_escalation_and_proceeds
     pins the self-retry-vs-stranger distinction from the other side)."""
     terminated = []
     monkeypatch.setattr(
         "kraft.api.routes.lifecycle._terminate", lambda pid, **_: terminated.append(pid)
     )
-    wid = _needs_human_item(client, repo)
-    _seed_running_escalation(client, wid, pid=4242)
+    wid = seed(client, repo)
 
     r = client.post(f"/api/work-items/{wid}/retry", json={})
     assert r.status_code == 200, r.text

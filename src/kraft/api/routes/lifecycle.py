@@ -316,8 +316,8 @@ async def _stop_live_sessions(
     `gate` (a gate door's) pauses the item only while that gate still waits,
     checked in the pause's own write: a retry whose claim landed first closed
     the gate, and a pause over it would leave the retry's re-run `paused`. The
-    sessions are still stopped then, without the item (the retry stops only an
-    escalation turn, never a gate's reviewer), and the door is refused.
+    sessions are still stopped then, without the item (the retry stops a
+    gate's reviewer only when no walk is behind it), and the door is refused.
     `status` (a skip's, which can pass a gate never requested) does the same
     while the item's status is still the one the door read.
     """
@@ -2057,7 +2057,17 @@ async def _retry(wid: str, body: Retry, request: Request):
     caller = deps.caller_ref(request)
     caller_session_id = caller[1] if caller is not None and caller[0] in (None, wid) else None
     running = escalate.escalation_running(st.db, wid)
-    if running is not None and running != caller_session_id:
+    # A session still at work with no walk behind it: a gate's reviewer a
+    # restart adopted runs as its own task, never the item's, so neither
+    # `escalation_running` nor `task_is_live` below sees it. Stopped the same
+    # way as a stranger's escalation turn. A reviewer whose walk is live stays
+    # the `task_is_live` refusal below.
+    left_running = (
+        running is None
+        and not deps.task_is_live(request.app, wid)
+        and bool(st.db.read(lambda c: store.running_sessions_for_node(c, wid)))
+    )
+    if left_running or (running is not None and running != caller_session_id):
         # Not the escalation calling on itself -- a stranger's retry (a human,
         # via the UI/API) outranks a still-running escalation turn the same
         # way a human's gate decision outranks a live auto_escalate review

@@ -932,6 +932,14 @@ sessions.
 enforced-by: tests/api/test_skip.py::test_a_skip_a_retry_overtook_is_refused[while-its-reviewer-pauses], tests/api/test_skip.py::test_a_skip_a_retry_overtook_is_refused[while-it-claims], tests/api/test_skip.py::test_a_skip_a_retry_overtook_is_refused[while-a-task-skip-claims]
 origin: src/kraft/api/routes/lifecycle.py §skip_work_item
 
+## REQ a-retry-stops-a-reviewer-no-walk-is-behind
+
+WHEN a person retries an item while a gate's reviewer is still at work on it
+with no walk behind it, as a restart leaves one, the system SHALL stop that
+reviewer before the retry's re-run starts.
+enforced-by: tests/api/test_escalate.py::test_a_strangers_retry_stops_what_still_runs_on_the_stop_and_proceeds[gate-reviewer]
+origin: src/kraft/api/routes/lifecycle.py §_retry
+
 ## REQ retry-overrides-are-policy-bounded
 
 An operator MAY change task configuration or policy for a retry when the
