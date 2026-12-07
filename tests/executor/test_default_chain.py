@@ -480,3 +480,65 @@ async def test_a_final_review_rejection_asks_the_approved_local_review_again(
     await it.database.write(lambda c: store.approve_gate(c, it.id, "local_review"))
     assert await _walk(it, default_chain, "local_review") == "awaiting_gate"
     assert gates.pending_gate(it.database, it.id) == "final_review"
+
+
+async def test_a_summary_that_moves_the_branch_stops_before_final_review(
+    item_on, script, default_chain
+):
+    """Kraft-aio76. `work_item_summary` writes its review brief outside the
+    repository, so it is read_only: a summary agent that commits or rebases
+    stops for a person, rather than handing `final_review` a head CI never
+    ran on."""
+    it = await item_on(default_chain, "work_item_summary")
+    script.effects["author"] = commits_a_fix(it)
+
+    assert await _walk(it, default_chain, "work_item_summary") == "needs_human"
+    assert gates.pending_gate(it.database, it.id) is None
+    [violated] = it.events("read_only_violated")
+    assert violated["payload"]["node_id"] == "work_item_summary"
+
+
+@pytest.mark.parametrize(
+    ("node", "authors", "undelivered"),
+    [
+        ("draft_merge_request", [None], True),
+        ("describe_merge_request", ["rebase onto main", None], False),
+    ],
+    ids=["re-enters-a-node-with-no-agent", "re-enters-a-node-with-an-agent"],
+)
+async def test_a_rejection_note_reaches_only_the_node_it_re_enters(
+    item_on, script, default_chain, node, authors, undelivered
+):
+    """Kraft-aio76. A `final_review` rejection aimed at `draft_merge_request`
+    (no agent of its own) used to ride on to the next agent that ran, the
+    summary's, which acted on it. The note is for the node the rejection
+    re-enters: its agent takes it (`describe_merge_request`'s `author`), and
+    with none there it is reported undelivered. No later agent gets it."""
+    it = await item_on(default_chain, "final_review")
+    for gate in _GATES[:-1]:
+        await approve(it, gate)
+    await it.database.write(lambda c: store.request_gate(c, it.id, "final_review", "final_review"))
+    note = "rebase onto main"
+    target = await executor.apply_rejection(
+        it.database,
+        POLICY,
+        work_item_id=it.id,
+        nodes=default_chain.nodes,
+        gate="final_review",
+        note=note,
+        node=node,
+    )
+    status = await executor.run_once(
+        it.database,
+        it.run_dirs,
+        work_item_id=it.id,
+        start_index=target,
+        policy=POLICY,
+        steer=note,
+        launch=executor.LaunchContext(repo_entry=NO_SETUP),
+    )
+
+    assert status == "awaiting_gate"
+    # `author` is both `describe_merge_request`'s task and the summary's.
+    assert (script.taken["author"], script.taken["triage"]) == (authors, [None])
+    assert [e["payload"]["steer"] for e in it.events("steer_undelivered")] == [note] * undelivered

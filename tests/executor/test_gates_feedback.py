@@ -249,3 +249,29 @@ async def test_an_earlier_gates_must_fix_still_blocks_a_later_gate(item_on, scri
         await gates_route.approve_gate(it.id, "review", request)
     assert exc.value.status_code == 409
     assert tid in str(exc.value.detail)
+
+
+async def test_a_bounce_note_reaches_no_agent_past_its_reject_target(item_on, script):
+    """Kraft-aio76, for the bounce: it is a rejection, and its note is for the
+    node it re-enters. A target with no agent leaves it unspent; it is
+    reported undelivered, not handed to the summary agent that runs next."""
+    author = {"id": "author", "kind": "agent", "harness": "fake", "prompt": "Sum it up."}
+    it = await item_on(
+        [
+            _exec("draft"),
+            {"id": "summary", "kind": "exec", "tasks": [author]},
+            {"id": "review", "kind": "gate", "reject_to": "draft"},
+        ]
+    )
+    await _published_thread(it, gate="review", label="must_fix")
+    offered = []
+
+    async def records(_row):
+        offered.append(bool(script.steers["author"][-1]))
+
+    script.effects["author"] = records
+
+    assert await _walk(it, policy=_cap(1)) == "awaiting_gate"
+    assert offered == [False, False]
+    [undelivered] = it.events("steer_undelivered")
+    assert "fix this" in undelivered["payload"]["steer"]

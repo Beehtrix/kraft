@@ -100,8 +100,11 @@ nodes:
     on_base_changed:
       restart_from: verification
 
+  # Its review brief goes outside the repository, so the branch final_review
+  # sees is the one CI ran on: a summary that commits or rebases stops.
   - id: work_item_summary
     kind: exec
+    read_only: true
     tasks:
       - id: author
         extends: write_summary

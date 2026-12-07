@@ -3346,6 +3346,12 @@ async def run_once(
         start_step = cursor_step if start_step is None else start_step
     elif start_step is None:
         start_step = 0
+    # A walk entering where the item's pending rejection re-enters is that
+    # rejection's re-run, whichever door started it (a person's reject, a gate
+    # reviewer's verdict, a held re-run's resume): its note is for that node.
+    rejected = db.read(lambda c: store.last_rejection(c, work_item_id)) if carried else None
+    if rejected is not None and rejected.get("node") == nodes[start_index].id:
+        carried.node = rejected["node"]
     # Record the chain as loaded before touching the filesystem: this is
     # bookkeeping about the item, not about the worktree, and a work item
     # whose worktree can never be created (bad repo, git failure) must still
@@ -3584,7 +3590,7 @@ async def run_once(
         bounced = await gates.bounce_on_feedback(db, work_item_id, nodes, i, policy)
         if bounced is not None:
             await _report_if_undelivered(db, work_item_id, carried)
-            i, carried = bounced[0], Steer(bounced[1], source="human")
+            i, carried = bounced[0], Steer(bounced[1], source="human", node=nodes[bounced[0]].id)
             step, preserve = 0, frozenset()
             continue
 
@@ -3814,6 +3820,9 @@ async def run_once(
                 carried = Steer(rewind["note"], source="human")
                 i, step, preserve = j, 0, frozenset()
                 continue
+        if carried.node == node.id:
+            # A rejection's note, unspent by the node it was for (Kraft-aio76).
+            await _report_if_undelivered(db, work_item_id, carried)
         i += 1
 
     # The whole chain ran to completion without any node's dispatch ever

@@ -274,10 +274,21 @@ class Steer:
     _JUDGE_EXEMPT = ("human", "gate_review")
 
     def __init__(
-        self, text: str | None = None, *, source: str = "human", to: dict[str, str] | None = None
+        self,
+        text: str | None = None,
+        *,
+        source: str = "human",
+        to: dict[str, str] | None = None,
+        node: str | None = None,
     ) -> None:
         self._text = text or None
         self.source = source
+        #: The node a rejection's note is for, the one the rejection re-enters
+        #: (`gate-decision-is-recorded-with-its-note`): unspent once that node
+        #: completes, it is reported undelivered rather than handed to whichever
+        #: agent runs next, which may then act on a request meant for another
+        #: node (Kraft-aio76). `None`: the next agent launch anywhere takes it.
+        self.node = node
         #: A steer addressed to tasks by path (`resuming.resume_steer`): each
         #: named task's launch takes its own text, once, and no other launch
         #: takes any (`steer-defaults-to-all-paused-agent-tasks`,

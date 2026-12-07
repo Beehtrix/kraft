@@ -1105,8 +1105,10 @@ origin: src/kraft/store/gates.py §approval_stands -- the re-run is new work und
 When a gate is approved or rejected, the system SHALL record a `gate_approved`
 or `gate_rejected` event naming the gate. A rejection SHALL carry the
 reviewer's note: one without a note SHALL be refused and SHALL leave the gate
-open, and the note SHALL reach the node the rejection re-enters.
-enforced-by: tests/api/test_gates.py::test_a_gate_approval_is_recorded_naming_its_gate, tests/api/test_gates.py::test_gate_reject_requires_note_and_re_runs_the_producer, tests/test_gates.py::test_reject_records_the_note_and_reopen_flips_the_row, tests/test_planning_chain.py::test_spec_gate_offers_the_document_then_reject_and_approve, tests/test_planning_chain.py::test_a_rejected_plan_rerun_is_framed_as_a_revision, tests/skills/test_gate_review.py::test_verdict_reenters_the_walk_at_the_right_node[reject-0]
+open, and the note SHALL reach the node the rejection re-enters. The note of a
+gate rejection, and of a gate's bounce on an unanswered must-fix, SHALL reach no
+agent of a later node.
+enforced-by: tests/executor/test_default_chain.py::test_a_rejection_note_reaches_only_the_node_it_re_enters[re-enters-a-node-with-no-agent], tests/executor/test_default_chain.py::test_a_rejection_note_reaches_only_the_node_it_re_enters[re-enters-a-node-with-an-agent], tests/executor/test_gates_feedback.py::test_a_bounce_note_reaches_no_agent_past_its_reject_target, tests/api/test_gates.py::test_a_gate_approval_is_recorded_naming_its_gate, tests/api/test_gates.py::test_gate_reject_requires_note_and_re_runs_the_producer, tests/test_gates.py::test_reject_records_the_note_and_reopen_flips_the_row, tests/test_planning_chain.py::test_spec_gate_offers_the_document_then_reject_and_approve, tests/test_planning_chain.py::test_a_rejected_plan_rerun_is_framed_as_a_revision, tests/skills/test_gate_review.py::test_verdict_reenters_the_walk_at_the_right_node[reject-0]
 origin: src/kraft/api/routes/gates.py §reject_gate -- carried from the retired legacy gate spec (the former `docs/intent/gates.md`, deleted): its approve, reject-note and note-as-steer requirements describe behaviour V1 kept, in legacy vocabulary.
 
 ## REQ gate-rejection-is-bounded-by-its-reject-loop

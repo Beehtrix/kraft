@@ -53,7 +53,9 @@ class Script:
     unplanned); a task id in `real` runs the real dispatch instead, and
     `effects[id]` is awaited with the work item's row before it answers. `log` is
     every `("start"|"end", id)` in the order it happened, `steers[id]` the
-    steer each launch was handed and `instructions[id]` its override. A
+    steer each launch was handed, `taken[id]` the note a scripted agent task
+    took from it after its effect, as the real dispatch takes it, and
+    `instructions[id]` its override. A
     scripted fix-loop task commits, as a real repair does, unless it is
     listed in `unchanged`."""
 
@@ -66,6 +68,7 @@ class Script:
         self.unchanged: set[str] = set()
         self.log: list[tuple[str, str]] = []
         self.steers: dict[str, list] = {}
+        self.taken: dict[str, list] = {}
         self.instructions: dict[str, list] = {}
         self.rounds: dict[str, list] = {}
 
@@ -87,6 +90,9 @@ class Script:
         else:
             if tid in self.effects:
                 await self.effects[tid](row_)
+            if task.task.kind.value == "agent":
+                steer = kw.get("steer")
+                self.taken.setdefault(tid, []).append(steer.take(task.path) if steer else None)
             await asyncio.sleep(self.delay.get(tid, 0))
             seq = self.plan.get(tid, ["done"])
             status = seq.pop(0) if len(seq) > 1 else seq[0]

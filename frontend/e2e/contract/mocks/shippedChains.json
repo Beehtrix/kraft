@@ -1326,7 +1326,7 @@
       "on_merge_rejected": null,
       "policy": null,
       "skippable": true,
-      "read_only": false,
+      "read_only": true,
       "icon": null,
       "runner": null
      },
