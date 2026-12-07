@@ -334,6 +334,33 @@ def last_rejection(conn: sqlite3.Connection, work_item_id: str) -> dict | None:
     return None
 
 
+def rejected_since_completed(conn: sqlite3.Connection, work_item_id: str, node_id: str) -> bool:
+    """Whether a gate rejection was recorded after `node_id` last completed:
+    the node runs again as that rejection's re-run, whichever gate rejected,
+    whichever node it re-entered at, and wherever the walk then stopped and
+    resumed.
+
+    Not `last_rejection`: entering any node spends that, so it is already gone
+    by the time a task of this node asks. A node that never completed answers
+    False, whatever was rejected before it first ran: a crash or pause inside
+    its first run is no rejection's re-run. A rejection whose re-run already
+    took this node through to completion counts none (Kraft-79qf5)."""
+    completed = conn.execute(
+        "SELECT MAX(seq) FROM events WHERE work_item_id = ? AND type = ? "
+        "AND json_extract(payload, '$.node_id') = ?",
+        (work_item_id, ChainEvent.NODE_COMPLETED, node_id),
+    ).fetchone()[0]
+    if completed is None:
+        return False
+    return (
+        conn.execute(
+            "SELECT 1 FROM events WHERE work_item_id = ? AND type = ? AND seq > ? LIMIT 1",
+            (work_item_id, GateEvent.REJECTED, completed),
+        ).fetchone()
+        is not None
+    )
+
+
 #: The events that name a gate in their `payload.gate`, and so are read only
 #: with one.
 _GATE_EVENTS = (

@@ -273,6 +273,16 @@ Every task takes these keys, then the keys of its kind. A task takes no
 | `execution` | `sequential` or `parallel` | no | `sequential` | For `kraft.verify_changed_test_scopes`: `sequential` runs the changed test scopes one after another, `parallel` starts all of them at once. |
 | `suite` | `targeted` or `full` | no | `targeted` | Only on `kraft.verify_changed_test_scopes`: `targeted` runs each scope's [`targeted_command`](/reference/configuration/repos#targeted_command) where it has one, and `full` always runs its `command`. _Added in 2.4_ |
 
+`kraft.mr_rebase` leaves a branch that is already pushed as it is, unless any
+gate rejection was recorded since its node last completed, whichever node the
+rejection sent the work back to. A final review rejected to `implementation` or
+`draft_merge_request` is one. Then it rebases the pushed branch onto the base
+branch too, so the gate and CI see the work on top of what landed meanwhile. A
+workspace item's member repositories aren't rebased this way.
+
+A commit a person pushed to the branch is never overwritten: the push refuses,
+and the item stops for you to pull it in.
+
 ### Forge task keys
 
 `kind: forge` is an action on GitHub or GitLab, resolved from the `forge` in the

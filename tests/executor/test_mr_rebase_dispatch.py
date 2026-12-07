@@ -15,12 +15,13 @@ tests/executor/test_default_chain.py's."""
 
 import pytest
 from support.dispatch import _dispatch_one
-from support.harness import NO_SETUP_LAUNCH, commit_all, entry_of, git
+from support.harness import IN_PLACE, NO_SETUP_LAUNCH, commit_all, entry_of, git
 
 from kraft import builtins as kraft_builtins
-from kraft import store
+from kraft import events, inplace, store
 from kraft.config import git_read
 from kraft.executor import dispatch
+from kraft.vocab import ChainEvent, GateEvent
 
 
 def _rebase_chain():
@@ -28,32 +29,89 @@ def _rebase_chain():
     return [{"id": "draft_merge_request", "kind": "exec", "steps": [{"id": "s", "tasks": [raw]}]}]
 
 
-async def test_a_pushed_branch_is_not_force_rewritten_on_re_entry(item_on, run_dirs, repo):
-    """`refresh_worktree_base`'s pushed-branch guard, reached for real through
-    this binding: `draft_merge_request` re-entered with its branch already on
-    origin (a rejected review walked back, or a crashed `open` retried) must
-    not force-rewrite history a reviewer may already be reading."""
-    it = await item_on(_rebase_chain(), repo=repo)
-    worktree = await kraft_builtins.ensure_worktree(
-        it.database,
-        run_dirs,
-        repo=str(repo),
-        work_item_id=it.id,
-        repo_entry=entry_of({"setup_command": ""}),
-    )
-    branch = store.branch_for(it.row())
+_COMPLETED = (ChainEvent.NODE_COMPLETED, {"node_id": "draft_merge_request"})
+_REJECTED = (
+    GateEvent.REJECTED,
+    {"gate": "final_review", "note": "rebase", "node": "implementation", "by": "human"},
+)
+_ANOTHER_COMPLETED = (ChainEvent.NODE_COMPLETED, {"node_id": "implementation"})
+
+
+async def _pushed_item(item_on, run_dirs, repo, in_place: bool):
+    """An item whose branch holds a commit of its own and is pushed to
+    origin, then origin's main moves on: `(item, folder, branch)`, the folder
+    `mr_rebase` runs in (the worktree, or in place the person's checkout, on
+    `main`)."""
     origin = run_dirs.base / "origin.git"
     git(repo, "init", "-q", "--bare", "-b", "main", str(origin))
     git(repo, "remote", "add", "origin", str(origin))
     git(repo, "push", "-q", "-u", "origin", "main")
-    git(worktree, "push", "-q", "-u", "origin", branch)
-    before = git_read(worktree, "rev-parse", "HEAD")
-    before_base_ref = it.row()["base_ref"]
-    # Origin's main moves again after the push -- something to rebase onto,
-    # if the guard did not stop it.
+    if in_place:
+        it = await item_on(_rebase_chain(), repo=repo, target=IN_PLACE)
+        await inplace.prepare(it.database, run_dirs, it.row(), base="main")
+        folder = repo
+        git(repo, "checkout", "-q", store.branch_for(it.row()))
+    else:
+        it = await item_on(_rebase_chain(), repo=repo)
+        folder = await kraft_builtins.ensure_worktree(
+            it.database,
+            run_dirs,
+            repo=str(repo),
+            work_item_id=it.id,
+            repo_entry=entry_of({"setup_command": ""}),
+        )
+    branch = store.branch_for(it.row())
+    (folder / "work.txt").write_text("the item's work\n")
+    commit_all(folder, "the item's work")
+    git(folder, "push", "-q", "origin", branch)
+    # Origin's main moves on after the push: something to rebase onto, if the
+    # guard does not stop it. Pushed from a branch of its own, so the person's
+    # `main` stays where it was.
+    git(repo, "checkout", "-q", "-b", "upstream", "main")
     (repo / "moved.txt").write_text("moved on\n")
     commit_all(repo, "moved on")
-    git(repo, "push", "-q", "origin", "main")
+    git(repo, "push", "-q", "origin", "upstream:main")
+    git(repo, "checkout", "-q", "main")
+    git(repo, "branch", "-q", "-D", "upstream")
+    return it, folder, branch
+
+
+@pytest.mark.parametrize(
+    ("history", "in_place", "rebased"),
+    [
+        ((), False, False),
+        ((_REJECTED,), False, False),
+        ((_COMPLETED, _REJECTED), False, True),
+        ((_COMPLETED, _REJECTED, _ANOTHER_COMPLETED), False, True),
+        ((_COMPLETED, _REJECTED, _COMPLETED), False, False),
+        ((_COMPLETED, _REJECTED), True, True),
+    ],
+    ids=[
+        "crashed-retry",
+        "never-completed-after-an-earlier-rejection",
+        "after-a-gate-rejection",
+        "another-node-completed-since",
+        "rejection-already-run",
+        "in-place-after-a-gate-rejection",
+    ],
+)
+async def test_a_pushed_branch_is_rebased_on_re_entry_only_after_a_gate_rejection(
+    item_on, run_dirs, repo, history, in_place, rebased
+):
+    """`refresh_worktree_base`'s pushed-branch guard, reached for real through
+    this binding. `draft_merge_request` re-entered with its branch already on
+    origin after any gate rejection since the node last completed (a rejected
+    review walking back, whichever node it re-entered at) rebases onto origin's
+    moved main, in place too, and persists it as `base_ref` (Kraft-79qf5);
+    `_push`'s lease guards a person's commits. With no such rejection it does
+    not force-rewrite the branch: a crashed `open` retried, a node that never
+    completed (its first run crashed after the push), or a rejection whose
+    re-run already went through."""
+    it, folder, branch = await _pushed_item(item_on, run_dirs, repo, in_place)
+    before = git_read(repo, "rev-parse", branch)
+    before_base_ref = it.row()["base_ref"]
+    for kind, payload in history:
+        await it.database.write(lambda c, k=kind, p=payload: events.append(c, it.id, k, p))
 
     node = it.chain.chain.nodes[0]
     status = await dispatch.dispatch_node(
@@ -62,13 +120,20 @@ async def test_a_pushed_branch_is_not_force_rewritten_on_re_entry(item_on, run_d
         node.steps[0].tasks[0],
         node,
         it.row(),
-        worktree,
+        folder,
         launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "done"
-    assert git_read(worktree, "rev-parse", "HEAD") == before
-    assert it.row()["base_ref"] == before_base_ref
+    main = git_read(repo, "rev-parse", "refs/remotes/origin/main")
+    if rebased:
+        assert git_read(repo, "rev-parse", f"{branch}~1") == main
+        assert git_read(repo, "log", "-1", "--format=%s", branch) == "the item's work"
+        assert git_read(repo, "show", f"{branch}:work.txt") == "the item's work"
+        assert it.row()["base_ref"] == main
+    else:
+        assert git_read(repo, "rev-parse", branch) == before
+        assert it.row()["base_ref"] == before_base_ref
 
 
 @pytest.mark.parametrize(
