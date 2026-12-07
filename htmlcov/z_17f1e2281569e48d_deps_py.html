@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_17f1e2281569e48d_item_ids_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-07 10:47 +0000
+            created at 2026-12-07 11:20 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -1531,13 +1531,16 @@
     <p class="run run2"><span class="n"><a id="t1449" href="#t1449">1449</a></span><span class="t">        <span class="nam">repositories</span><span class="op">=</span><span class="op">{</span><span class="nam">r</span><span class="op">.</span><span class="nam">id</span><span class="op">:</span> <span class="nam">r</span> <span class="key">for</span> <span class="nam">r</span> <span class="key">in</span> <span class="nam">repos</span> <span class="key">if</span> <span class="nam">r</span><span class="op">.</span><span class="nam">id</span><span class="op">}</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1450" href="#t1450">1450</a></span><span class="t">        <span class="nam">library_steering</span><span class="op">=</span><span class="nam">steering</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1451" href="#t1451">1451</a></span><span class="t">        <span class="nam">chain_revision_digest</span><span class="op">=</span><span class="nam">functools</span><span class="op">.</span><span class="nam">partial</span><span class="op">(</span><span class="nam">digest</span><span class="op">,</span> <span class="nam">repo_id</span><span class="op">=</span><span class="nam">repo_id</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1452" href="#t1452">1452</a></span><span class="t">        <span class="nam">item_repo_id</span><span class="op">=</span><span class="nam">repo_id</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1453" href="#t1453">1453</a></span><span class="t">        <span class="nam">forges</span><span class="op">=</span><span class="nam">functools</span><span class="op">.</span><span class="nam">partial</span><span class="op">(</span><span class="nam">forges_now</span><span class="op">,</span> <span class="nam">st</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1454" href="#t1454">1454</a></span><span class="t">        <span class="nam">outputs_max_bytes</span><span class="op">=</span><span class="nam">outputs_max_bytes</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1455" href="#t1455">1455</a></span><span class="t">        <span class="nam">max_slices</span><span class="op">=</span><span class="nam">max_slices</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1456" href="#t1456">1456</a></span><span class="t">        <span class="nam">slice_room</span><span class="op">=</span><span class="nam">functools</span><span class="op">.</span><span class="nam">partial</span><span class="op">(</span><span class="nam">storage</span><span class="op">.</span><span class="nam">room_for</span><span class="op">,</span> <span class="nam">st</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1457" href="#t1457">1457</a></span><span class="t">        <span class="nam">budget</span><span class="op">=</span><span class="nam">instance_budget</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1458" href="#t1458">1458</a></span><span class="t">    <span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1452" href="#t1452">1452</a></span><span class="t">        <span class="nam">rebase_conflict_handler</span><span class="op">=</span><span class="nam">functools</span><span class="op">.</span><span class="nam">partial</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1453" href="#t1453">1453</a></span><span class="t">            <span class="nam">revision</span><span class="op">.</span><span class="nam">rebase_conflict_handler</span><span class="op">,</span> <span class="nam">getattr</span><span class="op">(</span><span class="nam">st</span><span class="op">,</span> <span class="str">&quot;library&quot;</span><span class="op">,</span> <span class="key">None</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1454" href="#t1454">1454</a></span><span class="t">        <span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1455" href="#t1455">1455</a></span><span class="t">        <span class="nam">item_repo_id</span><span class="op">=</span><span class="nam">repo_id</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1456" href="#t1456">1456</a></span><span class="t">        <span class="nam">forges</span><span class="op">=</span><span class="nam">functools</span><span class="op">.</span><span class="nam">partial</span><span class="op">(</span><span class="nam">forges_now</span><span class="op">,</span> <span class="nam">st</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1457" href="#t1457">1457</a></span><span class="t">        <span class="nam">outputs_max_bytes</span><span class="op">=</span><span class="nam">outputs_max_bytes</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1458" href="#t1458">1458</a></span><span class="t">        <span class="nam">max_slices</span><span class="op">=</span><span class="nam">max_slices</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1459" href="#t1459">1459</a></span><span class="t">        <span class="nam">slice_room</span><span class="op">=</span><span class="nam">functools</span><span class="op">.</span><span class="nam">partial</span><span class="op">(</span><span class="nam">storage</span><span class="op">.</span><span class="nam">room_for</span><span class="op">,</span> <span class="nam">st</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1460" href="#t1460">1460</a></span><span class="t">        <span class="nam">budget</span><span class="op">=</span><span class="nam">instance_budget</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1461" href="#t1461">1461</a></span><span class="t">    <span class="op">)</span>&nbsp;</span><span class="r"></span></p>
 </main>
 <footer>
     <div class="content">
@@ -1547,7 +1550,7 @@
             <a class="nav" href="z_17f1e2281569e48d_item_ids_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-07 10:47 +0000
+            created at 2026-12-07 11:20 +0000
         </p>
     </div>
 </footer>
