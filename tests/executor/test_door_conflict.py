@@ -555,6 +555,12 @@ _SPLIT = {"resolved": ["repos/pkg/calc.py"], "unresolved": ["repos/pkg/notes.txt
         ("resume", _HANDLER, "leaves-the-root-off-its-branch", _STOPPED, _BOTH),
         ("resume", _HANDLER, "leaves-the-roots-index-locked", _STOPPED, _BOTH),
         ("resume", _HANDLER, "asks", _STOPPED, "question"),
+        # Kraft-ite53: a retry's forced rebase of a pushed member conflicts at
+        # the door, before the walk.
+        ("forced-retry", _HANDLER, "resolves", _SPAN[1:], None),
+        ("forced-retry", {}, "resolves", _ITSELF, None),
+        ("forced-retry:after", {}, "resolves", _ITSELF[:3], "gate"),
+        ("forced-retry", {}, None, [], _BOTH),
     ],
     ids=[
         "a-declared-handler",
@@ -573,6 +579,10 @@ _SPLIT = {"resolved": ["repos/pkg/calc.py"], "unresolved": ["repos/pkg/notes.txt
         "the-root-left-off-its-branch",
         "the-repoint-did-not-land",
         "the-handler-asks",
+        "a-forced-retry-to-a-declared-handler",
+        "a-forced-retry-to-the-lent-resolver",
+        "a-forced-retry-at-a-gate",
+        "a-forced-retry-with-no-handler",
     ],
 )
 async def test_a_workspace_members_conflict_goes_to_the_nodes_handler(
@@ -585,12 +595,29 @@ async def test_a_workspace_members_conflict_goes_to_the_nodes_handler(
     with every commit the item had there: then the root is repointed at the
     member's rebased head and the span restarts, and `base_ref`, the root's,
     stays. Otherwise the item stops naming the member, its base and its files,
-    or with the handler's question."""
-    it, member = await _workspace_at(database, run_dirs, tmp_path, fields)
+    or with the handler's question.
+
+    Kraft-ite53: a retry's forced rebase reaches a pushed member before the
+    walk, and its conflict goes to the same handler; at a gate, to the node
+    before it, as a root conflict's does."""
+    forced, door = door.startswith("forced-"), door.removeprefix("forced-")
+    after = ("after",) if door.endswith(":after") else ()
+    it, member = await _workspace_at(database, run_dirs, tmp_path, fields, gates=after)
     branch = store.branch_for(it.row())
     base_ref = it.row()["base_ref"]
-    effect, reports = _IN_THE_MEMBER[handler]
+    effect, reports = _IN_THE_MEMBER[handler] if handler else (None, None)
     pointers = []
+    conflict = None
+    if forced:
+        # Pushed: only a forced rebase reaches the member's branch.
+        git(member, "update-ref", f"refs/remotes/origin/{branch}", "HEAD")
+        with pytest.raises(_builtins.RebaseConflict) as raised:
+            await _builtins.rebase_with_members(
+                database, run_dirs, it.row(), it.worktree, it.repo, branch,
+                base="main", remaining=lambda: 60, members=True, force=True,
+            )  # fmt: skip
+        conflict = raised.value
+        assert (conflict.member, conflict.base) == ("repos/pkg", "develop")
 
     async def sync(row):
         # `mr_rebase`'s own member pass: a real conflict the first time,
@@ -612,35 +639,40 @@ async def test_a_workspace_members_conflict_goes_to_the_nodes_handler(
         it,
         door,
         steer="mind the auth",
-        resolver=_RESOLVER,
-        conflict=None,
+        resolver=_RESOLVER if handler else None,
+        conflict=conflict,
         repositories=repositories(tmp_path, "pkg"),
     )
 
     status = "completed" if stop is None else "needs_human"
-    assert (ended, it.status()) == (status, status)
+    assert (ended, it.status()) == ("awaiting_gate" if after else status, status)
     assert script.calls == calls
-    note = script.steers["resolve"][0].take()
-    assert "workspace member repos/pkg, not in the root" in note
-    assert f"checked out at {member} on branch {branch}" in note
-    assert "own base origin/develop" in note
-    assert "in the member: calc.py, notes.txt" in note
-    # What landed on the member's own base, read in the member.
-    assert "the member's develop moves" in note
-    # A retry's steer is for the node it retried, never the lent resolver's.
-    assert ("mind the auth" in note) == (door == "resume")
+    lent = "on_base_changed" not in fields
+    if handler:
+        note = script.steers["resolve"][0].take()
+        assert "workspace member repos/pkg, not in the root" in note
+        assert f"checked out at {member} on branch {branch}" in note
+        assert "own base origin/develop" in note
+        assert "in the member: calc.py, notes.txt" in note
+        # What landed on the member's own base, read in the member.
+        assert "the member's develop moves" in note
+        # A retry's steer is for the node it retried, never the lent resolver's.
+        assert ("mind the auth" in note) == (not lent and not after)
     assert it.row()["base_ref"] == base_ref
-    if stop is None:
+    if stop in (None, "gate"):
         [resolved] = it.events("rebase_conflict_resolved")
         assert resolved["payload"] == {
             "node_id": "rebase",
             "files": ["repos/pkg/calc.py", "repos/pkg/notes.txt"],
-            "lent": door == "retry",
+            "lent": lent,
             "member": "repos/pkg",
         }
         # Repointed by the resolution, before the restart's own member pass.
-        assert pointers[1] == git_read(member, "rev-parse", "HEAD")
+        assert pointers[-1] == git_read(member, "rev-parse", "HEAD")
+        assert git_read(it.worktree, "rev-parse", "HEAD:repos/pkg") == pointers[-1]
         assert git(it.worktree, "status", "--porcelain") == ""
+        # Borrowed at a gate, which asks again once its node reran.
+        assert gates.pending_gate(it.database, it.id) == ("after" if after else None)
         return
     assert not it.events("rebase_conflict_resolved")
     payload = it.events("work_item_needs_human")[-1]["payload"]
@@ -652,7 +684,7 @@ async def test_a_workspace_members_conflict_goes_to_the_nodes_handler(
     assert "in repos/pkg onto origin/develop" in payload["reason"]
     assert payload["facts"] == stop
     assert it.row()["stop_kind"] == "conflict"
-    # ...which waits on the row when the lent resolver stops.
+    # ...which waits on the row when the lent resolver stops, or none ran.
     assert (it.row()["pending_steer_context"] == "mind the auth") == (door == "retry")
 
 
