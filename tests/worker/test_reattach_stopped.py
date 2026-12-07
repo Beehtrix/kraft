@@ -67,8 +67,13 @@ async def test_an_adopted_session_a_person_stopped_is_killed_if_it_ignores_the_i
     session then gets `run_task`'s SIGTERM and SIGKILL; an adopted one gets
     the same from `_adopt`, or one that ignores SIGINT keeps the worktree, and
     every door waiting for its exit, until it ends by itself. Not a remote
-    one: its pid is the stand-in, alive until the result is delivered."""
-    with _child(["sh", "-c", "trap '' INT; sleep 60"]) as (proc, pst):
+    one: its pid is the stand-in, alive until the result is delivered.
+
+    The SIGINT waits for the shell's word that its trap is set: one that
+    lands first kills the shell, and the remote row's adoption ends with it."""
+    argv = ["sh", "-c", "trap '' INT; echo trapped; sleep 60"]
+    with _child(argv, stdout=subprocess.PIPE, text=True) as (proc, pst):
+        assert proc.stdout.readline() == "trapped\n"
         await item.session("s1", IMPLEMENT, running=(proc.pid, pst))
         await database.write(
             lambda c: c.execute("UPDATE worker_sessions SET runner = ? WHERE id = 's1'", (runner,))

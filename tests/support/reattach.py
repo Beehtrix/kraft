@@ -37,8 +37,9 @@ def _child(argv, **popen):
     try:
         yield proc, psutil.Process(proc.pid).create_time()
     finally:
-        if proc.stdin:
-            proc.stdin.close()
+        for pipe in (proc.stdin, proc.stdout):
+            if pipe:
+                pipe.close()
         proc.wait()
 
 
