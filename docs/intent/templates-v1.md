@@ -903,7 +903,7 @@ origin: src/kraft/api/routes/lifecycle.py §_claim_closing_the_gate
 
 IF a retry closes the gate between a person's approval being checked and being
 written, THEN the system SHALL refuse the approval and SHALL NOT record it.
-enforced-by: tests/api/test_gates.py::test_a_decision_a_retry_overtook_is_refused[approve]
+enforced-by: tests/api/test_gates.py::test_a_decision_a_retry_overtook_is_refused[approve-while-its-walk-is-cancelled]
 origin: src/kraft/api/routes/gates.py §approve_gate
 
 ## REQ a-rejection-a-retry-overtook-is-refused
@@ -911,8 +911,16 @@ origin: src/kraft/api/routes/gates.py §approve_gate
 IF a retry closes the gate between a person's rejection being checked and being
 written, THEN the system SHALL refuse the rejection, SHALL NOT record it, and
 SHALL NOT count it against the gate's reject loop.
-enforced-by: tests/api/test_gates.py::test_a_decision_a_retry_overtook_is_refused[reject]
+enforced-by: tests/api/test_gates.py::test_a_decision_a_retry_overtook_is_refused[reject-while-its-walk-is-cancelled]
 origin: src/kraft/executor/gates.py §apply_rejection
+
+## REQ a-gate-decision-never-pauses-a-retrys-re-run
+
+IF a retry closes the gate before a person's approval or rejection pauses the
+gate's live sessions, THEN the system SHALL refuse the decision, SHALL leave
+the item's status as the retry left it, and SHALL still stop those sessions.
+enforced-by: tests/api/test_gates.py::test_a_decision_a_retry_overtook_is_refused[approve-while-its-sessions-pause], tests/api/test_gates.py::test_a_decision_a_retry_overtook_is_refused[reject-while-its-sessions-pause]
+origin: src/kraft/api/routes/lifecycle.py §_stop_live_sessions
 
 ## REQ retry-overrides-are-policy-bounded
 

@@ -741,39 +741,58 @@ def test_a_gate_decision_records_its_caller(client, repo, verb, headers, by):
     assert evts[-1]["payload"]["by"] == by
 
 
+@pytest.mark.parametrize("window", ["while-its-sessions-pause", "while-its-walk-is-cancelled"])
 @pytest.mark.parametrize(
     ("verb", "body", "decided"),
     [("approve", None, "gate_approved"), ("reject", {"note": "redo it"}, "gate_rejected")],
     ids=["approve", "reject"],
 )
-def test_a_decision_a_retry_overtook_is_refused(client, repo, monkeypatch, verb, body, decided):
-    """The door checks the gate is pending, then cancels a live walk (the
-    gate's agent review) before it writes. A retry may claim the item once
-    that walk is gone, closing the gate (`gate_superseded`): the decision must
-    not land over the re-run, nor a rejection count against its cap, so the
-    write checks the gate again."""
+def test_a_decision_a_retry_overtook_is_refused(
+    client, repo, monkeypatch, verb, body, decided, window
+):
+    """The door checks the gate is pending, then pauses the gate's live
+    sessions and cancels its live walk (its agent review) before it writes. A
+    retry may claim the item in either await, closing the gate
+    (`gate_superseded`): the decision must not land over the re-run, nor a
+    rejection count against its cap, nor the pause leave the re-run `paused`."""
     from support.skip import _at_spec_approval
 
     from kraft.api import deps
     from kraft.api.routes.lifecycle import _claim_closing_the_gate
 
     wid = _at_spec_approval(client, repo)
-    db = client.app.state.db
-    walk = {"live": True}
+    db, real_write = client.app.state.db, client.app.state.db.write
+    walk, terminated = {"live": window == "while-its-walk-is-cancelled"}, []
 
-    async def a_retry_claims_once_it_is_cancelled(app, item, timeout):
-        walk["live"] = False
+    async def a_retry_claims():
         # Its claim, closing the gate; its walk is not spawned yet (it refreshes the base first).
-        assert await db.write(lambda c: _claim_closing_the_gate(c, item, None))
+        assert await real_write(lambda c: _claim_closing_the_gate(c, wid, None))
 
+    async def claim_queued_ahead_of(fn):  # the door's first write is its pause
+        monkeypatch.setattr(db, "write", real_write)
+        await a_retry_claims()
+        return await real_write(fn)
+
+    async def cancelled(app, item, timeout):
+        walk["live"] = False
+        await a_retry_claims()
+
+    if window == "while-its-sessions-pause":
+        _create_running_session(wid, "r1", "spec_approval", pid=4242)
+        monkeypatch.setattr(db, "write", claim_queued_ahead_of)
     monkeypatch.setattr(deps, "task_is_live", lambda app, item: walk["live"])
-    monkeypatch.setattr(deps, "cancel", a_retry_claims_once_it_is_cancelled)
+    monkeypatch.setattr(deps, "cancel", cancelled)
+    monkeypatch.setattr(
+        "kraft.api.routes.lifecycle._terminate", lambda pid, **_: terminated.append(pid)
+    )
 
     r = client.post(f"/api/work-items/{wid}/gates/spec_approval/{verb}", json=body)
 
     assert r.status_code == 409 and "is not pending" in r.text
     types = [e["type"] for e in client.get(f"/api/work-items/{wid}/events").json()]
-    assert decided not in types
+    assert decided not in types and "pause_requested" not in types
+    stopped = ([4242], True) if window == "while-its-sessions-pause" else ([], False)
+    assert (terminated, "worker_session_paused" in types) == stopped
     key = store.reject_loop_key("spec_approval")
     assert client.portal.call(lambda: db.read(lambda c: store.read_counter(c, wid, key))) is None
     # The retry's claim stands: the refused decision stopped nothing it did not own.

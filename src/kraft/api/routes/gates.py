@@ -353,7 +353,7 @@ async def approve_gate(wid: str, gate: str, request: Request, body: GateApprove 
     # restart leaves the row, not the task), and that agent is still writing
     # in the worktree the approved walk is about to launch into. A no-op
     # returning [] when nothing is running, which is most of the time.
-    stopped = await _stop_live_sessions(st, wid)
+    stopped = await _stop_live_sessions(st, wid, gate=gate)
     if deps.task_is_live(request.app, wid):
         await deps.cancel(request.app, wid, timeout=deps.CANCEL_TIMEOUT)
     # The head this approval lets merge (`kraft.reviewed_head`), None unless
@@ -500,7 +500,7 @@ async def reject_gate(wid: str, gate: str, body: GateReject, request: Request):
     # Same reasoning, and same ordering, as approve_gate above: the review
     # this decision outranks is stopped instead of locking the human out for
     # its duration, and both refusals above run before any of it.
-    await _stop_live_sessions(st, wid)
+    await _stop_live_sessions(st, wid, gate=gate)
     if deps.task_is_live(request.app, wid):
         await deps.cancel(request.app, wid, timeout=deps.CANCEL_TIMEOUT)
 
