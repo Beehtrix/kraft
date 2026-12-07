@@ -304,6 +304,12 @@ class Steer:
         #: `steer-can-address-paused-agent-tasks-individually`). `None` is the
         #: unaddressed note the first agent launch takes.
         self._to = dict(to) if to else None
+        #: Nodes whose launches never take this note: the ones a retry at a
+        #: gate reruns ahead of that gate for its rebase conflict (Kraft-np3sh).
+        #: The note is for the gate and the work after it, where the retry
+        #: route checked it could land, so it is still there to report
+        #: undelivered when the gate asks again.
+        self.withheld: frozenset[str] = frozenset()
 
     @property
     def targeted(self) -> bool:
@@ -338,7 +344,10 @@ class Steer:
         """The note for the launch of `path`. An addressed steer answers only a
         task it names; asked with no path, it gives up everything still
         undelivered (what `walk._report_if_undelivered` reports): one text
-        every task was given as itself, different ones by task."""
+        every task was given as itself, different ones by task. A task of a
+        node it is `withheld` from gets nothing."""
+        if path is not None and self.withholds(path.split(".", 1)[0]):
+            return None
         if self._to is not None:
             if path is not None:
                 return self._to.pop(path, None)
@@ -348,6 +357,10 @@ class Steer:
             return "\n".join(f"{p}: {t}" for p, t in left.items()) or None
         text, self._text = self._text, None
         return text
+
+    def withholds(self, node_id: str) -> bool:
+        """Whether a launch in `node_id` must not take this note (`withheld`)."""
+        return node_id in self.withheld
 
     def __bool__(self) -> bool:
         return bool(self._to) if self._to is not None else self._text is not None

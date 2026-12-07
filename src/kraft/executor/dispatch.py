@@ -3266,7 +3266,7 @@ async def run_recovery(
     seeded = prompts.seeded_findings_note(found) if found else None
     note = f"{note}\n{prompts.SUGGEST_ACTION}"
     context = f"{note}\n\n{seeded}" if seeded else note
-    if steer is not None and steer and not steer.targeted:
+    if steer is not None and steer and not steer.targeted and not steer.withholds(node.id):
         # A steer addressed to tasks by path is theirs, never a repair's.
         # `.take()` because the incoming note is folded into the one replacing
         # it -- leaving it undelivered here would deliver it twice

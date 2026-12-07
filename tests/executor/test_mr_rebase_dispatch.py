@@ -193,3 +193,26 @@ async def test_an_in_place_rebase_that_clashes_is_a_checkout_stop(item_on, monke
     stop = it.events("work_item_needs_human")[-1]["payload"]
     assert (stop["kind"], stop["facts"]) == ("checkout", {"paths": ["f"], "stash": "5ca1ab1e"})
     assert [s["status"] for s in it.sessions()] == ["config_error"]
+
+
+async def test_a_retrys_forced_refresh_rebases_the_pushed_branch(item_on, run_dirs, repo):
+    """Kraft-fa14l: the retry door's `refresh_base(..., force=True)`, for a
+    conflict stop the walk would lend the resolver, rebases a branch already
+    pushed onto origin's moved main, for real; the unforced refresh skips it."""
+    from types import SimpleNamespace
+
+    from kraft.api.routes import lifecycle
+
+    it, folder, branch = await _pushed_item(item_on, run_dirs, repo, in_place=False)
+    state = SimpleNamespace(db=it.database, run_dirs=run_dirs, tasks={}, policy=None)
+    request = SimpleNamespace(app=SimpleNamespace(state=state))
+    before = git_read(repo, "rev-parse", branch)
+    node = "draft_merge_request"
+
+    assert await lifecycle.refresh_base(request, it.id, it.row(), node) is None
+    assert git_read(repo, "rev-parse", branch) == before
+    main = await lifecycle.refresh_base(request, it.id, it.row(), node, force=True)
+
+    assert main == git_read(repo, "rev-parse", "refs/remotes/origin/main")
+    assert git_read(repo, "rev-parse", f"{branch}~1") == main
+    assert git_read(repo, "show", f"{branch}:work.txt") == "the item's work"

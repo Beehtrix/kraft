@@ -1799,6 +1799,7 @@ async def refresh_base(
     node_id: str | None,
     *,
     stopped: str = _STOPPED_DURING_REFRESH,
+    force: bool = False,
 ) -> str | None:
     """`builtins_mod.refresh_worktree_base` for `wid`'s worktree, run as the
     item's own task (`deps.run_stoppable`) under the tightest time cap its item
@@ -1807,7 +1808,8 @@ async def refresh_base(
     request forever. Answers 409 when the item was paused or ended meanwhile -- a stop
     that landed between the claim and here is not a reason to rebase. An
     in-place item goes through `inplace.rebase`, which waits a stop out
-    rather than kill git in the person's checkout.
+    rather than kill git in the person's checkout. `force` rebases a branch
+    already pushed too (`refresh_worktree_base`'s own `force`).
 
     None, and nothing rebased, for a slice's child and for a parent whose group
     is unjoined: their base never moves, since the fork commit is what the
@@ -1836,10 +1838,15 @@ async def refresh_base(
     # No await between this read and the spawn: a stop from here on finds the task.
     active()
     rebasing = (
-        inplace.rebase(st.run_dirs, row, base=base, timeout=timeout)
+        inplace.rebase(st.run_dirs, row, base=base, force=force, timeout=timeout)
         if inplace.is_in_place(row)
         else builtins_mod.refresh_worktree_base(
-            st.run_dirs.worktrees / wid, repo, store.branch_for(row), base=base, timeout=timeout
+            st.run_dirs.worktrees / wid,
+            repo,
+            store.branch_for(row),
+            base=base,
+            force=force,
+            timeout=timeout,
         )
     )
     try:
@@ -2264,15 +2271,21 @@ async def _retry(wid: str, body: Retry, request: Request):
         # Not item_folder: an in-place item is never sandboxed, and
         # `refresh_base` rebases it through `inplace.rebase`.
         worktree = st.run_dirs.worktrees / wid
-        conflict = None
+        conflict, force = None, False
         try:
             # The refresh runs host git in the worktree and its members (Kraft-ju36l).
             stops.refuse_planted_repos(row, deps.launch(st, row["repo"]), worktree)
+            # A conflict stop is the branch's to rebase, pushed or not, where
+            # the walk will lend it the library's resolver (Kraft-fa14l): never
+            # past a final review, whose approval would stand over the result.
+            force = row["stop_kind"] == StopKind.CONFLICT and walk.lends_resolver(
+                row, node_id, deps.launch(st, row["repo"])
+            )
             # Left to a node that rebases itself (`walk.rebases_itself`).
             new_base = (
                 None
                 if walk.rebases_itself(row, node_id)
-                else await refresh_base(request, wid, row, node_id)
+                else await refresh_base(request, wid, row, node_id, force=force)
             )
         except builtins_mod.RebaseConflict as exc:
             # The retry still forks; the walk hands the conflict to the
@@ -2312,7 +2325,18 @@ async def _retry(wid: str, body: Retry, request: Request):
                     node_id=node_id,
                 )
             )
-            await st.db.write(lambda c: store.set_base_ref(c, wid, new_base))
+
+            def moved(c) -> None:
+                store.set_base_ref(c, wid, new_base)
+                if force and walk.restarts_on_base_change(row, node_id):
+                    # The move the node's own forced rebase would have made:
+                    # held for it, so its walk still restarts the span its
+                    # `on_base_changed` names, as it would have (R11E-06). A
+                    # gate has none: it asks again, on the moved branch.
+                    before = {"node_id": node_id, "before": row["base_ref"] or ""}
+                    events.append(c, wid, ChainEvent.BASE_MOVE_HELD, before, node_id=node_id)
+
+            await st.db.write(moved)
 
         # Computed ahead of `spawn`, which only schedules the walk task: a
         # session for it may or may not exist by the time this request

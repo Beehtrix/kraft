@@ -14,6 +14,7 @@ from support.base_change import (
     _upstream_moves,
     _with_handler,
 )
+from support.frozen import v1_frozen
 from support.harness import NO_SETUP, commit_all, git, v1_node, write
 from support.item_walk import approve
 
@@ -58,6 +59,10 @@ _ITSELF = ["resolve", "sync", "open", "publish"]
         # The shipped task itself, on the fake agent, which replays the rebase
         # its note names.
         ("retry", {}, "shipped", _ITSELF, "awaiting_gate", []),
+        # Kraft-np3sh: a gate has no `on_conflict`, so the node before it takes
+        # the library's, reruns, and the retried gate asks again; an approved
+        # gate between them saw the code the resolver changed.
+        ("retry:after", {}, _RESOLVER, _ITSELF[:3], "awaiting_gate", ["after", "mid"]),
     ],
     ids=[
         "retry",
@@ -65,6 +70,7 @@ _ITSELF = ["resolve", "sync", "open", "publish"]
         "retry-takes-the-librarys-resolver",
         "retry-restarts-the-declared-span",
         "retry-runs-the-shipped-resolver",
+        "a-retry-at-a-gate",
     ],
 )
 async def test_a_conflict_at_the_door_goes_to_the_nodes_handler(
@@ -76,9 +82,14 @@ async def test_a_conflict_at_the_door_goes_to_the_nodes_handler(
     retry at a node that declares none hands it to the library's resolver at
     the path a declared one takes, and reruns that node, or the span it
     declares, on the new base
-    (`a-retry-hands-its-conflict-to-the-library-resolver`)."""
-    it = await item_on(_reviewed(**fields), "rebase")
+    (`a-retry-hands-its-conflict-to-the-library-resolver`). A retry at a gate
+    hands it to the node before the gate."""
+    gated = door == "retry:after"
+    it = await item_on(_after_rebase(_reviewed(**fields), *("mid", "after") * gated), "rebase")
     await approve(it, "review")
+    if gated:
+        await approve(it, "mid")
+        await approve(it, "after")
     await _prepared(it)
     sha = await _upstream_moves(it)
 
@@ -103,43 +114,72 @@ async def test_a_conflict_at_the_door_goes_to_the_nodes_handler(
     assert [e["payload"]["gate"] for e in it.events("gate_reopened")] == reopened
     # Only the resolver is a real launch here: the shipped task ran as itself.
     assert len(fake_agent.prompts()) == (1 if "resolve" in script.real else 0)
+    if gated:
+        # The gate between asks first; the retried one asks after it.
+        assert it.events("gate_requested")[-1]["payload"]["gate"] == "mid"
+
+
+def _after_rebase(nodes, *gates):
+    """`nodes` with the gates `gates` straight after `rebase`."""
+    at = next(i for i, n in enumerate(nodes) if n["id"] == "rebase") + 1
+    return [*nodes[:at], *(v1_node(g, "gate") for g in gates), *nodes[at:]]
+
+
+def _sliced(_final):
+    """`plan`, a slice group, then the gate `after` and a final review."""
+    body = v1_node("implementation", tasks=[_sub("implement")])
+    group = {"id": "slices", "kind": "group", "nodes": [body], "unforked": ["implementation"]}
+    plan = v1_node("plan", tasks=[_sub("plan")])
+    return v1_frozen([plan, group, v1_node("after", "gate"), _FINAL])
+
+
+def _final_between(final):
+    """`verify`, the gate `review` (final when `final`), then the gate `after`."""
+    verify, review, rebase, publish = _gated()
+    return [verify, {**review, "chain_finalized": final}, v1_node("after", "gate"), rebase, publish]
 
 
 @pytest.mark.parametrize(
-    ("door", "resolver", "final"),
+    ("door", "resolver", "final", "chain"),
     [
-        ("resume", _RESOLVER, False),
-        ("retry", None, False),
-        ("retry", _RESOLVER, True),
-        ("retry", _RESOLVER, False),
-        ("retry:review", _RESOLVER, False),
-        ("escalated", _RESOLVER, False),
+        ("resume", _RESOLVER, False, None),
+        ("retry", None, False, None),
+        ("retry", _RESOLVER, True, None),
+        ("retry", _RESOLVER, False, None),
+        ("escalated", _RESOLVER, False, None),
+        ("retry:after", _RESOLVER, False, _sliced),
+        ("retry:after", _RESOLVER, True, _final_between),
+        ("retry:after", None, False, _final_between),
     ],
     ids=[
         "a-resume",
         "a-retry-with-no-resolver",
         "a-retry-past-the-final-gate",
         "a-retry-after-a-gate-with-no-final-review-ahead",
-        "a-retry-at-a-gate",
         "an-escalations-own-retry",
+        "a-retry-at-a-gate-after-a-slice-group",
+        "a-retry-at-a-gate-past-the-final-gate",
+        "a-retry-at-a-gate-with-no-resolver",
     ],
 )
 async def test_a_conflict_at_the_door_with_no_handler_stops_for_a_human(
-    item_on, script, door, resolver, final
+    item_on, script, door, resolver, final, chain
 ):
     """`rebase-conflict-requires-explicit-handler`, at the door: nothing runs,
     the stop names the conflict, and the steer the door carried waits on the
     row for the next attempt. Only a retry takes the library's resolver, and
     not with none to take, nor past a `chain_finalized` gate, whose approval
     would let what the resolver wrote reach the merge unseen, nor after a
-    gate with no final review ahead to show it to a person, nor at a gate,
-    which has no `on_conflict` for it to stand in, nor an escalation's own
-    retry, which no person may be behind.
+    gate with no final review ahead to show it to a person, nor an
+    escalation's own retry, which no person may be behind. At a gate it goes
+    to the node before it (Kraft-np3sh), but not to a slice group, whose rerun
+    would be every slice's, nor past a `chain_finalized` gate between them.
 
     B7: no handler clears anything, so a real two-file conflict names both
     files `unresolved` and none `resolved`."""
     verify, review, rebase, publish = _gated()
-    it = await item_on([verify, {**review, "chain_finalized": final}, rebase, publish], "rebase")
+    nodes = [verify, {**review, "chain_finalized": final}, rebase, publish]
+    it = await item_on(chain(final) if chain else nodes, "after" if chain else "rebase")
     await _prepared(it)
     _unmerge(it.worktree, "file_a.txt", "ours a", "theirs a")
     _unmerge(it.worktree, "file_b.txt", "ours b", "theirs b")
@@ -156,6 +196,8 @@ async def test_a_conflict_at_the_door_with_no_handler_stops_for_a_human(
     assert it.row()["pending_steer_context"] == "mind the auth"
     assert it.row()["stop_kind"] == "conflict"
     assert payload["facts"] == {"resolved": [], "unresolved": ["file_a.txt", "file_b.txt"]}
+    # On the node retried, a gate included, never the node before it.
+    assert payload["node_id"] == ("after" if chain else "rebase")
 
 
 @pytest.mark.parametrize(
@@ -248,19 +290,47 @@ async def test_a_resolved_conflict_past_its_restart_cap_keeps_the_steer(
     assert it.row()["pending_steer_context"] == "mind the auth"
 
 
-@pytest.mark.parametrize("rejected", [False, True], ids=["a-retrys-steer", "after-a-rejection"])
+@pytest.mark.parametrize(
+    ("rejected", "door", "extra"),
+    [
+        (False, "retry", None),
+        (True, "retry", None),
+        (False, "retry:after", None),
+        (False, "retry:after", "declared"),
+        (False, "retry:after", "on-failure"),
+    ],
+    ids=[
+        "a-retrys-steer",
+        "after-a-rejection",
+        "a-retry-at-a-gate",
+        "a-retry-at-a-gate-past-a-declared-handler",
+        "a-retry-at-a-gate-past-a-recovery-handler",
+    ],
+)
 async def test_a_retrys_steer_reaches_the_node_its_resolved_conflict_reruns(
-    item_on, script, rejected
+    item_on, script, rejected, door, extra
 ):
     """The library's resolver is handed no steer: the retry's reaches the
     retried node's own agent once the conflict is resolved, and is never
     reported undelivered on the way. A rejection the item sat on is spent by
     the retry itself (`work_item_retried`), so its scoped note (Kraft-aio76)
-    never meets the resolver: the retry's steer is the one that runs."""
+    never meets the resolver: the retry's steer is the one that runs. A retry
+    at a gate keeps it for the gate and the work after it, where the route
+    checked it could land: neither the rerun of the node before the gate nor
+    a conflict or recovery handler it declares takes it, and the gate asking again reports it
+    undelivered, as a retry at a gate with no conflict does."""
     verify, review, rebase, publish = _gated()
     agent = {"id": "open", "kind": "agent", "harness": "fake", "prompt": "Open it."}
     rebase = {**rebase, "steps": [rebase["steps"][0], {"id": "open", "tasks": [agent]}]}
-    it = await item_on([verify, review, rebase, publish, _FINAL], "rebase")
+    if extra == "declared":
+        handler = {"tasks": [{**agent, "id": "resolve"}]}
+        rebase["on_base_changed"] = {"restart_from": "rebase", "on_conflict": handler}
+    elif extra == "on-failure":
+        rebase["on_failure"] = {"tasks": [{**agent, "id": "heal"}]}
+        script.plan = {"open": ["failed", "done"]}
+    gates = ("after",) if door == "retry:after" else ()
+    nodes = _after_rebase([verify, review, rebase, publish, _FINAL], *gates)
+    it = await item_on(nodes, "rebase")
     await approve(it, "review")
     await _prepared(it)
     sha = await _upstream_moves(it)
@@ -270,12 +340,15 @@ async def test_a_retrys_steer_reaches_the_node_its_resolved_conflict_reruns(
     script.effects = {"resolve": lambda _row: _rebase_onto(it, sha)}
 
     resolver = RecoveryPlan.model_validate({"tasks": [{**agent, "id": "resolve"}]})
-    await _enter_with_conflict(it, "retry", steer="mind the auth", resolver=resolver)
+    await _enter_with_conflict(it, door, steer="mind the auth", resolver=resolver)
 
     [told] = script.taken["resolve"]
     assert told.startswith("A rebase conflict stopped") and "mind the auth" not in told
-    assert script.taken["open"] == ["mind the auth"]
-    assert not it.events("steer_undelivered")
+    at_gate = door == "retry:after"
+    assert script.taken["open"][0] == (None if at_gate else "mind the auth")
+    assert all("mind the auth" not in note for note in script.taken.get("heal", []))
+    undelivered = [e["payload"]["steer"] for e in it.events("steer_undelivered")]
+    assert undelivered == (["mind the auth"] if at_gate else [])
 
 
 _SELF = ["sync", "resolve", "sync", "open", "publish"]

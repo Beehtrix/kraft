@@ -173,11 +173,19 @@ If the agent reports `failed`, or aborts the rebase, the item stops with a `conf
 
 _Added in next_
 
-A retry first rebases the item onto its base branch, but not once the draft merge request is open. When that rebase conflicts and the node the retry starts at has no `on_conflict` of its own, Kraft hands the conflict to `resolve_rebase_conflict`: your library's, else `kraft-default`'s. A retry is you choosing to go on, so the conflict doesn't stop for you first.
+A retry first rebases the item onto its base branch. Once the draft merge request is open, it does so only when a rebase conflict stopped the item and the conflict could go to `resolve_rebase_conflict` as below, and the next push rewrites the merge request's branch. If that rebase is clean, the node's `on_base_changed` span still runs again.
+
+When that rebase conflicts and the node the retry starts at has no `on_conflict` of its own, Kraft hands the conflict to `resolve_rebase_conflict`: your library's, else `kraft-default`'s. A retry is you choosing to go on, so the conflict doesn't stop for you first.
 
 The same goes for a conflict that node's own tasks hit as the retry runs it: `draft_merge_request` rebasing a pushed branch after a gate rejection, or a CI wait rebasing it.
 
 If the agent resolves it, that node runs again on the new base, and the gates after it ask again as the walk reaches them. If the agent can't resolve it, the item stops with a `conflict` stop. A steer you gave the retry goes to the node, not to the agent that resolves the conflict, and it waits for your next retry if the item stops.
+
+A gate runs no task, so a retry at a gate hands the conflict to the node before
+it instead. That node runs again on the new base. A gate between the two that
+you approved asks again, and so does the gate you retried. Your steer is for
+that gate and the work after it, so the node before it doesn't get it; Kraft
+reports it undelivered when the gate asks again.
 
 A gate before that node keeps its approval over what the agent changed, which is why the final review's document opens with a section from Kraft that names the node and the files both the base and your branch changed: look at those first. If Kraft can't write that section, for example because the review has no document or its document is in the worktree, the item's concerns name the node instead.
 
@@ -189,7 +197,9 @@ The same goes for a retry through `retry_work_item` or `kraft item retry`. A nod
 - a retry at a node after a `chain_finalized` gate, whose approval would let the agent's resolution reach the merge unseen;
 - a retry at a node after any gate when no `chain_finalized` gate comes after it: the approval before it would stand over the agent's resolution, and no final review would show it to you;
 - a conflict in a workspace member's repository, which the agent can't resolve: it works in the root checkout only. The stop names the member and its files;
-- a retry that starts at a gate or a group of slices, not at a node that runs a task;
+- a retry at a group of slices, or at a gate whose closest earlier node is a group of slices: resolving there would run every slice again;
+- a retry at a gate with no execution node before it;
+- a retry at a gate with a `chain_finalized` gate between it and the node before it;
 - a library with no `resolve_rebase_conflict`.
 
 The shipped chains don't change, and none of them names `on_conflict`.

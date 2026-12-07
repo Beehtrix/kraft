@@ -124,6 +124,18 @@ def rebases_itself(row, node_id: str | None) -> bool:
     )
 
 
+def restarts_on_base_change(row, node_id: str) -> bool:
+    """Whether node `node_id` of `row`'s chain is an execution node that
+    declares `on_base_changed`: the only kind a held base move restarts
+    (`store.held_base_move`)."""
+    node = next((n for n in chain_of(row).chain.nodes if n.id == node_id), None)
+    return (
+        node is not None
+        and isinstance(node.node, ExecNode)
+        and node.node.on_base_changed is not None
+    )
+
+
 #: Task kinds whose work runs inside the orchestrator process, so no commit a
 #: fix agent makes in its worktree can change what executes (Kraft-s7c04.24).
 #: A subprocess task is deliberately absent: it runs the worktree's own
@@ -3284,6 +3296,7 @@ async def _restart_span(
     cause: str | None = None,
     only_if: Callable[[sqlite3.Connection], bool] | None = None,
     clear_counters: bool = True,
+    reopen_through: int | None = None,
 ) -> int | None | Literal[False]:
     """Restart the chain at `restart_from` because node `index` moved the
     worktree base (`base-change-restarts-a-declared-chain-span`) or had its
@@ -3320,13 +3333,17 @@ async def _restart_span(
     with its waits closed and its cursor still on the node. `only_if`, read in
     that transaction first, can refuse it: False, and nothing written.
     `clear_counters` False keeps the span's counters: a door no person asked
-    for (`only-a-person-resets-a-cap-counter`).
+    for (`only-a-person-resets-a-cap-counter`). `reopen_through` reopens the
+    approved gates past `index` up to and including it as well: the gate a
+    retry was at, which handed its door conflict to the node before it
+    (`_door_node`).
     """
     node = nodes[index]
     target = next(j for j, n in enumerate(nodes) if n.id == restart_from)
     span = [n for n in nodes[target : index + 1] if isinstance(n.node, ExecNode)]
     if reopen_gates:
-        reopen, reason = range(target, index), reopen_reason
+        last = index if reopen_through is None else reopen_through + 1
+        reopen, reason = range(target, last), reopen_reason
     else:
         # A clean rebase changed nothing a gate saw, but the span's own fix
         # loops can commit before the walk comes back past the final gate:
@@ -3423,25 +3440,35 @@ async def _door_conflict(
     `resolve_rebase_conflict` instead when `fallback` is set: a retry, which is
     someone choosing to go on (`a-retry-hands-its-conflict-to-the-library-
     resolver`). Never past a `chain_finalized` gate, whose approval would let
-    code no person saw reach the merge. With no handler either way it stops for
+    code no person saw reach the merge. A retry at a gate hands it to the
+    execution node before the gate instead (`_door_node`, Kraft-np3sh), which
+    then reruns, and the gate asks again. With no handler either way it stops for
     a human (`rebase-conflict-requires-explicit-handler`), and the steer goes
     back on the row for the attempt that follows -- one addressed to paused
     agent tasks too, which is every steer a paused item takes (Ruling 183)."""
-    node = nodes[index]
+    at = _door_node(nodes, index) if fallback else index
+    borrowed = at is not None and at != index
+    node = nodes[index if at is None else at]
     declared = node.node.on_base_changed if isinstance(node.node, ExecNode) else None
     handled = declared is not None and declared.on_conflict is not None
     taken = None
-    if not handled and fallback and (taken := _with_fallback_handler(nodes, index, row, launch)):
-        node, handled = taken, True
+    if not handled and at is not None and fallback:
+        if taken := _with_fallback_handler(nodes, at, row, launch):
+            node, handled = taken, True
+    # The person's steer is for the node they retried, not for a handler they
+    # never named: it waits for the rerun, or on the row if it stops.
+    withheld = taken is not None or borrowed
     if not handled:
         if carried:
             text = carried.take()
             await db.write(lambda c: store.set_steer(c, work_item_id, text))
         unresolved = _conflicted_paths(worktree)
         facts = {"resolved": [], "unresolved": unresolved} if unresolved is not None else None
+        # On the node the person retried, a gate included, not one it borrowed.
+        stopped = nodes[index].id
         await db.write(
             lambda c: store.mark_needs_human(
-                c, work_item_id, node.id, conflict, kind=StopKind.CONFLICT, facts=facts
+                c, work_item_id, stopped, conflict, kind=StopKind.CONFLICT, facts=facts
             )
         )
         return "needs_human"
@@ -3455,16 +3482,14 @@ async def _door_conflict(
         worktree,
         [],
         conflict,
-        # The person's steer is for the node they retried, not for a resolver
-        # they never named: it waits for the rerun, or on the row if it stops.
-        steer=None if taken else carried,
+        steer=None if withheld else carried,
         launch=launch,
         budget=budget,
         round=0,
         loop_severities=policy.loop_severities if policy else _policy.DEFAULT_LOOP_SEVERITIES,
     )
     if result != CONFLICT_RESOLVED:
-        if taken and carried:
+        if withheld and carried:
             text = carried.take()
             await db.write(lambda c: store.set_steer(c, work_item_id, text))
         return result
@@ -3472,7 +3497,7 @@ async def _door_conflict(
         db,
         work_item_id,
         nodes,
-        index,
+        at,
         # A node with no `on_base_changed` of its own reruns itself on the new base.
         declared.restart_from if declared is not None else node.id,
         policy,
@@ -3483,12 +3508,49 @@ async def _door_conflict(
         reopen_reason="conflict_resolved",
         # Only a person's door gives the span fresh cap counters.
         clear_counters=by_person,
+        # A gate between the borrowed node and the one retried saw the code
+        # the handler changed too.
+        reopen_through=index,
     )
-    if target is None and taken and carried:
+    if target is not None and borrowed:
+        # The retry's steer is for the gate and the work after it, where the
+        # route checked it could land (`steer_reachable`): never the rerun of
+        # the node the gate borrowed, nor anything else ahead of the gate.
+        carried.withheld = frozenset(n.id for n in nodes[:index])
+    if target is None and withheld and carried:
         # The restart cap is spent: the steer waits for the next attempt.
         text = carried.take()
         await db.write(lambda c: store.set_steer(c, work_item_id, text))
     return "needs_human" if target is None else target
+
+
+def _door_node(nodes, index: int) -> int | None:
+    """The node a retry's door conflict at `nodes[index]` goes to: that node,
+    or, at a gate, the execution node before it (Kraft-np3sh), whose rerun is
+    the work the gate asks about. None at a gate with none before it, with a
+    slice group there (resolving it would rerun every slice), or with a
+    `chain_finalized` gate between them, whose approval would stand over what
+    the handler changed."""
+    if not isinstance(nodes[index].node, GateNode):
+        return index
+    before = gates.preceding_exec_node(nodes, index)
+    if before is None or not isinstance(nodes[before].node, ExecNode):
+        return None
+    if any(
+        isinstance(n.node, GateNode) and n.node.chain_finalized for n in nodes[before + 1 : index]
+    ):
+        return None
+    return before
+
+
+def lends_resolver(row, node_id: str, launch: LaunchContext | None) -> bool:
+    """Whether a retry at `node_id` lends the library's resolver to the node
+    its door conflict goes to (`_door_node`, `_with_fallback_handler`): the
+    retry door's own question before it forces a rebase of a pushed branch."""
+    nodes = chain_of(row).chain.nodes
+    index = next((i for i, n in enumerate(nodes) if n.id == node_id), None)
+    at = None if index is None else _door_node(nodes, index)
+    return at is not None and _with_fallback_handler(nodes, at, row, launch) is not None
 
 
 def _with_fallback_handler(nodes, index: int, row, launch: LaunchContext | None):
