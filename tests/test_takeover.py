@@ -4,6 +4,7 @@ what refuses it, and what the exit leaves behind."""
 from __future__ import annotations
 
 import asyncio
+import json
 import shutil
 
 import pytest
@@ -411,13 +412,47 @@ async def test_prepare_forks_an_acp_session_in_the_agents_own_cli(item_on):
     assert prepared.cwd == str(it.worktree)
 
 
-async def test_prepare_continues_the_workers_session_in_place_when_the_agent_cannot_fork(item_on):
+OPENCODE_LOG = {"type": "step_start", "sessionID": "X"}  # opencode-json
+AMP_LOG = {"type": "system", "subtype": "init", "session_id": "X"}  # amp-stream-json
+AGY_LOG = {"type": "init", "conversation_id": "X"}  # antigravity-stream-json
+
+
+@pytest.mark.parametrize(
+    ("agent", "seed", "argv"),
+    [
+        pytest.param(None, "claude-log", ["claude", "--resume", "X"], id="claude"),
+        pytest.param(
+            "opencode", "row", ["opencode", "--session", "X"], id="opencode-id-on-the-row"
+        ),
+        pytest.param("amp", "row", ["amp", "threads", "continue", "X"], id="amp-id-on-the-row"),
+        pytest.param("antigravity", "row", ["agy", "--conversation", "X"], id="agy-id-on-the-row"),
+        pytest.param(
+            "opencode", OPENCODE_LOG, ["opencode", "--session", "X"], id="opencode-id-from-the-log"
+        ),
+        pytest.param("amp", AMP_LOG, ["amp", "threads", "continue", "X"], id="amp-id-from-the-log"),
+        pytest.param(
+            "antigravity", AGY_LOG, ["agy", "--conversation", "X"], id="agy-id-from-the-log"
+        ),
+    ],
+)
+async def test_prepare_continues_the_workers_session_in_place_when_the_agent_cannot_fork(
+    item_on, agent, seed, argv
+):
     it = await _item(item_on)
-    _log_init(it, "s0", "X")
+    if agent is None:
+        _log_init(it, "s0", "X")
+        harnesses = _in_place_harnesses()
+    else:
+        await _on_harness(it, agent)
+        harnesses = None  # the shipped set
+        if seed == "row":
+            await it.database.write(lambda c: store.set_cli_session_id(c, it.id, "s0", "X"))
+        else:  # cli_session_id stays NULL: the log names the provider id
+            (it.run_dirs.logs / "s0.log").write_text(json.dumps(seed))
 
-    prepared = await _prepare(it, harnesses=_in_place_harnesses())
+    prepared = await _prepare(it, harnesses=harnesses)
 
-    assert prepared.argv == ["claude", "--resume", "X"]  # the worker's own id, no new one named
+    assert prepared.argv == argv  # the worker's own id, no new one named
     assert (prepared.in_place, prepared.resumed_from) == (True, "s0")
     lock = _lock(it)
     assert (lock["takeover_in_place"], lock["takeover_provider_id"]) == (1, "X")

@@ -138,6 +138,36 @@ def test_the_shipped_claude_block_still_forks_through_the_glob_lookup():
     assert (i.fork, i.lookup) == (True, "glob")
 
 
+@pytest.mark.parametrize(
+    ("name", "binary"),
+    [
+        pytest.param("opencode", "opencode", id="opencode"),
+        pytest.param("amp", "amp", id="amp"),
+        pytest.param("antigravity", "agy", id="agy"),
+    ],
+)
+def test_interactive_argv_for_agents_that_continue_in_place(name, binary):
+    h = harness.load(None).valid[name]
+    assert (h.interactive.fork, h.interactive.lookup, h.interactive.session_id) == (
+        False,
+        None,
+        None,
+    )
+    argv = harness.build_interactive_argv(h, session_id="U", resume=None)
+    assert argv == [binary]  # "U" (Kraft's token) is never passed: the agent keeps its own id
+    headless = {
+        "run",
+        "-x",
+        "-p",
+        "--stream-json",
+        "--output-format",
+        "--auto",
+        "--no-archive-after-execute",
+        "--dangerously-skip-permissions",
+    }
+    assert not headless & set(argv)
+
+
 @pytest.mark.e2e("claude")
 def test_claude_forks_into_the_minted_session_id(tmp_path):
     """The contract `kraft item takeover` relies on, against the real CLI (claude

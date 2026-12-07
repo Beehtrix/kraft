@@ -83,3 +83,14 @@ capabilities:
 # No `network.requires`: opencode talks to whichever model provider it is
 # configured for, so a repository running it under `network:` must allow that
 # provider's API host in its own runtime list. Proxy awareness is UNVERIFIED.
+
+# How a person runs this CLI themselves, for `kraft item takeover` (none of the
+# headless flags above: the person is the policy). opencode 2.4.5 has no
+# fork on its interactive command (`--fork` is on `opencode run` only), so the
+# takeover continues the worker's own session: `--session <id>` opens it, and
+# the person's turns stay in it. `fork: false` means no session_id, lookup or
+# session_file: release records the same id the worker already had.
+interactive:
+  command: [opencode]
+  resume: { cli: ["--session", "{value}"] }
+  fork: false

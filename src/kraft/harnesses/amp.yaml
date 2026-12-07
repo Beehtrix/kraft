@@ -93,6 +93,15 @@ capabilities:
 # - rate_limit_signal: the stream schema has no rate-limit event, and the
 #   out-of-credits error text is unknown.
 
+# How a person runs this CLI themselves, for `kraft item takeover`. Amp can't
+# fork a thread, so the takeover continues the worker's own thread in place
+# (`threads continue <T-id>`, the `system`/`init` session_id the log reader
+# returns); the person's turns stay in it.
+interactive:
+  command: [amp]
+  resume: { cli: ["threads", "continue", "{value}"] }
+  fork: false
+
 # The host this CLI reaches itself, added to a `network:` launch's runtime
 # allow list (spec §1). UNVERIFIED, as is whether amp honours HTTP(S)_PROXY
 # (`proxy_aware` defaults to true): an e2e("amp") under `network:` settles

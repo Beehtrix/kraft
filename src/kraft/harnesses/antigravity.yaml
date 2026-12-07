@@ -52,6 +52,15 @@ capabilities:
   # (measured). Declared last.
   prompt:          { cli: ["-p", "{value}"] }
 
+# How a person runs this CLI themselves, for `kraft item takeover`. agy can't
+# fork a conversation, so the takeover continues the worker's own in place
+# (`--conversation <id>`, the `init` event's conversation_id); the person's
+# turns stay in it. No --dangerously-skip-permissions: the person is the policy.
+interactive:
+  command: [agy]
+  resume: { cli: ["--conversation", "{value}"] }
+  fork: false
+
 # Absent, deliberately. A binding naming one of these is rejected at load,
 # naming this file.
 # - deny_tools, allowed_tools, restrict_tools: no per-launch tool flag, and
