@@ -14,9 +14,10 @@ from support.base_change import (
     _upstream_moves,
     _with_handler,
 )
-from support.harness import NO_SETUP, git
+from support.harness import NO_SETUP, git, v1_node
 from support.item_walk import approve
 
+from kraft import builtins as _builtins
 from kraft import events, executor, store
 from kraft import policy as _policy
 from kraft.addons import load
@@ -30,6 +31,16 @@ _RESOLVER = RecoveryPlan.model_validate({"tasks": [_sub("resolve")]})
 
 
 _RESTART = {"on_base_changed": {"restart_from": "verify"}}
+#: The final review the library's resolver needs ahead of a node a gate comes
+#: before (Kraft-1l7se).
+_FINAL = v1_node("final_review", "gate", chain_finalized=True)
+
+
+def _reviewed(**fields):
+    """`_gated`, with a final review after it."""
+    return [*_gated(**fields), _FINAL]
+
+
 _ITSELF = ["resolve", "sync", "open", "publish"]
 
 
@@ -40,12 +51,12 @@ _ITSELF = ["resolve", "sync", "open", "publish"]
         ("resume", _with_handler(), _RESOLVER, ["resolve", "check"], "awaiting_gate", ["review"]),
         # Kraft-fese8: the node declares none, so a retry takes the library's,
         # and the node itself reruns on the new base.
-        ("retry", {}, _RESOLVER, _ITSELF, "completed", []),
+        ("retry", {}, _RESOLVER, _ITSELF, "awaiting_gate", []),
         # ...or its declared span, when it declares `restart_from` alone.
         ("retry", _RESTART, _RESOLVER, ["resolve", "check"], "awaiting_gate", ["review"]),
         # The shipped task itself, on the fake agent, which replays the rebase
         # its note names.
-        ("retry", {}, "shipped", _ITSELF, "completed", []),
+        ("retry", {}, "shipped", _ITSELF, "awaiting_gate", []),
     ],
     ids=[
         "retry",
@@ -65,7 +76,7 @@ async def test_a_conflict_at_the_door_goes_to_the_nodes_handler(
     the path a declared one takes, and reruns that node, or the span it
     declares, on the new base
     (`a-retry-hands-its-conflict-to-the-library-resolver`)."""
-    it = await item_on(_gated(**fields), "rebase")
+    it = await item_on(_reviewed(**fields), "rebase")
     await approve(it, "review")
     await _prepared(it)
     sha = await _upstream_moves(it)
@@ -99,6 +110,7 @@ async def test_a_conflict_at_the_door_goes_to_the_nodes_handler(
         ("resume", _RESOLVER, False),
         ("retry", None, False),
         ("retry", _RESOLVER, True),
+        ("retry", _RESOLVER, False),
         ("retry:review", _RESOLVER, False),
         ("escalated", _RESOLVER, False),
     ],
@@ -106,6 +118,7 @@ async def test_a_conflict_at_the_door_goes_to_the_nodes_handler(
         "a-resume",
         "a-retry-with-no-resolver",
         "a-retry-past-the-final-gate",
+        "a-retry-after-a-gate-with-no-final-review-ahead",
         "a-retry-at-a-gate",
         "an-escalations-own-retry",
     ],
@@ -117,7 +130,8 @@ async def test_a_conflict_at_the_door_with_no_handler_stops_for_a_human(
     the stop names the conflict, and the steer the door carried waits on the
     row for the next attempt. Only a retry takes the library's resolver, and
     not with none to take, nor past a `chain_finalized` gate, whose approval
-    would let what the resolver wrote reach the merge unseen, nor at a gate,
+    would let what the resolver wrote reach the merge unseen, nor after a
+    gate with no final review ahead to show it to a person, nor at a gate,
     which has no `on_conflict` for it to stand in, nor an escalation's own
     retry, which no person may be behind.
 
@@ -172,7 +186,7 @@ async def test_a_resolved_conflicts_restart_resets_cap_counters_only_for_a_perso
     # A node that declares no span reruns itself: its own loop's counter.
     fields = {"fix_loop": {"tasks": [_sub("fix")]}} if itself else _RESTART
     counter = "rebase.fix_loop" if itself else "verify.fix_loop"
-    it = await item_on(_gated(**fields), "rebase")
+    it = await item_on(_reviewed(**fields), "rebase")
     await approve(it, "review")
     await _prepared(it)
     sha = await _upstream_moves(it)
@@ -208,7 +222,7 @@ async def test_a_resolved_conflict_past_its_restart_cap_keeps_the_steer(
     the item stops, and the steer the retry carried -- never the resolver's --
     waits on the row for the next attempt. An assistant's retry: a person's
     would have given the restarts a fresh count."""
-    it = await item_on(_gated(**fields), "rebase")
+    it = await item_on(_reviewed(**fields), "rebase")
     await _prepared(it)
     sha = await _upstream_moves(it)
     script.effects = {"resolve": lambda _row: _rebase_onto(it, sha)}
@@ -245,7 +259,7 @@ async def test_a_retrys_steer_reaches_the_node_its_resolved_conflict_reruns(
     verify, review, rebase, publish = _gated()
     agent = {"id": "open", "kind": "agent", "harness": "fake", "prompt": "Open it."}
     rebase = {**rebase, "steps": [rebase["steps"][0], {"id": "open", "tasks": [agent]}]}
-    it = await item_on([verify, review, rebase, publish], "rebase")
+    it = await item_on([verify, review, rebase, publish, _FINAL], "rebase")
     await approve(it, "review")
     await _prepared(it)
     sha = await _upstream_moves(it)
@@ -347,6 +361,44 @@ async def test_a_conflict_the_door_resolved_is_the_retrys_one_lend(item_on, scri
 
 async def _rebase_onto(it, sha):
     git(it.worktree, "rebase", sha)
+
+
+@pytest.mark.parametrize(
+    ("door", "fields"),
+    [
+        ("retry", {}),
+        ("resume", _with_handler()),
+        ("resume", {**_with_handler(), "fix_loop": {"tasks": [_sub("fix")]}}),
+    ],
+    ids=["the-lent-resolver", "a-declared-handler", "a-node-with-a-fix-loop"],
+)
+async def test_a_workspace_members_conflict_stops_for_a_person(item_on, script, door, fields):
+    """Kraft-4s56z: a conflict handler is briefed on, and checked in, the
+    root's checkout, so a workspace member's conflict never reaches one, lent
+    or declared: the item stops naming the member and its files, and the
+    steer waits on the row."""
+    it = await item_on(_chain(**fields), "rebase")
+    await _prepared(it)
+
+    async def conflicts(_row):
+        raise _builtins.RebaseConflict(
+            "repos/pkg: CONFLICT (content): calc.py", ("calc.py",), member="repos/pkg"
+        )
+
+    script.effects = {"sync": conflicts}
+
+    stopped = await _enter_with_conflict(
+        it, door, steer="mind the auth", resolver=_RESOLVER, conflict=None
+    )
+
+    assert stopped == "needs_human"
+    assert script.calls == ["sync"]
+    assert not it.events("node_recovery_started")
+    payload = it.events("work_item_needs_human")[-1]["payload"]
+    assert "workspace member repos/pkg" in payload["reason"]
+    assert payload["facts"] == {"resolved": [], "unresolved": ["repos/pkg/calc.py"]}
+    assert it.row()["stop_kind"] == "conflict"
+    assert it.row()["pending_steer_context"] == "mind the auth"
 
 
 async def _enter_with_conflict(it, door, steer=None, resolver=None, conflict="rebase failed for x"):

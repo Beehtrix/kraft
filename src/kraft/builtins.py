@@ -44,11 +44,14 @@ class RebaseConflict(RuntimeError):
     exists so the three callers that can now *act* on a conflict can tell
     one apart from any other git failure without matching on message text.
 
-    `paths` are the files git left unmerged, read before the abort."""
+    `paths` are the files git left unmerged, read before the abort; `member`
+    is the workspace member's mount path when the conflict was a member's
+    (`_rebase_members`), None for the root's own."""
 
-    def __init__(self, message: str, paths: tuple[str, ...] = ()):
+    def __init__(self, message: str, paths: tuple[str, ...] = (), *, member: str | None = None):
         super().__init__(message)
         self.paths = paths
+        self.member = member
 
 
 class RebaseTimedOut(RuntimeError):
@@ -2314,14 +2317,19 @@ async def _rebase_members(
             if await git.commits_ahead(sub, branch, sub_base) == 0:
                 continue
             old = git_read(sub, "rev-parse", "HEAD")
-            head = await refresh_worktree_base(
-                sub,
-                sub,
-                branch,
-                base=sub_base,
-                timeout=remaining(),
-                identity=item_identity(db, work_item_id),
-            )
+            try:
+                head = await refresh_worktree_base(
+                    sub,
+                    sub,
+                    branch,
+                    base=sub_base,
+                    timeout=remaining(),
+                    identity=item_identity(db, work_item_id),
+                )
+            except RebaseConflict as exc:
+                # Named, so the walk does not brief the root's conflict handler
+                # on a member's conflict (Kraft-4s56z).
+                raise RebaseConflict(str(exc), exc.paths, member=rel) from None
             # `refresh_worktree_base` now reports `sub_base`'s head even when
             # the member's branch already contained it as an ancestor
             # (Kraft-jypzx) -- that is not a move (`old` unchanged), and must

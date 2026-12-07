@@ -975,6 +975,11 @@ def _unfinished_rebase(worktree, branch: str) -> str | None:
     return None
 
 
+def _member_conflict(excs) -> _builtins.RebaseConflict | None:
+    """A workspace member's raised rebase conflict among `excs`, or None."""
+    return next((e for e in excs if isinstance(e, _builtins.RebaseConflict) and e.member), None)
+
+
 def _conflict_detail(db, work_item_id: str, node: ResolvedNode, conflicted, excs) -> str:
     """What git said about a conflict: a raised `RebaseConflict`'s message, or
     the first line of the conflicted task's own log."""
@@ -1033,6 +1038,7 @@ async def _resolve_conflict(
     budget: _policy.Budget,
     round: int,
     loop_severities: frozenset[str],
+    member: _builtins.RebaseConflict | None = None,
 ) -> str:
     """Run the node's `on_base_changed.on_conflict` handler over a conflict.
 
@@ -1043,7 +1049,30 @@ async def _resolve_conflict(
     `run_once` restarts the declared span
     (`resolved-conflict-restarts-from-base-change-target`), reopening the
     span's approved gates.
+
+    A workspace member's conflict (`member`) is a person's: the handler is
+    briefed on, and checked in, the root's checkout, so it stops for one
+    naming the member, its steer back on the item (Kraft-4s56z).
     """
+    if member is not None:
+        if steer:
+            text = steer.take()
+            await db.write(lambda c: store.set_steer(c, work_item_id, text))
+        files = [f"{member.member}/{p}" for p in member.paths]
+        reason = (
+            f"a rebase conflict in workspace member {member.member} stopped node {node.id}"
+            + (f", in {_listed(files)}" if files else "")
+            + f"; Kraft's conflict handler works in the root checkout only: {member}. "
+            f"Rebase {store.branch_for(row)} in {member.member}, resolve it and commit, "
+            "then retry."
+        )
+        facts = {"resolved": [], "unresolved": files}
+        await db.write(
+            lambda c: store.mark_needs_human(
+                c, work_item_id, node.id, reason, kind=StopKind.CONFLICT, facts=facts
+            )
+        )
+        return "needs_human"
     if _lent(node) and steer:
         # The person's steer is for the node they retried, not for a resolver
         # they never named: it waits for the rerun, or on the item if the
@@ -2015,6 +2044,7 @@ async def _walk_node_once(
                 budget=budget,
                 round=0,
                 loop_severities=loop_severities,
+                member=_member_conflict(excs),
             )
             return resolved
         if verdict == MERGE_REJECTED:
@@ -2259,6 +2289,7 @@ async def _walk_node_once(
                 budget=budget,
                 round=round,
                 loop_severities=loop_severities,
+                member=_member_conflict(excs),
             )
             return resolved
         if verdict == MERGE_REJECTED:
@@ -3417,13 +3448,25 @@ async def _door_conflict(
 def _with_fallback_handler(nodes, index: int, row, launch: LaunchContext | None):
     """`nodes[index]` with the library's rebase-conflict resolver as its
     `on_conflict`, at the path a declared one takes, or None: not an execution
-    node, past a `chain_finalized` gate, or no resolver to be had."""
+    node, past a `chain_finalized` gate, or no resolver to be had.
+
+    Nor after any gate with no `chain_finalized` one ahead (Kraft-1l7se): a
+    node that declares no span reruns only itself, so a gate before it keeps
+    its approval over the code the resolver changed, and the final review
+    ahead is where a person sees that code before it merges. A gateless chain
+    has no approval to keep."""
     node = nodes[index]
     if not isinstance(node.node, ExecNode) or launch is None:
         return None
     if launch.rebase_conflict_handler is None:
         return None
     if any(isinstance(n.node, GateNode) and n.node.chain_finalized for n in nodes[:index]):
+        return None
+    # A gate that is not `chain_finalized`, last in the chain included, shows
+    # a person nothing of what the resolver writes after it.
+    if any(isinstance(n.node, GateNode) for n in nodes[:index]) and not any(
+        isinstance(n.node, GateNode) and n.node.chain_finalized for n in nodes[index + 1 :]
+    ):
         return None
     chain = store.materialized_chain_of(row)
     steps = _fallback_steps(node, chain, launch) if chain is not None else ()
