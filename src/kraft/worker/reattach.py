@@ -888,7 +888,7 @@ async def _guarded_adopt(
                 if run_dirs is not None:
                     # An in-place reply agent's or checks-first reviewer's copy of the branch.
                     copy = inplace.copy_path(run_dirs, work_item_id, session_id)
-                    await asyncio.shield(asyncio.to_thread(inplace.remove_copy, copy))
+                    await in_thread(work_item_id, inplace.remove_copy, copy)
                     await asyncio.shield(_sync_item_refs(db, run_dirs, work_item_id))
         except BaseException:
             # Cancelled at shutdown, mid-cleanup: no retry starts now, nor stays unawaited.
@@ -1008,6 +1008,33 @@ async def _reopen_egress(session_id: str, work_item_id: str, egress: str, launch
         )
 
 
+#: `asyncio.to_thread` work an adopted session's cleanup has in flight, by item. A task cancelled
+#: while awaiting one stops waiting, not the thread: `deps.end_adopted` waits on these too.
+_THREADS: dict[str, set[asyncio.Future]] = {}
+
+
+def in_thread(work_item_id: str, fn, *args):
+    """`asyncio.to_thread(fn, *args)`, shielded from a cancel of the awaiting task and listed for
+    `threads_in_flight`."""
+    fut = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    pending = _THREADS.setdefault(work_item_id, set())
+    pending.add(fut)
+
+    def _done(f):
+        pending.discard(f)
+        if not pending:
+            _THREADS.pop(work_item_id, None)
+        if not f.cancelled():
+            f.exception()  # retrieved: a cancelled caller never reads it
+
+    fut.add_done_callback(_done)
+    return asyncio.shield(fut)
+
+
+def threads_in_flight(work_item_id: str) -> list[asyncio.Future]:
+    return list(_THREADS.get(work_item_id, ()))
+
+
 async def _sync_item_refs(db, run_dirs, work_item_id: str) -> None:
     """Publish the item branch out of its sandbox, for a session `run_task`
     is no longer there to sync: adopted after a restart, or found dead by
@@ -1015,7 +1042,7 @@ async def _sync_item_refs(db, run_dirs, work_item_id: str) -> None:
     problems = [
         p
         for backend in _backends.every()
-        for p in await asyncio.to_thread(backend.code_out_item, run_dirs.base, work_item_id)
+        for p in await in_thread(work_item_id, backend.code_out_item, run_dirs.base, work_item_id)
     ]
     for problem in problems:
         logger.warning("work item %s: %s", work_item_id, problem)

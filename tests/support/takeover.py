@@ -95,7 +95,7 @@ def _in_place_harnesses():
     )
 
 
-def _prepare(it, *, pid_of=ME, starting=(), walk_running=False, harnesses=None):
+def _prepare(it, *, pid_of=ME, starting=(), walk_running=False, leaving=False, harnesses=None):
     return takeover.prepare(
         it.database,
         it.run_dirs,
@@ -106,6 +106,7 @@ def _prepare(it, *, pid_of=ME, starting=(), walk_running=False, harnesses=None):
         pid_start=pid_of[1],
         starting=set(starting),
         walk_running=walk_running,
+        leaving=leaving,
     )
 
 

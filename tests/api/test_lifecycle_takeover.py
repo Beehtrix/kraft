@@ -13,9 +13,10 @@ from pathlib import Path
 import psutil
 import pytest
 from starlette.requests import Request
-from support.api import _create_escalation_session, _in_state
+from support.api import _cancel_task, _create_escalation_session, _in_state
+from support.sessions import _adopted
 
-from kraft import store
+from kraft import ids, store
 from kraft.api.routes import lifecycle
 
 DOORS = json.loads((Path(__file__).parent / "lifecycle_doors.json").read_text())
@@ -48,6 +49,18 @@ def _take(client, wid, body=RUNNING):
     r = client.post(f"/api/work-items/{wid}/takeover", json=body)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def test_takeover_is_refused_while_a_stopped_adopted_session_still_leaves(client, repo):
+    wid = _in_state(client, repo, STATE)
+    client.portal.call(lambda: _adopted(client.app, wid))  # a restart's, still sweeping
+    try:
+        r = client.post(f"/api/work-items/{wid}/takeover", json=RUNNING)
+        assert r.status_code == 409 and "still stopping" in r.text, r.text
+        assert _lock(client, wid) is None
+    finally:
+        client.portal.call(_cancel_task, client.app, ids.qualified(wid, "x1"))
+    _take(client, wid)  # the task gone, the takeover goes ahead
 
 
 def test_post_then_delete_round_trips_the_lock(client, repo):

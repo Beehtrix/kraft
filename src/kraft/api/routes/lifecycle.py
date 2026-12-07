@@ -680,6 +680,8 @@ async def abandon_work_item(wid: str, request: Request, body: AbandonWorkItem | 
         raise HTTPException(409, "work item is active; pause it before abandoning")
     if store.group_unjoined(row):
         await _end_family(request, row, "abandon", reason or "the parent was abandoned")
+    # Sessions a restart adopted, still leaving: not into what goes.
+    await deps.end_adopted(st, wid)
     # An already-abandoned item is a cancelled one (cancel stores `abandoned`
     # and keeps everything) or a second call: either way it is reclaimed
     # again, without a second `work_item_abandoned`. A second call finds
@@ -767,6 +769,8 @@ async def _archive_one(app, row, by: str, *, reason: str | None = None) -> dict:
         if current is None or current["archived_at"]:
             # `archived_by` so the route answers who did archive it, not "you".
             return {"worktree_removed": False, "archived_by": current and current["archived_by"]}
+        # Sessions a restart adopted, still leaving: not into what goes.
+        await deps.end_adopted(st, wid)
         repo, branch = Path(row["repo"]), store.branch_for(row)
         members = _connected_members(st, row)
         in_place = inplace.is_in_place(row)
@@ -1005,6 +1009,7 @@ async def takeover_work_item(wid: str, body: Takeover, request: Request):
             pid_start=body.pid_start_time,
             starting=start_queue.starting(request.app),
             walk_running=deps.task_is_live(request.app, wid),
+            leaving=bool(deps.leaving(st, wid)),
         )
     except takeover.TakeoverRefused as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -2791,32 +2796,40 @@ async def skip_work_item(wid: str, body: Skip, request: Request):
             # a SIGTERM landing before the row says 'paused' resolves as 'failed'.
             await st.db.write(
                 lambda c: store.skip_node(
-                    c, wid, node_id, gate, note, session_ids=session_ids, tips=tips
+                    c,
+                    wid,
+                    node_id,
+                    gate,
+                    note,
+                    session_ids=session_ids,
+                    tips=tips,
+                    next_node_id=node_ids[node_index + 1]
+                    if node_index + 1 < len(node_ids)
+                    else None,
                 )
             )
             for s in sessions:
                 _terminate(s["pid"], started=s["pid_start_time"])
             await _clear_outputs(st, wid, row, node_id)
 
+            run = executor.run(
+                st.db,
+                st.run_dirs,
+                work_item_id=wid,
+                bd_cwd=deps.bd_cwd(),
+                start_index=node_index + 1,
+                policy=st.policy,
+                launch=deps.launch(st, row["repo"]),
+                on_approve=deps._on_approve(st),
+            )
+            if exiting := deps.leaving(st, wid):
+                # Sessions a restart adopted, which this skip just stopped: their tasks still close,
+                # sync and sweep in the worktree. The walk holds the slot meanwhile, so every door
+                # sees it, and starts once they have left. A pause cancels it; the cursor
+                # (`skip_node`) already stands past the skipped node.
+                run = deps.hold(exiting, run)
             try:
-                deps.spawn(
-                    request.app,
-                    wid,
-                    deps.guard(
-                        st.db,
-                        wid,
-                        executor.run(
-                            st.db,
-                            st.run_dirs,
-                            work_item_id=wid,
-                            bd_cwd=deps.bd_cwd(),
-                            start_index=node_index + 1,
-                            policy=st.policy,
-                            launch=deps.launch(st, row["repo"]),
-                            on_approve=deps._on_approve(st),
-                        ),
-                    ),
-                )
+                deps.spawn(request.app, wid, deps.guard(st.db, wid, run))
             except deps.AlreadyRunning:
                 raise HTTPException(409, "a walk is already running for this work item") from None
             return deps.work_item_answer(st, wid)

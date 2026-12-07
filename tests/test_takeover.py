@@ -222,6 +222,14 @@ async def _escalating(it, monkeypatch):
             id="start-queue",
         ),
         pytest.param(
+            None,
+            {"leaving": True},
+            CHAIN,
+            "paused",
+            "last session is still stopping",
+            id="adopted-task-leaving",
+        ),
+        pytest.param(
             _escalating,
             {},
             CHAIN,

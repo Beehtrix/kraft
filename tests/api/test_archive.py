@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
-from support.api import _paused, _poll_events, _post_default, _set_status
+from support.api import _cancel_task, _paused, _poll_events, _post_default, _set_status
 from support.harness import git, write
 
 from kraft import storage
@@ -317,3 +317,24 @@ def test_archived_list_needs_include_abandoned_for_abandoned_items(client, repo)
 
     with_it = client.get("/api/work-items?archived=true&include_abandoned=true").json()["items"]
     assert {i["id"] for i in with_it} == {wid}
+
+
+@pytest.mark.parametrize("door", ["archive", "abandon"])
+def test_archiving_or_abandoning_ends_a_stopped_sessions_exit_first(client, repo, door):
+    """A session a restart adopted runs as its own task, which goes on closing its sandbox, syncing
+    refs and sweeping the worktree after a stop. The door ends it before it removes the worktree and
+    the folders that task writes to, rather than leave it writing them back."""
+    from support.sessions import _adopted
+
+    from kraft import ids
+
+    wid = _post_default(client, repo)
+    _poll_events(client, wid, "gate_requested")
+    _set_status(wid, "completed")
+    task = client.portal.call(lambda: _adopted(client.app, wid))
+    body = {"reason": "test"} if door == "abandon" else None
+    try:
+        assert client.post(f"/api/work-items/{wid}/{door}", json=body).status_code == 200
+        assert task.done()
+    finally:
+        client.portal.call(lambda: _cancel_task(client.app, ids.qualified(wid, "x1")))

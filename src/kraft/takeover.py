@@ -213,6 +213,7 @@ async def prepare(
     pid_start: float,
     starting: set[str],
     walk_running: bool,
+    leaving: bool = False,
 ) -> Prepared:
     """Refuse a takeover that can't go ahead, or take the lock and say how to
     start the agent. Raises `TakeoverRefused`.
@@ -264,7 +265,8 @@ async def prepare(
     if (lock := await live(db, run_dirs, wid, harnesses)) is not None:
         raise TakeoverRefused(f"a person has this item's session open (since {since(lock)})")
     still_stopping = "the item's last session is still stopping; try again in a moment"
-    if walk_running or wid in starting:
+    # `leaving`: a stopped session a restart adopted, its task still sweeping the worktree.
+    if walk_running or wid in starting or leaving:
         raise TakeoverRefused(still_stopping)
     if escalate.escalation_running(db, wid):
         raise TakeoverRefused("an escalation is running on this item")

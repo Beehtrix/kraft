@@ -474,12 +474,18 @@ def skip_node(
     *,
     session_ids: list[str] | None = None,
     tips: dict | None = None,
+    next_node_id: str | None = None,
 ) -> None:
     """Advance past `node_id` (its own gate `gate`, if it has one and that is
     what is being bypassed) without running or approving it.
 
     `tips` is the head a person passes skipping the chain's final gate
     (`reviewed_head.pin_for`): what the merge may push, as an approval's.
+
+    `next_node_id` moves the cursor past the skipped node in the same write that
+    records `node_skipped`, so the skip is durable when it returns: a pause or a
+    restart before the walk enters the next node never reruns this one. None for
+    the chain's last node, which has none.
 
     Sets the item back to `active` the same way `approve_gate` and
     `retry_after_cap` do — the caller spawns `executor.run` right after this
@@ -517,6 +523,8 @@ def skip_node(
             **({"tips": tips} if tips is not None else {}),
         },
     )
+    if next_node_id is not None:
+        stand_at(conn, work_item_id, next_node_id)
     for sid in dict.fromkeys([*(session_ids or []), *(r[0] for r in parked)]):
         conn.execute(
             "UPDATE worker_sessions SET status = 'paused', exited_at = ? "

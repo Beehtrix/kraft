@@ -1,6 +1,11 @@
+import asyncio
+
+import pytest
 from support.harness import NO_SETUP, commit_all, entry_of, git, make_repo, v1_named_chain
 
-from kraft import executor, policy, store
+from kraft import executor, ids, policy, store
+from kraft.executor import resuming
+from kraft.executor import walk as walk_mod
 
 
 def _quick_task(tmp_path):
@@ -157,3 +162,48 @@ async def test_resume_threads_local_files_from_the_launch_context(
     repo_entry = entry_of({"local_files": [".python-version"], "setup_command": ""})
     assert await _resume(database, run_dirs, it, repo_entry=repo_entry) == "completed"
     assert (it.worktree / ".python-version").read_text() == "3.11\n"
+
+
+async def test_cancelling_the_resumed_walk_leaves_an_adopted_sessions_task_running(
+    item_on, database, run_dirs, tmp_path
+):
+    """A door that cancels the resumed walk (a pause, a skip) must not cancel the session's own
+    task it waits on: that task goes on closing its sandbox and sweeping."""
+    it = await item_on(_quick_task(tmp_path), "implementation", worktree=True)
+    await it.session("s-impl", "implementation.main.implement", "done")
+    adopted = asyncio.ensure_future(asyncio.Event().wait())
+    node = next(n for n in walk_mod.chain_of(it.row()).chain.nodes if n.id == "implementation")
+    waiting = asyncio.ensure_future(
+        resuming.reconcile_current_node(
+            database, it.id, node, {ids.qualified(it.id, "s-impl"): adopted}
+        )
+    )
+    await asyncio.sleep(0.05)
+    assert not waiting.done()
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    assert not adopted.done()
+    adopted.cancel()
+    await asyncio.gather(adopted, return_exceptions=True)
+
+
+async def test_an_adopted_sessions_crash_reaches_the_resumed_walk(
+    item_on, database, run_dirs, tmp_path
+):
+    """The task's own error still reaches the walk, which stops the item for it."""
+    it = await item_on(_quick_task(tmp_path), "implementation", worktree=True)
+    await it.session("s-impl", "implementation.main.implement", "done")
+
+    async def crash():
+        raise RuntimeError("the adopted session's cleanup crashed")
+
+    adopted = {ids.qualified(it.id, "s-impl"): asyncio.ensure_future(crash())}
+    with pytest.raises(RuntimeError, match="cleanup crashed"):
+        await executor.resume(
+            database,
+            run_dirs,
+            work_item_id=it.id,
+            adopted=adopted,
+            launch=executor.LaunchContext(repo_entry=NO_SETUP),
+        )

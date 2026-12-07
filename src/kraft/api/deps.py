@@ -144,7 +144,7 @@ def discard(coro) -> None:
     it wraps, so that one is closed too."""
     for arg in coro.cr_frame.f_locals.values() if coro.cr_frame else ():
         if asyncio.iscoroutine(arg):
-            arg.close()
+            discard(arg)
     coro.close()
 
 
@@ -450,6 +450,29 @@ def adopted_tasks(st, wid: str, *, exited: bool = False) -> list[asyncio.Task]:
     ]
 
 
+def leaving(st, wid: str) -> list[asyncio.Task]:
+    """The tasks of `wid`'s sessions a restart adopted and something has since stopped, still
+    closing their sandbox, syncing refs and sweeping the worktree: the one answer to "is a stopped
+    session still leaving?" that every door which starts work in the worktree or removes it asks."""
+    return adopted_tasks(st, wid, exited=True)
+
+
+async def hold(tasks: list[asyncio.Task], coro):
+    """`coro` once `tasks` have finished: a walk held, in the item's slot, until the sessions it
+    must not overlap have left the worktree. A task's own error is raised (the guard stops the item
+    for it) and a cancel while waiting (a pause, a restart) closes `coro` unrun: the start it
+    carries is already durable (`store.skip_node` moves the cursor), so nothing is lost."""
+    try:
+        done, _ = await asyncio.wait(tasks)
+        for t in done:
+            if not t.cancelled() and (exc := t.exception()) is not None:
+                raise exc
+    except BaseException:
+        discard(coro)
+        raise
+    return await coro
+
+
 async def refuse_while_a_stopped_session_exits(st, wid: str) -> None:
     """Wait for every session of `wid` that a restart adopted and something
     has since stopped (its row no longer live) to finish exiting, before a
@@ -460,11 +483,65 @@ async def refuse_while_a_stopped_session_exits(st, wid: str) -> None:
     already made stands), and sending it again waits again. An escalation's
     is waited on too: the self-retry it may hand on runs as the item's own
     task (`startup._spawn_escalation_retry`), never in the adopted one."""
-    exiting = adopted_tasks(st, wid, exited=True)
+    exiting = leaving(st, wid)
     if exiting and (await asyncio.wait(exiting, timeout=STOPPED_EXIT_S))[1]:
         raise HTTPException(
             409, "a session Kraft stopped is still finishing in this item's worktree; try again"
         )
+
+
+async def end_adopted(st, wid: str) -> None:
+    """Stop `wid`'s sessions a restart adopted, then wait up to `CANCEL_TIMEOUT` for their tasks and
+    in-flight thread work, for a door about to remove the worktree and the item's folder those
+    tasks write to (abandon, archive). A session whose process still runs (whatever its row says)
+    gets its group killed first, all of them together, as `_adopt` would after its loop: a
+    cancelled watcher drops that kill. The tasks are then given the same bound to finish on their
+    own (their exit, ref sync and sweep, whose git threads a cancel cannot stop); any still running
+    is cancelled (it closes its sandbox on the way out and skips its capture and sweep)."""
+    from kraft.proc_identity import kill_group
+    from kraft.worker import reattach
+
+    rows = st.db.read(
+        lambda c: c.execute(
+            "SELECT id, pid, pid_start_time, runner FROM worker_sessions WHERE work_item_id = ?",
+            (wid,),
+        ).fetchall()
+    )
+    tasks = []
+    pids = []
+    for r in rows:
+        task = st.tasks.get(ids.qualified(wid, r["id"]))
+        if task is None or task.done():
+            continue
+        tasks.append(task)
+        # Whatever the row says: pause marks it `paused` and SIGINTs the process, and `_adopt`'s
+        # loop only kills the group a tick later. Cancelled inside that window the loop unwinds
+        # and nothing kills a process that ignored the SIGINT. `launched_group` checks identity
+        # and group leadership, so a pid that is not ours, or gone, is skipped.
+        if (
+            not r["runner"]
+            and r["pid"] is not None
+            and reattach.launched_group(r["pid"], r["pid_start_time"])
+        ):
+            pids.append(r["pid"])
+    # Together, as `reattach.reap_stopped` does: N sessions cost one grace, not N.
+    await asyncio.gather(
+        *(
+            kill_group(pid, reattach._KILL_GRACE_S, reap=lambda pid=pid: reattach._reap(pid))
+            for pid in pids
+        )
+    )
+    # Let the tasks finish on their own first: their leaving work (ref sync, straggler sweep) runs
+    # git in `asyncio.to_thread` that nothing registers, and cancelling a task mid-await returns
+    # at once while that thread keeps writing. A sweep into a worktree about to go is wasted
+    # work; a git thread still running when it is removed is harm.
+    if tasks:
+        await asyncio.wait(tasks, timeout=CANCEL_TIMEOUT)
+    for task in tasks:
+        task.cancel()
+    pending = [*(t for t in tasks if not t.done()), *reattach.threads_in_flight(wid)]
+    if pending:
+        await asyncio.wait(pending, timeout=CANCEL_TIMEOUT)
 
 
 def _begin_reload(st) -> bool:

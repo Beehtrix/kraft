@@ -35,7 +35,14 @@ def _reusable(database, node_id="verify", hook_point="on.test.run", sha="sha-a")
 
 
 async def _adopted(
-    app, wid, session_id="x1", *, status="paused", hook_point="gate_review", exit_path=None
+    app,
+    wid,
+    session_id="x1",
+    *,
+    status="paused",
+    hook_point="gate_review",
+    node_id="spec_approval",
+    exit_path=None,
 ):
     """A session of `wid` a restart adopted, its row `status` (`paused`: a door
     stopped it) and its adopted task, keyed as `startup` keys one, running
@@ -46,9 +53,9 @@ async def _adopted(
     await app.state.db.write(
         lambda c: c.execute(
             "INSERT INTO worker_sessions (id, work_item_id, node_id, hook_point, log_path, "
-            "result_path, status, created_at) VALUES (?, ?, 'spec_approval', ?, "
+            "result_path, status, created_at) VALUES (?, ?, ?, ?, "
             "'x', 'x', ?, datetime('now'))",
-            (session_id, wid, hook_point, status),
+            (session_id, wid, node_id, hook_point, status),
         )
     )
     task = asyncio.ensure_future(exit_path or asyncio.Event().wait())

@@ -966,6 +966,66 @@ keep that writer's outputs for later readers, however its process then ends.
 enforced-by: tests/worker/test_reattach_outputs.py::test_a_writer_a_person_stopped_keeps_nothing
 origin: src/kraft/worker/reattach.py §_exit_from_file
 
+## REQ a-node-skip-is-durable-when-it-returns
+
+WHEN a node skip returns, the system SHALL have moved the item's cursor to the node after the skipped
+one, so that a pause, cancel or restart before the next walk runs does not rerun the skipped node. The
+chain's last node has no next node: its skip leaves the cursor, and a resume then stops the item for a
+person.
+enforced-by: tests/api/test_skip.py::test_a_node_skip_moves_the_cursor_before_its_walk_runs[paused], tests/api/test_skip.py::test_a_node_skip_moves_the_cursor_before_its_walk_runs[restarted]
+origin: src/kraft/store/chain.py §skip_node
+
+## REQ a-node-skip-walks-on-once-its-stopped-sessions-have-left
+
+WHEN a node skip stops sessions a restart adopted, the system SHALL hold the item's slot for the walk past
+the node at once and SHALL start that walk only once those sessions' tasks have finished leaving the
+worktree, whether or not a resumed walk was waiting on them.
+enforced-by: tests/api/test_skip.py::test_a_node_skip_starts_its_walk_once_the_sessions_it_stopped_have_left[no-walk-behind-it], tests/api/test_skip.py::test_a_node_skip_starts_its_walk_once_the_sessions_it_stopped_have_left[its-resumed-walk], tests/api/test_deps_stopped_exits.py::test_a_held_walk_starts_when_the_tasks_finish_and_surfaces_how_they_end[crash]
+origin: src/kraft/api/routes/lifecycle.py §skip_work_item
+
+## REQ a-node-skip-with-no-adopted-session-starts-its-walk-at-once
+
+WHEN a node skip finds no session a restart adopted still leaving, the system SHALL start the walk past the
+node without waiting.
+enforced-by: tests/api/test_skip.py::test_a_node_skip_starts_its_walk_once_the_sessions_it_stopped_have_left[no-adopted-session]
+origin: src/kraft/api/routes/lifecycle.py §skip_work_item
+
+## REQ a-resumed-walk-is-stopped-by-its-adopted-sessions-crash
+
+WHILE a resumed walk waits for a session a restart adopted, a door that cancels the walk SHALL NOT cancel
+that session's task, and an error that task raises SHALL still reach the walk.
+enforced-by: tests/executor/test_resuming.py::test_cancelling_the_resumed_walk_leaves_an_adopted_sessions_task_running, tests/executor/test_resuming.py::test_an_adopted_sessions_crash_reaches_the_resumed_walk
+origin: src/kraft/executor/resuming.py §reconcile_current_node
+
+## REQ a-gate-decision-waits-for-a-stopped-session-leaving
+
+WHEN a person approves or rejects a gate while a session a restart adopted and a door stopped is still
+leaving the worktree, the system SHALL answer 409 after the wait and SHALL decide nothing.
+enforced-by: tests/api/test_deps_stopped_exits.py::test_approve_and_reject_wait_for_a_stopped_session_nothing_live_hides[approve-body0], tests/api/test_deps_stopped_exits.py::test_approve_and_reject_wait_for_a_stopped_session_nothing_live_hides[reject-body1]
+origin: src/kraft/api/routes/gates.py §approve_gate
+
+## REQ a-takeover-is-refused-while-a-stopped-session-leaves
+
+IF a session a restart adopted and a door stopped is still leaving the item's worktree, THEN the system SHALL
+refuse a takeover as the item's last session still stopping.
+enforced-by: tests/test_takeover.py::test_prepare_refuses[adopted-task-leaving], tests/api/test_lifecycle_takeover.py::test_takeover_is_refused_while_a_stopped_adopted_session_still_leaves
+origin: src/kraft/takeover.py §prepare
+
+## REQ a-queued-start-waits-while-a-stopped-session-leaves
+
+WHILE a session a restart adopted and a door stopped is still leaving an item's worktree, the system SHALL NOT
+replay a start queued for that item and SHALL keep its place.
+enforced-by: tests/test_start_queue.py::test_a_queued_start_waits_while_a_stopped_session_of_its_item_leaves[retry], tests/test_start_queue.py::test_a_queued_start_waits_while_a_stopped_session_of_its_item_leaves[resume], tests/test_start_queue.py::test_a_queued_start_waits_while_a_stopped_session_of_its_item_leaves[continue], tests/test_start_queue.py::test_a_queued_start_waits_while_a_stopped_session_of_its_item_leaves[start], tests/test_start_queue.py::test_a_queued_start_waits_while_a_stopped_session_of_its_item_leaves[self_retry], tests/test_start_queue.py::test_a_queued_start_waits_while_a_stopped_session_of_its_item_leaves[escalate], tests/test_start_queue.py::test_a_queued_start_waits_while_a_stopped_session_of_its_item_leaves[follow_up], tests/test_start_queue.py::test_a_queued_start_waits_while_a_stopped_session_of_its_item_leaves[reply]
+origin: src/kraft/start_queue.py §tick
+
+## REQ ending-an-item-first-ends-its-adopted-sessions
+
+WHEN abandon or archive removes an item's worktree or folders, the system SHALL first kill the process group
+of any adopted session whose process still runs (whatever its row's status), wait a bounded time for the adopted tasks to finish (cancelling any still running) and for
+their in-flight thread work, so none writes into what is removed.
+enforced-by: tests/api/test_archive.py::test_archiving_or_abandoning_ends_a_stopped_sessions_exit_first[archive], tests/api/test_archive.py::test_archiving_or_abandoning_ends_a_stopped_sessions_exit_first[abandon], tests/api/test_deps_stopped_exits.py::test_ending_adopted_sessions_kills_a_live_ones_group_before_cancelling_its_task[live-row], tests/api/test_deps_stopped_exits.py::test_ending_adopted_sessions_kills_a_live_ones_group_before_cancelling_its_task[stopped-row], tests/api/test_deps_stopped_exits.py::test_ending_adopted_sessions_waits_for_thread_work_a_cancel_cannot_stop, tests/api/test_deps_stopped_exits.py::test_ending_adopted_sessions_waits_for_a_task_inside_unregistered_thread_work
+origin: src/kraft/api/deps.py §end_adopted
+
 ## REQ an-adopted-session-a-person-stopped-is-killed
 
 WHEN a person stops a local session a restart adopted and its process is

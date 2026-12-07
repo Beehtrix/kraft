@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from kraft import ids, inplace, node_runs, store
@@ -43,7 +44,11 @@ async def reconcile_current_node(
         # Keyed as `reattach` keys them: a session id is unique only within its item.
         task = adopted.get(ids.qualified(work_item_id, s["id"]))
         if task is not None:
-            await task
+            # Shielded: a door that cancels this walk (a pause, a skip) does not cancel the
+            # session's own task with it, which goes on watching its process and leaving the
+            # worktree, and which the door's next walk waits for (`deps.hold`). Its own error
+            # still reaches this walk.
+            await asyncio.shield(task)
     # A re-adopted in-place task's check may have stopped the item
     # (`inplace.check_task`): the stop stands, the node is not done.
     stopped = db.read(

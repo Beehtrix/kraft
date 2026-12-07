@@ -94,7 +94,12 @@ async def tick(app) -> list[str]:
     from kraft.executor import slices
 
     await slices.release_ready_parents(app)
+    # `kraft.api` imports this module, so not at module level.
+    from kraft.api import deps
+
     for wid in st.db.read(store.queued_ids):
+        if deps.leaving(st, wid):
+            continue  # a stopped session of its own is still leaving the worktree: keeps its place
         if st.db.read(store.active_count) >= limit and not _slotless(st, wid):
             continue
         if _held_by_siblings(st, wid):

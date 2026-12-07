@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from support.api import (
     _blocked_after,
+    _cancel_task,
     _force_node,
     _hold_storage,
     _in_state,
@@ -28,8 +29,9 @@ from support.api import (
 )
 from support.harness import IN_PLACE, v1_named_chain
 from support.pidfile import dead_pid, this_pid
+from support.sessions import _adopted
 
-from kraft import start_queue, storage
+from kraft import ids, start_queue, storage, store
 
 DOORS = json.loads((Path(__file__).parent / "api" / "lifecycle_doors.json").read_text())
 
@@ -715,3 +717,35 @@ def test_a_takeover_sweep_that_fails_leaves_the_next_one_and_the_queue_going(
     with _db() as c:
         lock = "SELECT takeover_pid FROM work_items WHERE id = ?"
         assert [c.execute(lock, (w,)).fetchone()[0] is None for w in (bad, good)] == [False, True]
+
+
+@pytest.mark.parametrize(
+    "verb",
+    ["retry", "resume", "continue", "start", "self_retry", "escalate", "follow_up", "reply"],
+)
+def test_a_queued_start_waits_while_a_stopped_session_of_its_item_leaves(
+    client, repo, quiet, monkeypatch, verb
+):
+    """A replay (a walk, a retry, a reply agent) starts work in the worktree a stopped adopted
+    session is still sweeping: the item keeps its place until that task has finished."""
+    import sqlite3
+
+    wid = _in_state(client, repo, DOORS["states"]["failed"])
+    with _db() as c, c:
+        c.row_factory = sqlite3.Row
+        assert store.queue_work_item(
+            c, wid, verb=verb, body={}, headers={}, from_statuses=["needs_human"], held_by=None
+        )
+    started = []
+
+    async def replay(w, saved, request):
+        started.append(saved["verb"])
+
+    monkeypatch.setattr(start_queue, "_replay", replay)
+    client.portal.call(lambda: _adopted(client.app, wid))
+    try:
+        assert _tick(client) == [] and started == []
+        assert _status_of(client, wid) == "queued"
+    finally:
+        client.portal.call(_cancel_task, client.app, ids.qualified(wid, "x1"))
+    assert _tick(client) == [wid] and started == [verb]
