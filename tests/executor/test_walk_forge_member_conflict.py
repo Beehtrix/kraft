@@ -5,9 +5,12 @@ node's conflict handler as it does a member's pre-MR rebase conflict
 (Kraft-uf9ul, tests/executor/test_door_conflict.py). The forge adapter runs
 for real against a `FakeForge`; git is real."""
 
+import json
+from pathlib import Path
+
 import pytest
-from support.base_change import _with_handler
-from support.harness import entry_of, git
+from support.base_change import _sub, _with_handler
+from support.harness import commit_all, entry_of, git, v1_node, write
 from support.member_conflict import _BOTH, _IN_THE_MEMBER, _workspace_at
 from support.workspace import repositories
 
@@ -15,6 +18,7 @@ from kraft import executor, store
 from kraft import policy as _policy
 from kraft.adapters import forge
 from kraft.config import git_read
+from kraft.executor import walk
 
 
 class _Pushes(forge.FakeForge):
@@ -23,6 +27,45 @@ class _Pushes(forge.FakeForge):
     async def push(self, *, repo, branch):
         await super().push(repo=repo, branch=branch)
         self.heads.append((repo.name, git(repo, "rev-parse", branch)))
+
+
+#: A member line `forge.run` writes, and the rebase line it follows.
+_FAILED = "rebase onto develop failed: CONFLICT (content)\n"
+_NAMED = forge.run.CONFLICT_MEMBER_LINE + json.dumps(
+    {"member": "repos/pkg", "base": "develop", "paths": ["calc.py"]}
+)
+
+
+@pytest.mark.parametrize(
+    ("logs", "member"),
+    [
+        ([f"{_FAILED}{_NAMED}\n"], True),
+        # Only the second conflicted task's rebase was a member's.
+        ([_FAILED, f"{_FAILED}{_NAMED}\n"], True),
+        ([f"{_FAILED}{forge.run.CONFLICT_MEMBER_LINE}{{not json\n"], False),
+        ([f'{_FAILED}{forge.run.CONFLICT_MEMBER_LINE}{{"member": "repos/pkg"}}\n'], False),
+    ],
+    ids=["one-task", "the-second-of-two-tasks", "not-json", "a-field-missing"],
+)
+async def test_the_walk_reads_a_members_conflict_from_its_forge_tasks_log(
+    item_on, caplog, logs, member
+):
+    """`walk._member_conflict` rebuilds the member's `RebaseConflict` from any
+    conflicted task's log. A member line it cannot read hands the conflict to
+    the root's handler, and says so in the log."""
+    it = await item_on([v1_node("n", tasks=[_sub("a"), _sub("b")])])
+    node = it.chain.chain.nodes[0]
+    tasks = list(node.tasks())[: len(logs)]
+    for i, (task, text) in enumerate(zip(tasks, logs, strict=True)):
+        _, log, _ = await it.session(f"s{i}", task.path, "conflict")
+        Path(log).parent.mkdir(parents=True, exist_ok=True)
+        Path(log).write_text(text)
+
+    found = walk._member_conflict(it.database, it.id, node, tasks, [])
+
+    read = (found.member, found.base, found.paths) if found else None
+    assert read == (("repos/pkg", "develop", ("calc.py",)) if member else None)
+    assert ("names a member Kraft cannot read" in caplog.text) is not member
 
 
 _LOOP = {"fix_loop": {"tasks": [{"id": "fix", "kind": "subprocess", "command": "true"}]}}
@@ -114,3 +157,49 @@ async def test_a_members_conflict_at_a_forge_tasks_rebase_goes_to_the_nodes_hand
     assert "repos/pkg onto origin/develop" in payload["reason"]
     assert payload.get("facts") == (stop if named else None)
     assert it.row()["stop_kind"] == "conflict"
+
+
+async def test_a_workspace_roots_conflict_at_a_forge_tasks_rebase_stays_the_roots(
+    database, run_dirs, tmp_path, script, monkeypatch
+):
+    """The negative of the member's: the workspace root's own forced rebase at
+    the CI wait conflicts, its member mergeable. The root's log names no member,
+    so the handler is briefed on the root's worktree, as before Kraft-4rz3o."""
+    it, member = await _workspace_at(database, run_dirs, tmp_path, _with_handler(), sync="mr.ci")
+    # The root's own origin, which the root's base and its source change are read against.
+    git(tmp_path, "clone", "-q", "--bare", str(it.repo), str(tmp_path / "root-origin.git"))
+    git(it.repo, "remote", "add", "origin", str(tmp_path / "root-origin.git"))
+    write(it.worktree, "root.txt", "ours\n")
+    commit_all(it.worktree, "the root changes root.txt")
+    write(it.repo, "root.txt", "theirs\n")
+    commit_all(it.repo, "the root's main changes it too")
+    git(it.repo, "push", "-q", "origin", "main")
+
+    class OnlyTheRoot(_Pushes):
+        async def ci_status(self, *, repo, **kwargs):
+            self.mergeable = repo == member
+            return await super().ci_status(repo=repo, **kwargs)
+
+    fake = OnlyTheRoot(ci_states=["success"], merge_detail="conflict")
+    fake.heads = []
+    monkeypatch.setattr(forge.run, "resolve", lambda name: fake)
+    script.real = {"sync"}
+    script.plan = {"resolve": ["failed"]}
+
+    ended = await executor.run_once(
+        database,
+        run_dirs,
+        work_item_id=it.id,
+        policy=_policy.Policy(loops={}, default=_policy.Cap(3, 3600), auto_escalate_stuck=False),
+        launch=executor.LaunchContext(
+            repo_entry=entry_of({"setup_command": "", "forge": "github"}),
+            repositories=repositories(tmp_path, "pkg"),
+        ),
+    )
+
+    assert (ended, it.status()) == ("needs_human", "needs_human")
+    note = script.steers["resolve"][0].take()
+    assert "workspace member" not in note and str(it.worktree) in note
+    reason = it.events("work_item_needs_human")[-1]["payload"]["reason"]
+    assert "the conflict handler in node rebase could not resolve it" in reason
+    assert "workspace member" not in reason

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import sqlite3
 from collections.abc import Callable, Iterable
@@ -77,6 +78,8 @@ from kraft.vocab import (
     WorkItemStatus,
 )
 from kraft.worker import callback as _callback
+
+logger = logging.getLogger(__name__)
 
 
 def chain_of(row) -> MaterializedChain:
@@ -1025,24 +1028,34 @@ def _member_conflict(
 ) -> _builtins.RebaseConflict | None:
     """A workspace member's rebase conflict: one raised among `excs`
     (`builtins.mr_rebase`), or one a `conflicted` forge task's forced rebase
-    named in its `conflict` session's log (`forge.run.CONFLICT_MEMBER_LINE`),
-    the last it wrote (Kraft-4rz3o). None when the conflict is the root's."""
+    named in its `conflict` session's log (`forge.run.CONFLICT_MEMBER_LINE`,
+    Kraft-4rz3o). A session holds at most one such line: writing it ends the
+    session `conflict`, and only a `waiting` session is reused. None when the
+    conflict is the root's, and when the line does not parse, which is logged."""
     raised = next((e for e in excs if isinstance(e, _builtins.RebaseConflict) and e.member), None)
     if raised is not None:
         return raised
     prefix = forge_mod.run.CONFLICT_MEMBER_LINE
     for task in conflicted:
         lines = _task_log(db, work_item_id, node, task, CONFLICT).splitlines()
-        for line in reversed(lines):
-            if not line.startswith(prefix):
-                continue
-            try:
-                named = json.loads(line.removeprefix(prefix))
-                rel, base, paths = named["member"], named["base"], tuple(named["paths"])
-            except (ValueError, KeyError, TypeError):
-                break
-            cause = _task_cause(db, work_item_id, node, task, CONFLICT) or "a rebase conflict"
-            return _builtins.RebaseConflict(cause, paths, member=rel, base=base)
+        line = next((ln for ln in lines if ln.startswith(prefix)), None)
+        if line is None:
+            continue
+        try:
+            named = json.loads(line.removeprefix(prefix))
+            rel, base, paths = named["member"], named["base"], tuple(named["paths"])
+        except (ValueError, KeyError, TypeError) as exc:
+            logger.warning(
+                "%s: %s's conflict log names a member Kraft cannot read (%r); "
+                "handing the conflict to the root's handler: %s",
+                work_item_id,
+                task.path,
+                exc,
+                line,
+            )
+            continue
+        cause = _task_cause(db, work_item_id, node, task, CONFLICT) or "a rebase conflict"
+        return _builtins.RebaseConflict(cause, paths, member=rel, base=base)
     return None
 
 
