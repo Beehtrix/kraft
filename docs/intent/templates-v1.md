@@ -922,6 +922,16 @@ the item's status as the retry left it, and SHALL still stop those sessions.
 enforced-by: tests/api/test_gates.py::test_a_decision_a_retry_overtook_is_refused[approve-while-its-sessions-pause], tests/api/test_gates.py::test_a_decision_a_retry_overtook_is_refused[reject-while-its-sessions-pause]
 origin: src/kraft/api/routes/lifecycle.py §_stop_live_sessions
 
+## REQ a-skip-a-retry-overtook-is-refused
+
+IF a retry claims the item between a person's skip reading its status and the
+skip pausing the final gate's live sessions or claiming the item, THEN the
+system SHALL refuse the skip, SHALL NOT record the node, task or step skipped,
+SHALL leave the item's status as the retry left it, and SHALL still stop those
+sessions.
+enforced-by: tests/api/test_skip.py::test_a_skip_a_retry_overtook_is_refused[while-its-reviewer-pauses], tests/api/test_skip.py::test_a_skip_a_retry_overtook_is_refused[while-it-claims], tests/api/test_skip.py::test_a_skip_a_retry_overtook_is_refused[while-a-task-skip-claims]
+origin: src/kraft/api/routes/lifecycle.py §skip_work_item
+
 ## REQ retry-overrides-are-policy-bounded
 
 An operator MAY change task configuration or policy for a retry when the
