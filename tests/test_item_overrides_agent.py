@@ -123,3 +123,62 @@ def test_a_node_override_echoes_only_the_nodes_it_named(client, repo):
         f"/api/work-items/{wid}", json={"node_overrides": {"implementation": {}}}
     )
     assert cleared.json()["node_overrides"] == {"implementation": {}}
+
+
+@pytest.mark.parametrize(
+    ("pinned", "lock", "door"),
+    [
+        (True, False, "item"),
+        (False, True, "item"),
+        (True, False, "node"),
+        (False, True, "node"),
+    ],
+    ids=[
+        "pinned-maps-model-item",
+        "lock-maps-model-item",
+        "pinned-maps-model-node",
+        "lock-maps-model-node",
+    ],
+)
+def test_an_override_is_judged_on_the_addon_version_the_item_pinned(
+    client, repo, tmp_path, pinned, lock, door
+):
+    """An item on an add-on's ACP entry pinned the release it was filed with; an
+    update since changed whether the entry maps `model`. Both override routes judge
+    against the pinned entry, which is the one its launch runs, never the lock's."""
+    from support.acp import acp_entry
+    from support.addons import load_release, publish, update_addons
+
+    from kraft.api import deps
+    from kraft.config import read_yaml, write_yaml
+
+    def entry(maps_model):
+        return acp_entry(options={"model": {"config": "model"}} if maps_model else None)
+
+    st = client.app.state
+    load_release(client, tmp_path, version="1.1.0", files=entry(pinned))
+    written = read_yaml(st.templates_dir / "harnesses.yaml")
+    written["harnesses"]["oc"] = {"provider": "release:opencode", "executable": "oc acp"}
+    write_yaml(st.templates_dir / "harnesses.yaml", written)
+    library = read_yaml(st.templates_dir / "library.yaml") or {}
+    library.setdefault("tasks", {})["on_oc"] = {"kind": "agent", "harness": "oc", "prompt": "p"}
+    write_yaml(st.templates_dir / "library.yaml", library)
+    on_oc = {"nodes": [{"id": "n", "kind": "exec", "tasks": [{"id": "t", "extends": "on_oc"}]}]}
+    write_yaml(st.templates_dir / "chains" / "on-oc.yaml", on_oc)
+    deps._reload_templates(st)
+    wid = client.post(
+        "/api/work-items",
+        json={"title": "t", "repo": str(repo), "chain_template": "on-oc", "autostart": False},
+    ).json()["id"]
+    publish(tmp_path / "acme-kraft", "release", version="1.2.0", files=entry(lock))
+    update_addons(st.templates_dir, st.run_dirs.addons, ["release@acme"])
+    deps._reload_templates(st)
+
+    body = {"model": "oc-large"}
+    asked = {"agent_overrides": body} if door == "item" else {"node_overrides": {"n": body}}
+    r = client.patch(f"/api/work-items/{wid}", json=asked)
+    if pinned:
+        assert r.status_code == 200, r.text
+    else:
+        assert r.status_code == 422, r.text
+        assert "'model'" in r.json()["detail"] and "release:opencode" in r.json()["detail"]

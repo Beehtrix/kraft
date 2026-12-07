@@ -18,8 +18,8 @@ import re
 import tempfile
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
 
 import yaml
 
@@ -167,6 +167,8 @@ class _Facts:
     steering: dict[str, object]
     skills: dict[str, str]
     profiles: dict[str, object]
+    #: Each ACP entry (`harnesses/<name>.yaml`) as written, by name.
+    harnesses: dict[str, dict] = field(default_factory=dict)
     #: The add-on's own `remove:` entries that name nothing it inherits.
     stale: frozenset[str] = frozenset()
 
@@ -203,7 +205,7 @@ def _facts(extracted: Extracted | None, ancestors: Sequence[InstalledAddon] = ()
     resolve only with its `ancestors` (parent first) in place; only its own
     chains are read, not theirs."""
     if extracted is None:
-        return _Facts("", {}, {}, {}, {}, {}, {}, {}, {})
+        return _Facts("", {}, {}, {}, {}, {}, {}, {}, {}, {})
     declared = json.loads(extracted.files[manifest.ADDON_JSON][1])
     name = declared.get("name", "addon")
     # Compared in the `config:` form, so moving a forge key there is no change.
@@ -244,6 +246,11 @@ def _facts(extracted: Extracted | None, ancestors: Sequence[InstalledAddon] = ()
             if rel.startswith("skills/")
         },
         profiles=_section(_yaml(extracted, "profiles.yaml"), "profiles"),
+        harnesses={
+            PurePosixPath(rel).stem: _yaml(extracted, rel)
+            for rel in extracted.files
+            if rel.startswith("harnesses/")
+        },
         stale=stale,
     )
 
@@ -462,6 +469,32 @@ def local_changes(
     return reach, content
 
 
+def _entry_lines(was: Mapping[str, dict], now: Mapping[str, dict]) -> list[str]:
+    """A Reach line for every field of an ACP entry that is new, gone or
+    changed: `tool_names` decides what the gate checks a call as,
+    `asks_everything` whether the agent asks at all, `network.requires` where
+    it may reach. An entry names no command, variable or credential
+    (`addons.harnesses`)."""
+    out = []
+    for name in sorted(was.keys() | now.keys()):
+        before, after = was.get(name), now.get(name)
+        if after is None:
+            out.append(f"ACP entry {name} removed")
+            continue
+        if before is None:
+            out.append(f"ACP entry {name} added")
+        # `id` is the file name and `kind` is always `acp`: neither says anything.
+        for key in sorted(((before or {}).keys() | after.keys()) - {"id", "kind"}):
+            old, new = (before or {}).get(key), after.get(key)
+            if old != new:
+                out.append(f"ACP entry {name} {key}: {_show(old)} -> {_show(new)}")
+    return out
+
+
+def _show(value: object) -> str:
+    return "(none)" if value is None else json.dumps(value, sort_keys=True)
+
+
 def review(
     addon_id: str,
     old: Extracted | None,
@@ -517,6 +550,7 @@ def review(
                 (reach if rerouted else content).append(
                     f"{label} {key} {state}{detail if label != 'component' else ''}"
                 )
+    reach += _entry_lines(was.harnesses, now.harnesses)
     content += [f"warning: {entry}; it does nothing" for entry in sorted(now.stale - was.stale)]
     for key in sorted(was.skills.keys() | now.skills.keys()):
         before_text, after_text = was.skills.get(key, ""), now.skills.get(key, "")

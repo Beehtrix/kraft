@@ -36,7 +36,7 @@
             {
               "minProperties": 1,
               "patternProperties": {
-                "^[a-z][a-z0-9_-]*$": {
+                "^([a-z][a-z0-9_-]*:)?[a-z][a-z0-9_-]*$": {
                   "type": "string"
                 }
               },
@@ -54,7 +54,7 @@
             {
               "minProperties": 1,
               "patternProperties": {
-                "^[a-z][a-z0-9_-]*$": {
+                "^([a-z][a-z0-9_-]*:)?[a-z][a-z0-9_-]*$": {
                   "$ref": "#/$defs/ProviderEntryInput"
                 }
               },
@@ -158,7 +158,7 @@
           "title": "Executable"
         },
         "provider": {
-          "pattern": "^[a-z][a-z0-9_-]*$",
+          "pattern": "^([a-z][a-z0-9_-]*:)?[a-z][a-z0-9_-]*$",
           "title": "Provider",
           "type": "string"
         }

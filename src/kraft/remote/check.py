@@ -55,6 +55,8 @@ def _agents() -> list[dict]:
     login in a store of its own."""
     rows, installed, asks = [], 0, False
     for hid, h in sorted(harness.load(None).valid.items()):
+        if not h.command:
+            continue  # an add-on's ACP entry: what runs is each profile's `executable:`
         path = shutil.which(h.command[0])
         if path is None:
             rows.append(_row(f"agent: {hid}", True, "not installed", skipped=True))

@@ -11,6 +11,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
+import yaml
+
 from kraft import harness
 from kraft.acp import log
 from kraft.acp.client import CLIENT_ENV
@@ -204,3 +206,20 @@ PROBE_ENTRY = {
 
 def probe_entry(**over) -> harness.Harness:
     return harness.Harness.from_mapping({**PROBE_ENTRY, **over}, where="test", path=None)
+
+
+#: An add-on's ACP entry as `acp_entry` writes it: `kind: acp`, no `command`.
+ACP_ENTRY = {
+    "id": "opencode",
+    "kind": "acp",
+    "reports": ["tokens", "cost"],
+    "asks_everything": {"mode": "ask"},
+    "tool_names": {"read": "Read", "edit": "Edit", "shell": "Bash"},
+}
+
+
+def acp_entry(**over) -> dict[str, str]:
+    """`files` holding `harnesses/opencode.yaml`: `ACP_ENTRY` with `over`, a
+    None value dropping its key."""
+    body = {k: v for k, v in {**ACP_ENTRY, **over}.items() if v is not None}
+    return {"harnesses/opencode.yaml": yaml.safe_dump(body)}

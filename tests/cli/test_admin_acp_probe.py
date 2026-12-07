@@ -6,7 +6,8 @@ import sys
 
 import pytest
 import yaml
-from support.acp import PROBE_CALLS, PROBE_ENTRY
+from support.acp import PROBE_CALLS, PROBE_ENTRY, acp_entry
+from support.addons import AGENT, instance, make_collection, update_addons
 from support.server import child_env
 
 UNASKED = [*PROBE_CALLS[:2], {**PROBE_CALLS[2], "ask": False}]
@@ -73,4 +74,18 @@ def test_a_harness_that_cannot_be_probed_is_refused_with_the_reason(
         args = [*args, entry_file(tmp_path, file_text)]
     done = run_verb(tmp_path, *args)
     assert done.returncode != 0 and said in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_an_addon_entry_without_executable_is_refused_naming_the_flag(tmp_path):
+    """An add-on's entry names no command: the verb asks for `--executable`
+    instead of running nothing."""
+    spec = {"library": {"tasks": {"base": AGENT}}, "files": acp_entry()}
+    repo = make_collection(tmp_path, {"release": spec})
+    config_dir, addons_dir = instance(tmp_path / "k", {"acme": {"git": repo.as_uri()}})
+    update_addons(config_dir, addons_dir, ["release@acme"], install=True)
+
+    done = run_verb(tmp_path, "release:opencode")
+
+    assert done.returncode != 0 and "pass --executable" in done.stderr, done.stderr
     assert "Traceback" not in done.stderr

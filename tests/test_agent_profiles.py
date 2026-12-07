@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -234,9 +235,8 @@ def test_the_per_provider_shape_keeps_each_providers_own_model_and_effort():
 
 def test_a_launch_resolves_the_effort_of_the_providers_own_entry():
     table = _table(PER_PROVIDER)
-    providers = _harness.load(None).valid
     for harness, want in (("claude", ("opus", "max")), ("codex", ("gpt-5.6-sol", "high"))):
-        assert resolve_profile("p", table.profiles[harness], table, providers) == want
+        assert resolve_profile("p", table.profiles[harness], table) == want
 
 
 @pytest.mark.parametrize(
@@ -272,9 +272,8 @@ def test_an_effort_one_provider_takes_and_another_refuses_names_that_provider_on
     """`max` is claude's, not codex's: with the shared effort it loads and only
     a codex pairing fails; the problem names codex, not claude."""
     table = _table({"p": {"effort": "max", "model": {"claude": "opus", "codex": "gpt-5.6-sol"}}})
-    providers = _harness.load(None).valid
-    assert table.pairing_detail("p", table.profiles["claude"], providers) is None
-    found = table.pairing_detail("p", table.profiles["codex"], providers)
+    assert table.pairing_detail("p", table.profiles["claude"]) is None
+    found = table.pairing_detail("p", table.profiles["codex"])
     assert (found.profile, found.provider, found.field) == ("p", "codex", "effort")
     assert "takes no effort 'max'" in found.message
 
@@ -289,9 +288,9 @@ def test_a_mixed_profile_is_checked_against_each_providers_own_effort():
             return not (option == "effort" and value == "high")
 
     table = _table(PER_PROVIDER)
-    providers = {"claude": _harness.load(None).valid["claude"], "codex": Refuses()}
-    assert table.pairing_detail("p", table.profiles["claude"], providers) is None
-    found = table.pairing_detail("p", table.profiles["codex"], providers)
+    table = replace(table, providers={**table.providers, "codex": Refuses()})
+    assert table.pairing_detail("p", table.profiles["claude"]) is None
+    found = table.pairing_detail("p", table.profiles["codex"])
     assert (found.provider, found.field) == ("codex", "effort")
 
 

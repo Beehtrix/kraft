@@ -428,6 +428,11 @@ def check(
         manifest.check_addon(declared, None, extracted.files)
     except manifest.ManifestError as exc:
         return refused(str(exc))
+    if any(rel.startswith("harnesses/") for rel in extracted.files):
+        return refused(
+            "harnesses/ is refused: a repo library ships no ACP entry; an add-on from a "
+            "collection does"
+        )
     others = {p.namespace for p in loaded if p.id != addon_id} | {repo_id}
     problems = update.problems(
         declared,

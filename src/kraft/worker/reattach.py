@@ -230,6 +230,9 @@ def _reader_of(row) -> str | None:
     A row with no harness is older than the column, or not an agent session;
     either way claude is the only harness it can have run on, so it keeps
     claude's reader, as does a harness no longer in `harnesses.yaml`."""
+    if row["harness"] and ":" in row["harness"]:
+        # An add-on's entry is always `kind: acp`, whichever version the item pinned.
+        return "acp"
     h = _harness.load(None).valid.get(row["harness"]) if row["harness"] else None
     return store.sessions.CLAUDE_READER if h is None else _agent.log_reader(h)
 

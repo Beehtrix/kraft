@@ -54,12 +54,12 @@ def _task_profile(library: TemplateLibrary, name: str) -> str | None:
     return None
 
 
-def _agent_profiles_view(table, library, selections, path, providers) -> list[dict]:
+def _agent_profiles_view(table, library, selections, path) -> list[dict]:
     """`profiles:`, each with the tasks and chains selecting it and why any
     pairing of it would not launch. Read-only: edited in the file."""
     tasks = library.component_names(Namespace.TASKS) if library is not None else ()
     used_by = {name: _task_profile(library, name) for name in tasks}
-    problems = config_check.launch_problem_details(selections, table, path, providers)
+    problems = config_check.launch_problem_details(selections, table, path)
 
     def of(p, key_for):
         return [
@@ -146,7 +146,7 @@ def _view(st) -> dict:
         "error": error,
         "profiles": listed,
         "agent_profiles": _agent_profiles_view(
-            table, library, config_check.selections(library, path.parent), path, providers
+            table, library, config_check.selections(library, path.parent), path
         ),
     }
 
@@ -202,8 +202,9 @@ async def harness_status():
         {
             "id": h.id,
             "label": h.id,
-            "executable": h.command[0],
-            "executable_found": shutil.which(h.command[0]) is not None,
+            # An add-on's ACP entry has none: each profile's `executable:` names it.
+            "executable": h.command[0] if h.command else None,
+            "executable_found": bool(h.command) and shutil.which(h.command[0]) is not None,
             "efforts": _literals(h, "effort"),
             "models": _literals(h, "model"),
             "capabilities": _provider_view(h)["capabilities"],

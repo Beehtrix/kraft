@@ -5,7 +5,7 @@ agents' reply door are in test_review.py."""
 from __future__ import annotations
 
 import pytest
-from support.api import _held_at
+from support.api import _held_at, _poll_node_started
 
 _AGENT = {"x-kraft-session-id": "s1"}
 
@@ -103,6 +103,8 @@ def test_a_submitted_reply_or_an_agents_one_cannot_change(client, running):
     mine = _reply(client, tid)
     r = client.post(f"/api/work-items/{running}/review", json={"outcome": "comment"})
     assert r.status_code == 200, r.text
+    # `node_started` comes before the launch writes its session row.
+    _poll_node_started(client, running, "spec", event="worker_session_started")
     spec = next(
         s["id"]
         for s in client.get(f"/api/work-items/{running}").json()["worker_sessions"]

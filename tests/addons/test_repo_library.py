@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 import yaml
+from support.acp import acp_entry
 from support.addons import (
     AGENT,
     chain,
@@ -239,6 +240,16 @@ def test_a_repo_library_is_refused_for_what_an_addon_is(app, home, library, chai
 
     assert found.outcome == "refused"
     assert any(why in problem for problem in found.problems), found.problems
+
+
+def test_a_repo_library_ships_no_acp_entry(app, home):
+    """Only an add-on from a collection does: its entry is reviewed as Reach."""
+    _library(app, extra={f".kraft/{rel}": text for rel, text in acp_entry().items()})
+
+    found = repo_library.check(app, "app", *home)
+
+    assert found.outcome == "refused"
+    assert any("a repo library ships no ACP entry" in p for p in found.problems), found.problems
 
 
 def _alias_pending(home):

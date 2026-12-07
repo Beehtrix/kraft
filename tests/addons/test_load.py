@@ -398,10 +398,13 @@ def _maximum(config, usd):
     write_yaml(config / "policy.yaml", {**read_yaml(SHIPPED_POLICY), "maxima": maxima})
 
 
-def test_a_limit_above_a_lowered_maximum_leaves_the_addon_out(capped):
-    """The operator lowered `maxima:` after the add-on was installed: the
-    add-on drops out, named, and is not run past the new ceiling."""
+@pytest.mark.parametrize("broken", [False, True], ids=["plain", "broken-harnesses-yaml"])
+def test_a_limit_above_a_lowered_maximum_leaves_the_addon_out(capped, broken):
+    """The operator lowered `maxima:` after the add-on was installed: it drops
+    out, named, even while `harnesses.yaml` does not load for a reason not its own."""
     config, addons, _ = capped
+    if broken:
+        _edit(config, "harnesses.yaml", lambda d: d["harnesses"].update(x={"provider": "nosuch"}))
     assert _one(config, addons).left_out is None
 
     _maximum(config, 5)

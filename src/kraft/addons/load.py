@@ -564,13 +564,13 @@ def _content_problem(
         HarnessProfileTable.from_mapping(
             harnesses,
             config_dir / "harnesses.yaml",
-            harnesses=harness.load(None).valid,
+            harnesses=harness.load(None, addons=False).valid,
             addons=list(chain),
         )
     except (TemplateLibraryError, TemplateEnvironmentError) as exc:
         if any(str(a.root) in str(exc) or f"profiles.{a.namespace}:" in str(exc) for a in chain):
             return str(exc)
-        return None
+        # Not this add-on's fault: the file's own check says why. Its limits still count.
     try:
         # The limits only: the file's harness check reads the add-ons, this being part of that.
         policy = PolicyInput.from_yaml(config_dir / "policy.yaml", check_harness=False)
@@ -859,7 +859,7 @@ def connected_ids(
 
 def _launch_problem(addon: InstalledAddon) -> str | None:
     """Why `addon`'s store cannot be read at this launch: its manifest, its
-    `profiles.yaml`, and its `library.yaml`, which every launch's profile
+    `profiles.yaml`, its ACP entries and its `library.yaml`, which every launch's profile
     table reads (a child's inherited profiles go through each ancestor's
     library), checked against the digest the store was written with. An
     edited store leaves only this add-on out, and its descendants with it
@@ -871,7 +871,8 @@ def _launch_problem(addon: InstalledAddon) -> str | None:
         return None  # the load checks say why
     try:
         store = fetch.open_store(addon.root)
-        for rel in ("profiles.yaml", "library.yaml"):
+        # Its ACP entries too: a launch's `tool_names` come from them.
+        for rel in ("profiles.yaml", "library.yaml", *store.paths("harnesses/")):
             store.read(rel, optional=True)
     except fetch.StoreMismatch as exc:
         return str(exc)

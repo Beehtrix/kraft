@@ -200,28 +200,37 @@ def extra_prompt_note(text: str | None) -> str:
     return f"\n\nThe operator added this note for this node, on top of the task above:\n\n{text}"
 
 
-def harness_refusal(node, fields: dict) -> str | None:
+#: The override fields judged against a harness.
+AGENT_FIELDS = ("model", "escalate_model", "effort")
+
+
+def harness_refusal(node, fields: dict, *, pins, repo_id: str | None) -> str | None:
     """Why the harness one of `node`'s agent tasks launches on would refuse
     this override's model/effort, or None (Kraft-a7ers): said at the override,
     not after the item has paid for a worktree. Every task `dispatch_node` runs
     for the node, so not its gate's `auto_review`, which takes item-wide
     overrides only (`gate_review`). A profile that cannot be resolved is left
-    to the launch, which already stops on it in its own words."""
-    from kraft import harness as _harness
+    to the launch, which already stops on it in its own words. Judged in the
+    item's own view: `pins` are the add-on versions its chain was resolved
+    with, so an add-on's entry is the one its launch would run."""
     from kraft.adapters import agent as _agent
     from kraft.templates.models import AgentTask
 
-    asked = {k: fields[k] for k in ("model", "escalate_model", "effort") if fields.get(k)}
+    asked = {k: fields[k] for k in AGENT_FIELDS if fields.get(k)}
     if not asked:
         return None
-    harnesses = _harness.load(None)
+    try:
+        table, path = _agent.harness_table(_agent.item_harnesses(pins, repo_id), pins, repo_id)
+    except _agent.HarnessUnavailable:
+        return None  # the launch says why, in its own words
     for resolved in node.tasks():
         if resolved is node.auto_review or not isinstance(resolved.task, AgentTask):
             continue
         try:
-            h = harnesses.valid[_agent.harness_profile(resolved.task.harness, harnesses).provider]
-        except (_agent.HarnessUnavailable, KeyError):
+            profile = _agent.select_profile(table.profiles, resolved.task.harness, path)
+        except _agent.HarnessUnavailable:
             continue
+        h = table.providers[profile.provider]
         for key, value in asked.items():
             capability = "model" if key == "escalate_model" else key
             if not (h.supports(capability) and h.value_ok(capability, value)):
@@ -245,7 +254,7 @@ def reviewers_refusal(node, fields: dict) -> str | None:
     return f"reviewers: no task of this node is an {ForgeAction.MR_AUTOMATED_REVIEW.value} wait"
 
 
-def item_harness_refusal(nodes: dict, fields: dict) -> str | None:
+def item_harness_refusal(nodes: dict, fields: dict, *, pins, repo_id: str | None) -> str | None:
     """Why some agent task across the item's whole materialized chain would
     refuse this item-wide `agent_overrides`' model/effort (Kraft-1qlgc): the
     same per-node check (`harness_refusal`) `node_overrides` already gets,
@@ -258,6 +267,6 @@ def item_harness_refusal(nodes: dict, fields: dict) -> str | None:
     it. Errors carry the node id, since the field alone does not say which
     task refused it."""
     for node_id, node in nodes.items():
-        if (why := harness_refusal(node, fields)) is not None:
+        if (why := harness_refusal(node, fields, pins=pins, repo_id=repo_id)) is not None:
             return f"node {node_id!r}: {why}"
     return None

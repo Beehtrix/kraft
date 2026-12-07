@@ -150,12 +150,14 @@ async def _run(db, run_dirs, *, work_item_id: str, gate: str, nodes, launch) -> 
     if refusal is not None:
         raise ValueError(refusal)
     await executor.restore_pins(row)
+    harnesses = _agent.item_harnesses(executor.frozen_steering(row)["addons"], launch.item_repo_id)
     try:
         inv = _agent.resolve_agent_task(
             task.task,
             launch.repo_entry,
             launch.library_steering,
             skills_dir=launch.skills_dir,
+            harnesses=harnesses,
             item_override=item_override,
             **executor.frozen_steering(row),
             item_repo=row["repo"],
@@ -189,6 +191,7 @@ async def _run(db, run_dirs, *, work_item_id: str, gate: str, nodes, launch) -> 
             hook_point=f"{gate}.reply",
             command=inv.command,
             harness=inv.harness,
+            harnesses=harnesses,
             model=inv.model,
             effort=inv.effort,
             deny_tools=inv.deny_tools,

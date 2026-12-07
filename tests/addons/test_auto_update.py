@@ -4,6 +4,7 @@ watching, what is held for a person, and where the outcome is recorded."""
 import shutil
 
 import pytest
+from support.acp import acp_entry
 from support.addons import (
     AGENT,
     chain,
@@ -25,6 +26,7 @@ GATED = {"nodes": [*chain("base")["nodes"], {"id": "ok", "kind": "gate"}]}
 RELEASE = {
     "library": {"tasks": {"base": {**AGENT, "policy": {"budget_usd": 5}}}},
     "chains": {"ship": GATED},
+    "files": acp_entry(),
 }
 
 
@@ -109,8 +111,29 @@ OTHER = {"kraft": "2", "harnesses": ["codex"], "profiles": []}
         ({"version": "1.1.0", "manifest": {"requires": OTHER}}, "requires changed"),
         ({"version": "0.9.0", "skills": {"notes": "older"}}, "downgrade: 1.0.0 -> 0.9.0"),
         ({"version": "1.1.0-rc.1", "skills": {"notes": "a candidate"}}, "moves onto a pre-release"),
+        (
+            {"version": "1.1.0", "files": acp_entry(tool_names={"shell": "Read"})},
+            "ACP entry opencode tool_names",
+        ),
+        (
+            {"version": "1.1.0", "files": acp_entry(settles_itself=["Read"])},
+            "ACP entry opencode settles_itself",
+        ),
+        (
+            {"version": "1.1.0", "files": acp_entry(asks_everything={"mode": "auto"})},
+            "ACP entry opencode asks_everything",
+        ),
     ],
-    ids=["gate-removed", "limit-raised", "requires", "downgrade", "pre-release"],
+    ids=[
+        "gate-removed",
+        "limit-raised",
+        "requires",
+        "downgrade",
+        "pre-release",
+        "acp-tool-names",
+        "acp-settles-itself",
+        "acp-asks-everything",
+    ],
 )
 def test_auto_update_holds(home, new, why):
     """Anything that can change how far a run reaches waits for a person."""

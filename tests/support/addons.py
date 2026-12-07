@@ -353,12 +353,13 @@ def extracted(
     skills: dict | None = None,
     profiles: dict | None = None,
     manifest_fields: dict | None = None,
+    files: dict | None = None,
 ) -> fetch.Extracted:
     """An add-on named `release` as extraction hands it on, built in memory:
     what `update.check` and `review.review` take."""
     declared = addon_json("release", **(manifest_fields or {}))
-    files = {manifest.ADDON_JSON: ("100644", json.dumps(declared).encode())}
-    return fetch.Extracted({**files, **_layout(library, chains, skills, profiles, None)})
+    own = {manifest.ADDON_JSON: ("100644", json.dumps(declared).encode())}
+    return fetch.Extracted({**own, **_layout(library, chains, skills, profiles, files)})
 
 
 def drop_store(store: Path) -> None:

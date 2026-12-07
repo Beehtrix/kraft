@@ -57,6 +57,23 @@ def harness_table(
         raise HarnessUnavailable(str(exc)) from exc
 
 
+def item_harnesses(
+    pins: Mapping[str, Mapping[str, str | None]] | None, repo_id: str | None
+) -> _harness.HarnessSet:
+    """Every harness a work item's launch runs on: `harness.load`'s, with the
+    ACP entries of the add-on versions the item pinned in place of the lock's,
+    so an update that lands mid-item never changes its `tool_names`."""
+    from kraft.addons import harnesses as addon_harnesses
+
+    # Without the lock's entries: a pinned store that cannot be read must leave its
+    # provider unknown, never fall back to the live version.
+    live = _harness.load(None, addons=False)
+    found, broken = addon_harnesses.entries(
+        addons_load.for_item(pins, config_dir(), repo_id=repo_id)
+    )
+    return _harness.HarnessSet(valid={**live.valid, **found}, invalid={**live.invalid, **broken})
+
+
 def harness_profile(profile_id: str, harnesses: _harness.HarnessSet) -> HarnessProfile:
     """The enabled `harnesses.yaml` profile `profile_id` names, read live
     (`harness_table`), or `HarnessUnavailable`. Never a fallback onto a
@@ -67,11 +84,11 @@ def harness_profile(profile_id: str, harnesses: _harness.HarnessSet) -> HarnessP
 
 
 def resolve_profile(
-    name: str, harness: HarnessProfile, table: HarnessProfileTable, providers
+    name: str, harness: HarnessProfile, table: HarnessProfileTable
 ) -> tuple[str, str | None]:
     """The (model, effort) agent profile `name` gives a task on `harness`, or
     `ProfileUnavailable` in `pairing_problem`'s words."""
-    if why := table.pairing_problem(name, harness, providers):
+    if why := table.pairing_problem(name, harness):
         raise ProfileUnavailable(why)
     entry = table.agent_profiles[name].providers[harness.provider]
     return entry.model, entry.effort
@@ -82,6 +99,8 @@ def select_profile(profiles: dict[str, HarnessProfile], pid: str, path: Path) ->
     profile = profiles.get(pid)
     if profile is None:
         raise HarnessUnavailable(f"{path} defines no such profile; known are {sorted(profiles)}")
+    if profile.waiting:
+        raise HarnessUnavailable(f"profile {pid!r}: {profile.waiting}")
     if not profile.is_available():
         raise HarnessUnavailable(f"profile {pid!r} is disabled in {path}")
     unapplied = sorted(set(profile.defaults) - set(_PROFILE_DEFAULTS))

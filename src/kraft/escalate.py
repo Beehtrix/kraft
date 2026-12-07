@@ -17,7 +17,6 @@ import os
 from pathlib import Path
 
 from kraft import caps, events, executor, inplace, item_paths, reviewed_head, store
-from kraft import harness as _harness
 from kraft import policy as _policy
 from kraft import usage as _usage
 from kraft.adapters import agent as _agent
@@ -587,12 +586,14 @@ async def dispatch(
         message=message,
     )
     await executor.restore_pins(row)
+    harnesses = _agent.item_harnesses(executor.frozen_steering(row)["addons"], launch.item_repo_id)
     try:
         inv = _agent.resolve_agent_task(
             ESCALATION_TASK.model_copy(update={"harness": harness_id}),
             launch.repo_entry,
             launch.library_steering,
             skills_dir=launch.skills_dir,
+            harnesses=harnesses,
             # The repository's steering, frozen with the item at intake.
             **executor.frozen_steering(row),
             # The item's own repo as recorded at intake (Kraft-jzdyp): an
@@ -698,6 +699,7 @@ async def dispatch(
             hook_point="escalation",
             command=inv.command,
             harness=inv.harness,
+            harnesses=harnesses,
             model=inv.model,
             effort=inv.effort,
             permission_mode=inv.permission_mode,
@@ -742,7 +744,7 @@ async def dispatch(
 
     # The thread's own harness's reader: `inv.harness` is the provider the turn
     # ran on, the thread's original one when it resumed.
-    provider = _harness.load(None).valid.get(inv.harness)
+    provider = harnesses.valid.get(inv.harness)  # the item's own view, its pins' entries
     reader = _agent.log_reader(provider) if provider is not None else None
     cli_session_id = _usage.READERS[reader].session_id(files.log) if reader else None
     if cli_session_id:

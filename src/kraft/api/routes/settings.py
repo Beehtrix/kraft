@@ -15,7 +15,6 @@ from kraft import apply as apply_mod
 from kraft import auth as auth_mod
 from kraft import config as config_mod
 from kraft import gate_review, storage, store
-from kraft import harness as harness_mod
 from kraft import intake as intake_mod
 from kraft import policy as policy_mod
 from kraft import skill as skill_mod
@@ -275,7 +274,8 @@ async def steering_preview(chain: str, task: str, repo: str, request: Request):
         raise HTTPException(404, f"no connected repository {repo!r}")
     if why := addons_load.scope_problem(resolved.addons, entry.id):
         raise HTTPException(422, f"{chain}: {why}")
-    harnesses = harness_mod.load(None)
+    # The chain's own view: its pinned add-ons' entries, as its launch reads them.
+    harnesses = agent.item_harnesses(resolved.addons, entry.id)
     try:
         inv = agent.resolve_agent_task(
             rt.task,

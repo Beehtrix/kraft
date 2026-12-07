@@ -7,7 +7,10 @@ import json
 from pathlib import Path
 
 import pytest
+from support.acp import acp_entry
+from support.addons import installed
 
+from kraft.addons import load as addons_load
 from kraft.remote import check
 
 
@@ -37,16 +40,22 @@ def _no_sandbox_runtime(monkeypatch):
     )
 
 
-async def test_git_and_one_agent_cli_pass_and_a_missing_credential_only_warns(monkeypatch):
+async def test_git_and_one_agent_cli_pass_and_a_missing_credential_only_warns(
+    monkeypatch, tmp_path
+):
+    """An add-on's ACP entry names no CLI of its own, so it has no row."""
     monkeypatch.setattr(
         check.shutil,
         "which",
         lambda exe, path=None: f"/bin/{exe}" if exe in ("git", "claude") else None,
     )
+    addon = installed(tmp_path, "release", files=acp_entry())
+    monkeypatch.setattr(addons_load, "installed", lambda *a, **k: (addon,))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     rows = _by_name(await check.run(kraft_version="2.3.0"))
     assert rows["git"]["ok"] and rows["agent: claude"]["ok"]
+    assert "agent: release:opencode" not in rows
     assert rows["credential: claude"]["ok"] and rows["credential: claude"]["warn"]
     assert not any(not r["ok"] for r in rows.values())
     assert rows["sandbox runtime"]["warn"] and rows["sandbox: docker"]["skipped"]

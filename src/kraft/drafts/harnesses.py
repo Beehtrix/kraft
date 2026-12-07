@@ -398,7 +398,7 @@ def _problem(st, chain: str, path: str | None, field: str | None, message: str, 
     }
 
 
-def _launch_problems(st, table, providers, path, chosen) -> list[dict]:
+def _launch_problems(st, table, path, chosen) -> list[dict]:
     if table is None:
         return []  # the file's own problem is already listed; not every task's too
     return [
@@ -411,7 +411,7 @@ def _launch_problems(st, table, providers, path, chosen) -> list[dict]:
             profile=p.profile,
             provider=p.provider,
         )
-        for p in config_check.launch_problem_details(chosen, table, path, providers).values()
+        for p in config_check.launch_problem_details(chosen, table, path).values()
     ]
 
 
@@ -464,7 +464,7 @@ def _fallback_problems(st, chosen, table, states, linted: list[dict]) -> list[di
 def _harness_view(id: str, body: object, state: str, providers, tasks: list[dict]) -> dict:
     body = body if isinstance(body, dict) else {}
     provider = providers.get(body.get("provider"))
-    exe = body.get("executable") or (provider.command[0] if provider else None)
+    exe = harness_mod.program(provider, body.get("executable")) if provider else None
     return {
         "id": id,
         "state": state,
@@ -554,11 +554,13 @@ def resolve(st, key, raw, files, published) -> dict:
         )
     except TemplateEnvironmentError:
         table = None
+    # What the views below read: the table's own, when it loads.
+    providers = table.providers if table is not None else providers
     chosen = config_check.selections(getattr(st, "library", None), st.templates_dir)
     linted = _lint_problems(st, policy, chosen)
     escalation = _section(policy, "defaults").get("escalation_harness")
     out["problems"] += (
-        _launch_problems(st, table, providers, path, chosen)
+        _launch_problems(st, table, path, chosen)
         + linted
         + _fallback_problems(st, chosen, table, states, linted)
         + _escalation_problem(states, escalation)

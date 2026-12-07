@@ -308,6 +308,15 @@ def load_entry(harness_id: str | None, file: str | None):
     return h
 
 
+def require_command(h, executable: str | None) -> None:
+    """An add-on's entry names no command: the probe needs the one its profile gives."""
+    if not h.command and not executable:
+        raise ProbeError(
+            f"harness {h.id!r} is an add-on's ACP entry, which names no command: pass "
+            "--executable with the whole command line its harnesses.yaml profile gives"
+        )
+
+
 def render(r: Report) -> str:
     rows = [f"agent: {r.agent or 'unknown'}", f"stop reason: {r.stop_reason or 'none'}"]
     for c in r.calls:

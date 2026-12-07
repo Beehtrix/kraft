@@ -322,7 +322,7 @@ def extract_dir(root: Path, *, allow_hardlinks: bool = False) -> Extracted:
         if Path(dirpath) == root:
             # Only the layout's own folders are entered: an add-on directory may
             # share a repo with anything.
-            entered = [d for d in dirnames if d in ("chains", "skills", ".kraft")]
+            entered = [d for d in dirnames if d in ("chains", "harnesses", "skills", ".kraft")]
         else:
             entered = list(dirnames)
         for name in (*entered, *filenames):

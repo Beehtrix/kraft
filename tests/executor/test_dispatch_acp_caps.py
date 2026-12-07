@@ -2,7 +2,7 @@
 every path that launches an agent: the walk (`dispatch._launch_agent`), and the three that are
 not the walk's -- an escalation turn, a gate review and a review reply -- which get the instance
 Budget from `LaunchContext.budget`. The item's own dollar cap is folded in by `_run_agent_task`
-itself, so no caller can miss it."""
+itself, so no caller can miss it. Each path also runs the ACP entry the item pinned."""
 
 from pathlib import Path
 
@@ -14,6 +14,9 @@ from support.review_reply import _item as _reply_item
 
 from kraft import escalate, executor, gate_review, harness, review_reply, store
 from kraft import policy as _policy
+from kraft.addons import harnesses as addon_harnesses
+from kraft.addons import load as addons_load
+from kraft.addons.load import InstalledAddon
 from kraft.executor import dispatch
 
 #: An entry that reports nothing: no dollar cap can be counted against it.
@@ -34,7 +37,9 @@ def acp_reports_nothing(monkeypatch, fake_agent):
     monkeypatch.setattr(
         harness,
         "load",
-        lambda *_: harness.HarnessSet(valid={**real.valid, "fake": acp}, invalid=real.invalid),
+        lambda *_, **__: harness.HarnessSet(
+            valid={**real.valid, "fake": acp}, invalid=real.invalid
+        ),
     )
     return fake_agent
 
@@ -112,3 +117,51 @@ async def test_an_instance_dollar_cap_refuses_an_acp_launch_whose_entry_reports_
 
     assert "dollar cap" in _logs(database) + caplog.text
     assert acp_reports_nothing.argv() == []
+
+
+@pytest.mark.parametrize(
+    "driver", [_walk, _escalation, _gate_review, _review_reply], ids=lambda d: d.__name__[1:]
+)
+async def test_every_launch_path_runs_the_entry_the_item_pinned(
+    item_on, database, run_dirs, acp_reports_nothing, driver, monkeypatch
+):
+    """An add-on update landed mid-item: the lock serves `fake` mapping `shell` to Read,
+    the item's pinned store to Bash, and that store reads only once its pins are
+    restored. Each path launches with Bash: one reading the lock's harnesses launches
+    with Read, and one building its harnesses before the restore launches the
+    fixture's own `fake`, which maps nothing."""
+    real = harness.load(None, addons=False)
+    live = harness.Harness.from_mapping({**NOTHING, "tool_names": {"shell": "Read"}}, where="t")
+    pinned = harness.Harness.from_mapping({**NOTHING, "tool_names": {"shell": "Bash"}}, where="t")
+    # The item's pinned add-on, loadable once its store is restored; its profiles are not read.
+    store = InstalledAddon(
+        "rel@acme", "rel", "rel", "1.1.0", Path("/pinned"), left_out="-", quiet=True
+    )
+    restored = []
+
+    def load(_dir=None, *, addons=True):
+        return harness.HarnessSet(
+            valid={**real.valid, **({"fake": live} if addons else {})}, invalid={}
+        )
+
+    async def restore(row):
+        restored.append(True)
+
+    monkeypatch.setattr(harness, "load", load)
+    monkeypatch.setattr(addons_load, "for_item", lambda *a, **k: [store] if restored else [])
+    monkeypatch.setattr(
+        addon_harnesses, "entries", lambda addons: ({"fake": pinned} if store in addons else {}, {})
+    )
+    monkeypatch.setattr(dispatch, "restore_pins", restore)
+    monkeypatch.setattr(executor, "restore_pins", restore)
+    ran = []
+
+    def refuse(h, **_):
+        ran.append(h.tool_names.get("shell"))
+        return "stopped here by the test"
+
+    monkeypatch.setattr("kraft.adapters.agent._acp.launch_refusal", refuse)
+
+    await driver(item_on, database, run_dirs, _launch(budget=_policy.NO_BUDGET), None)
+
+    assert ran == [("Bash",)]

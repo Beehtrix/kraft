@@ -1291,6 +1291,43 @@ class TemplateLibrary:
                     pending.append(name)
         return reached
 
+    def _addon_providers(self, chain: object) -> list[str]:
+        """The add-on providers (`<namespace>:<entry>`) of the `harnesses.yaml`
+        profiles `chain` names in a `harness:`, its own or a `fallback:`
+        entry's, or an `escalation_harness` (the chain's, a node's, a repository's or
+        `policy.yaml`'s),
+        and those of the fallbacks of the profiles it selects. A
+        launch runs the entry of the version the item pinned, so an update
+        that lands mid-item never changes its `tool_names`."""
+        if self.library_path is None:
+            return []
+        try:
+            data = _read(self.library_path.parent / "harnesses.yaml")
+        except TemplateLibraryError:
+            return []
+        profiles, agents = data.get("harnesses"), data.get("profiles")
+        if not isinstance(profiles, Mapping):
+            return []
+        # An escalation turn runs on its node's resolved `escalation_harness`: the chain's
+        # and its nodes', a repository's, or the instance default.
+        names = _key_values(chain, "harness") | _key_values(chain, "escalation_harness")
+        for file, section in (("policy.yaml", "defaults"), ("repos.yaml", "repos")):
+            try:
+                found = _read(self.library_path.parent / file).get(section)
+            except TemplateLibraryError:
+                continue  # absent, or its own check says why
+            names |= _key_values(found, "escalation_harness")
+        if isinstance(agents, Mapping):
+            for name in {*_profile_names(chain), *self._fallback_profiles(chain)}:
+                names |= _key_values(agents.get(name), "harness")
+        found = []
+        for name in sorted(names):
+            body = profiles.get(name)
+            provider = body.get("provider") if isinstance(body, Mapping) else None
+            if isinstance(provider, str) and ":" in provider:
+                found.append(provider)
+        return found
+
     def _pins(
         self,
         id: str,
@@ -1318,6 +1355,7 @@ class TemplateLibrary:
             ),
             *_qualified_names(data),
             *self._fallback_profiles(data),
+            *self._addon_providers(data),
         }
         qualifiers = {name.partition(":")[0] for name in named if ":" in name}
         if strict is not None:
@@ -1359,6 +1397,16 @@ def _qualified_names(data: object) -> set[str]:
         return found.union(*(_qualified_names(v) for v in data.values()))
     if isinstance(data, list):
         return set().union(*(_qualified_names(v) for v in data))
+    return set()
+
+
+def _key_values(data: object, key: str) -> set[str]:
+    """Every string value of `key` anywhere in `data`."""
+    if isinstance(data, dict):
+        found = {v for k, v in data.items() if k == key and isinstance(v, str)}
+        return found.union(*(_key_values(v, key) for v in data.values()))
+    if isinstance(data, list):
+        return set().union(*(_key_values(v, key) for v in data))
     return set()
 
 

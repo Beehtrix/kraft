@@ -13,11 +13,11 @@ from __future__ import annotations
 
 import json
 import logging
-import shlex
 import shutil
 import time
 
 from kraft import events
+from kraft import harness as _harness
 from kraft.templates.models import AgentTask
 from kraft.vocab import LimitEvent
 
@@ -74,8 +74,8 @@ def require_on_path(inv, harnesses) -> None:
     """The check `kraft admin doctor` makes: the harness's `executable`, else
     its provider's command, found on `PATH`. Not under a sandbox, where the
     executable lives in the container."""
-    exe = shlex.split(inv.command)[0] if inv.command else harnesses.valid[inv.harness].command[0]
-    if shutil.which(exe) is None:
+    exe = _harness.program(harnesses.valid[inv.harness], inv.command)
+    if exe is None or shutil.which(exe) is None:
         raise Unavailable(f"`{exe}` is not on PATH")
 
 

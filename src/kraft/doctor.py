@@ -786,7 +786,10 @@ def _agent_checks() -> list[dict]:
         if profile is None:
             checks.append(_check(f"agent: {pid}", False, "no such profile in harnesses.yaml"))
             continue
-        provider = harnesses.valid.get(profile.provider)
+        if profile.waiting:
+            checks.append(_check(f"agent: {pid}", False, profile.waiting))
+            continue
+        provider = table.providers.get(profile.provider)
         if provider is None:
             checks.append(
                 _check(
@@ -796,14 +799,15 @@ def _agent_checks() -> list[dict]:
                 )
             )
             continue
-        exe = profile.executable or provider.command[0]
-        found = shutil.which(exe)
+        exe = harness.program(provider, profile.executable)
+        found = shutil.which(exe) if exe else None
         if not found:
             checks.append(
                 _check(
                     f"agent: {pid}",
                     False,
-                    f"`{exe}` is not on PATH — {_cannot_run(selected[pid], len(chains))}",
+                    f"`{exe}` is not on PATH{_addon_entry(provider)} — "
+                    f"{_cannot_run(selected[pid], len(chains))}",
                 )
             )
             continue
@@ -816,7 +820,7 @@ def _agent_checks() -> list[dict]:
             if "fixtures" in Path(real).parts
             else found
         )
-        checks.append(_check(f"agent: {pid}", True, detail))
+        checks.append(_check(f"agent: {pid}", True, detail + _addon_entry(provider)))
     for hid, reason in sorted(harnesses.invalid.items()):
         checks.append(_check(f"harness: {hid}", False, reason))
     return checks + _pairing_checks(live, table, harnesses) + _cost_checks(live, harnesses)
@@ -826,12 +830,24 @@ def _yes(flag: bool) -> str:
     return "yes" if flag else "no"
 
 
+def _addon_entry(provider: harness.Harness) -> str:
+    """For an add-on's ACP entry, which names no command, how its profile's
+    `executable:` reads there: as the whole command line."""
+    if provider.command:
+        return ""
+    return (
+        f" (provider {provider.id} is an add-on's ACP entry: the profile's "
+        "`executable:` is its whole command line)"
+    )
+
+
 async def _acp_checks() -> list[dict]:
     """Two rows per `kind: acp` harness a chain selects (spec §9): `acp: <id>`, the agent's
     `initialize` answer and whether its login works (no prompt is sent, so it spends nothing),
     and `acp-cost: <id>`, a warning when its entry reports no cost. Async because the probe is;
     `_agent_checks` stays sync. A profile or harness that does not load, or an agent program
     not on PATH, already has its `agent:` / `harnesses.yaml` row there and gets none here."""
+    from kraft.acp import launch as acp_launch
     from kraft.acp import probe
 
     live = config_dir()
@@ -848,15 +864,17 @@ async def _acp_checks() -> list[dict]:
     done: set[str] = set()
     for pid in sorted(_selected_profiles(_resolved_chains(live))):
         profile = table.profiles.get(pid)
-        provider = harnesses.valid.get(profile.provider) if profile else None
+        provider = table.providers.get(profile.provider) if profile else None
         if provider is None or provider.acp is None or provider.id in done:
             continue
-        exe = profile.executable or provider.command[0]
-        if not shutil.which(exe):
+        exe = harness.program(provider, profile.executable)
+        if not exe or not shutil.which(exe):
             continue
         done.add(provider.id)
         with tempfile.TemporaryDirectory() as scratch:
-            shake = await probe.handshake([exe, *provider.command[1:]], cwd=scratch)
+            shake = await probe.handshake(
+                acp_launch.agent_argv(provider, profile.executable), cwd=scratch
+            )
         if shake.needs_login:
             checks.append(
                 _check(f"acp: {pid}", False, "log in: the agent asked for authentication")
@@ -928,7 +946,7 @@ def _cost_checks(live: Path, harnesses) -> list[dict]:
                         steering_mod.SteeringError,
                     ):
                         continue
-                    reader = harnesses.valid[inv.harness].capabilities["usage"].reader
+                    reader = table.providers[inv.harness].capabilities["usage"].reader
                     if reader in usage.READERS and not usage.READERS[reader].reports_cost:
                         if not usage.priced(inv.model):
                             # Named by its harnesses.yaml profile, as a person set it up.
@@ -968,10 +986,10 @@ def _pairing_checks(live: Path, table: HarnessProfileTable, harnesses) -> list[d
                     if (
                         task.profile is None
                         or harness_profile is None
-                        or harness_profile.provider not in harnesses.valid
+                        or harness_profile.provider not in table.providers
                     ):
                         continue
-                    why = table.pairing_problem(task.profile, harness_profile, harnesses.valid)
+                    why = table.pairing_problem(task.profile, harness_profile)
                     if why:
                         refused.setdefault(task.profile, []).append(
                             f"chain {chain.id!r} task {t.path!r}{at}: {why}"

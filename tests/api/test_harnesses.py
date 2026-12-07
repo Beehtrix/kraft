@@ -11,7 +11,10 @@ from pathlib import Path
 
 import pytest
 import yaml
-from support.acp import PROBE_ENTRY
+from support.acp import PROBE_ENTRY, acp_entry
+from support.addons import installed
+
+from kraft.addons import load as addons_load
 
 
 def snapshot(root: Path) -> dict[str, bytes]:
@@ -331,13 +334,18 @@ def test_disabling_a_fallback_harness_is_not_a_pairing_problem(client):
 
 
 def test_harness_status_lists_every_provider_with_whether_its_executable_is_found(
-    client, monkeypatch
+    client, monkeypatch, tmp_path
 ):
+    """An add-on's ACP entry has no executable of its own: each profile names it."""
     monkeypatch.setattr(
         "kraft.api.routes.harnesses.shutil.which", lambda exe: "/bin/x" if exe == "codex" else None
     )
+    addon = installed(tmp_path, "release", files=acp_entry())
+    monkeypatch.setattr(addons_load, "installed", lambda *a, **k: (addon,))
     rows = {h["id"]: h for h in client.get("/api/harnesses").json()}
     assert {"claude", "codex", "amp"} <= set(rows)
+    entry = rows["release:opencode"]
+    assert (entry["executable"], entry["executable_found"]) == (None, False)
     assert (rows["codex"]["executable_found"], rows["amp"]["executable_found"]) == (True, False)
     assert rows["codex"]["efforts"] == ["minimal", "low", "medium", "high", "xhigh"]
     assert "version" not in rows["codex"]

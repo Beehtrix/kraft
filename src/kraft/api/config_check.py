@@ -604,7 +604,7 @@ class LaunchProblem:
 
 
 def launch_problem_details(
-    selections, table: HarnessProfileTable | None, path, providers
+    selections, table: HarnessProfileTable | None, path
 ) -> dict[tuple[str, str], LaunchProblem]:
     """Why each selecting task, keyed (chain, task path), could not launch on
     `table` (`None`: the file does not load, so none can): the launch's own
@@ -623,7 +623,7 @@ def launch_problem_details(
         except HarnessUnavailable as exc:
             problems[chain, task_path] = LaunchProblem(chain, task_path, f"{where}: {exc}")
             continue
-        if why := route_problem_detail(task, profile, table, providers):
+        if why := route_problem_detail(task, profile, table):
             problems[chain, task_path] = LaunchProblem(
                 chain,
                 task_path,
@@ -645,7 +645,7 @@ def launch_problem_details(
                 problems[chain, key] = LaunchProblem(
                     chain, key, f"{at}: harness {cand.harness!r} is not in {path}"
                 )
-            elif why := route_problem_detail(cand, harness, table, providers):
+            elif why := route_problem_detail(cand, harness, table):
                 problems[chain, key] = LaunchProblem(
                     chain, key, f"{at}: {why.message}", why.profile, why.provider, why.field
                 )
@@ -653,13 +653,10 @@ def launch_problem_details(
 
 
 def launch_problems(
-    selections, table: HarnessProfileTable | None, path, providers
+    selections, table: HarnessProfileTable | None, path
 ) -> dict[tuple[str, str], str]:
     """`launch_problem_details`' messages, keyed the same way."""
-    return {
-        key: p.message
-        for key, p in launch_problem_details(selections, table, path, providers).items()
-    }
+    return {key: p.message for key, p in launch_problem_details(selections, table, path).items()}
 
 
 def runner_issues(templates_dir: Path, library: TemplateLibrary) -> list[TemplateIssue]:
@@ -728,7 +725,7 @@ def lint_report(
         except TemplateEnvironmentError:
             table = None
         problems = (
-            launch_problems(selections(library, templates_dir), table, path, providers)
+            launch_problems(selections(library, templates_dir), table, path)
             if table is not None
             else {}
         )
@@ -747,15 +744,17 @@ def lint_report(
 
 
 def route_problem_detail(
-    task: AgentTask, harness, table: HarnessProfileTable, providers
+    task: AgentTask, harness, table: HarnessProfileTable
 ) -> PairingProblem | None:
     """Why `task`'s route (its agent profile, or its own model/effort) cannot
     run on `harness`, or None."""
+    if harness.waiting:
+        return PairingProblem(None, harness.provider, None, harness.waiting)
     if task.profile is not None:
-        return table.pairing_detail(task.profile, harness, providers)
+        return table.pairing_detail(task.profile, harness)
     for option in ("model", "effort"):
         value = getattr(task, option)
-        if value is not None and not providers[harness.provider].value_ok(option, value):
+        if value is not None and not table.providers[harness.provider].value_ok(option, value):
             return PairingProblem(
                 None,
                 harness.provider,
@@ -792,8 +791,8 @@ def harness_breakage(
     except TemplateEnvironmentError as exc:
         return str(exc)
     chosen = selections(library, path.parent)
-    before = launch_problems(chosen, before_table, path, providers)
-    after = launch_problems(chosen, table, path, providers)
+    before = launch_problems(chosen, before_table, path)
+    after = launch_problems(chosen, table, path)
     broken = [m for key, m in sorted(after.items()) if key not in before]
     return broken[0] if broken else None
 

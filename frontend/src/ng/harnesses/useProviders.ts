@@ -4,7 +4,8 @@ import { request } from "../http";
 /** One provider as `GET /harnesses` reports it (the status list). */
 export interface ProviderStatus {
   id: string;
-  executable: string;
+  /** Null for an add-on's ACP entry: each harness profile's `executable` names what runs. */
+  executable: string | null;
   executable_found: boolean;
   efforts: string[];
   models: string[];

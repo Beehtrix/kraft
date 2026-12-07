@@ -125,9 +125,7 @@ def test_replace_pre_v1_config_carries_machine_config_and_installs_v1_harnesses(
     assert table.filled == frozenset()
     for task in agent_tasks:
         harness_profile = _agent.select_profile(table.profiles, task.harness, harnesses_path)
-        model, effort = _agent.resolve_profile(
-            task.profile, harness_profile, table, harnesses_env.valid
-        )
+        model, effort = _agent.resolve_profile(task.profile, harness_profile, table)
         assert (harness_profile.provider, model, effort) == ("claude", "sonnet", "high")
 
     # Every MACHINE_CONFIG file carried across byte-for-byte.

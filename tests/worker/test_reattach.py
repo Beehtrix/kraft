@@ -321,8 +321,10 @@ async def test_a_re_adopted_codex_session_reads_and_nets_with_codex_s_reader(
         (None, ("claude-opus-5", 100, 300, 20, 1.25)),
         ("retired-harness", ("claude-opus-5", 100, 300, 20, 1.25)),
         ("gemini", (None, None, None, None, None)),
+        # An add-on's ACP entry, whatever the lock holds now: read as ACP, never as claude.
+        ("release:opencode", (None, None, None, None, None)),
     ],
-    ids=["older-row", "unknown-harness", "no-reader"],
+    ids=["older-row", "unknown-harness", "no-reader", "addon-acp-entry"],
 )
 async def test_a_row_s_harness_decides_whether_claude_s_reader_applies(
     item, database, run_dirs, harness, expected

@@ -384,6 +384,21 @@ def _a_tree_under_release(st, tmp_path):
     deps._reload_templates(st)
 
 
+def _a_profile_runs_its_entry(st, tmp_path):
+    """`acp@tools` ships an ACP entry that only a harness profile names."""
+    from support.acp import acp_entry
+    from support.addons import AGENT, install, make_collection
+
+    spec = {"library": {"tasks": {"base": AGENT}}, "files": acp_entry()}
+    found = make_collection(tmp_path, {"acp": spec}, name="tools")
+    install(st.templates_dir, st.run_dirs.addons, found, "acp")
+    path = st.templates_dir / "harnesses.yaml"
+    harnesses = yaml.safe_load(path.read_text())
+    harnesses["harnesses"]["oc"] = {"provider": "acp:opencode", "executable": "oc acp"}
+    path.write_text(yaml.safe_dump(harnesses))
+    deps._reload_templates(st)
+
+
 _PARENT_GONE = "its parent release@acme is not loaded: is disabled"
 
 
@@ -413,6 +428,15 @@ _PARENT_GONE = "its parent release@acme is not loaded: is disabled"
         ),
         (_a_child_of_release, LOCAL, {"release@acme": False, "team@payments": False}, None),
         (
+            _a_profile_runs_its_entry,
+            LOCAL,
+            {"acp@tools": False},
+            (
+                "harnesses.yaml: harnesses.oc: provider 'acp:opencode' would stop resolving",
+                "harnesses.yaml: harnesses.oc would stop running",
+            ),
+        ),
+        (
             _a_tree_under_release,
             LOCAL,
             {"release@acme": False},
@@ -432,6 +456,7 @@ _PARENT_GONE = "its parent release@acme is not loaded: is disabled"
         "typo",
         "a-child-builds-on-it",
         "parent-and-child-together",
+        "a-profile-runs-its-entry",
         "names-each-descendant-left-out",
     ],
 )

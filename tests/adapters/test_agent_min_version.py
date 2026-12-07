@@ -5,9 +5,13 @@ opencode older than 2.0.0 refuses the argv Kraft builds, so the launch asks
 import sys
 
 import pytest
+from support.acp import acp_entry
+from support.addons import installed
 from support.session_leader import SESSION_LEADER_ONLY
 
+from kraft import harness
 from kraft.adapters.agent import LaunchRefused
+from kraft.addons import harnesses
 from kraft.paths import RunDirs
 
 
@@ -80,3 +84,25 @@ def test_a_sandboxed_step_on_a_machine_asks_no_image_of_the_server(run, tmp_path
         runner="gpu",
     )
     assert seen["runner"] == "gpu" and seen["sandbox"]["kind"] == "docker"
+
+
+def test_an_addon_entry_asks_only_its_program_for_its_version(run, tmp_path):
+    """An add-on's entry has no command: the profile's `executable:` is its whole
+    line, and `min_version` asks the program alone (`<program> --version`)."""
+    cli = tmp_path / "opencode"
+    # `opencode --version` answers 2.0.0; `opencode acp --version` would answer 1.0.0.
+    cli.write_text('#!/bin/sh\n[ "$1" = --version ] && echo 2.0.0 || echo 1.0.0\n')
+    cli.chmod(0o755)
+    addon = installed(tmp_path, "release", files=acp_entry(min_version="2.0.0"))
+    entry = harnesses.entries([addon])[0]["release:opencode"]
+    found = harness.HarnessSet(valid={entry.id: entry}, invalid={})
+
+    seen = run(
+        harness=entry.id,
+        harnesses=found,
+        command=f"{cli} acp",
+        cwd=str(tmp_path),
+        run_dirs=RunDirs(base=tmp_path / "run"),
+    )
+
+    assert seen["cmd"]

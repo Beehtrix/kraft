@@ -20,6 +20,7 @@ from kraft.api import SENTENCE_ERROR, api_router, deps, item_ids
 from kraft.api.routes import board, gates, lifecycle
 from kraft.executor import entry
 from kraft.overrides import (
+    AGENT_FIELDS,
     harness_refusal,
     item_harness_refusal,
     model_id_problem,
@@ -514,6 +515,9 @@ async def create_work_item(body: NewWorkItem, request: Request, dry_run: bool = 
         node_ids,
         {n.id: n for n in chain.nodes},
         deps.instance_policy(st).maxima,
+        # The add-on versions the item is filed with: what its launches will run.
+        pins=materialized.chain.addons,
+        repo_id=deps.launch(st, body.repo).item_repo_id,
     )
     _refuse_agent_extra_prompt(request, body.node_overrides)
     if body.runner and (why := runner_problem(body.runner)):
@@ -1110,6 +1114,9 @@ def _check_node_overrides(
     node_ids: set[str],
     nodes: dict | None,
     maxima: PolicyMaximaInput | None = None,
+    *,
+    pins,
+    repo_id: str | None,
 ) -> None:
     """422 on an override naming no node of the chain, an unknown field, a
     model/effort a node's harness refuses (`overrides.harness_refusal`), or an
@@ -1131,7 +1138,7 @@ def _check_node_overrides(
         if field_errs:
             raise HTTPException(422, f"node {node_id!r}: {field_errs[0]}")
         if nodes is not None and (
-            why := harness_refusal(nodes[node_id], fields)
+            why := harness_refusal(nodes[node_id], fields, pins=pins, repo_id=repo_id)
             or reviewers_refusal(nodes[node_id], fields)
         ):
             raise HTTPException(422, f"node {node_id!r}: {why}")
@@ -1196,7 +1203,17 @@ def _validate_node_overrides(st, row, patch: dict[str, dict]) -> None:
             raise HTTPException(409, "work item has already started; overrides cannot be reset")
         return
 
-    _check_node_overrides(patch, node_ids, nodes, deps.instance_policy(st).maxima)
+    _check_node_overrides(
+        patch,
+        node_ids,
+        nodes,
+        deps.instance_policy(st).maxima,
+        pins=v1.chain.addons if v1 is not None else None,
+        # Only a model or effort is judged against the item's harnesses.
+        repo_id=deps.launch(st, row["repo"]).item_repo_id
+        if any(f.get(k) for f in patch.values() for k in AGENT_FIELDS)
+        else None,
+    )
     _check_placement(st, row, {f["runner"] for f in patch.values() if f.get("runner")})
 
     def check(c):
@@ -1464,7 +1481,8 @@ async def update_work_item(wid: str, body: WorkItemPatch, request: Request):
         v1 = store.materialized_chain_of(row)
         if v1 is not None:
             nodes = {n.id: n for n in v1.chain.nodes}
-            if (why := item_harness_refusal(nodes, agent_overrides)) is not None:
+            pins, repo_id = v1.chain.addons, deps.launch(st, row["repo"]).item_repo_id
+            if why := item_harness_refusal(nodes, agent_overrides, pins=pins, repo_id=repo_id):
                 raise HTTPException(422, why)
 
     def apply(c):

@@ -4,9 +4,11 @@ installed since."""
 
 import json
 import shutil
+from functools import partial
 
 import pytest
 import yaml
+from support.acp import acp_entry
 from support.addons import (
     AGENT,
     accept_repo_library,
@@ -27,6 +29,7 @@ from support.addons import (
     update_addons,
 )
 
+from kraft import harness
 from kraft.adapters import agent
 from kraft.addons import load
 from kraft.executor import dispatch
@@ -223,6 +226,121 @@ def test_a_launch_reads_the_version_the_item_started_with(home):
 
     assert ("the 1.0.0 method" in started.method_text, started.model) == (True, "gpt-5")
     assert ("the 1.1.0 method" in filed_now.method_text, filed_now.model) == (True, "o3")
+
+
+def _launches(pins, harness_id, stops=None):
+    """A launch of an `AGENT` task on `harness_id` for an item that pinned `pins`, on
+    the lock's harnesses and on the item's own (`item_harnesses`, as every launch
+    path passes them): each resolves, or each stops matching `stops`."""
+    task = AgentTask.model_validate({"id": "t", **AGENT, "harness": harness_id})
+    for harnesses in (None, agent.item_harnesses(pins, None)):
+        launch = partial(agent.resolve_agent_task, task, None, steering={}, addons=pins)
+        if stops is None:
+            assert launch(harnesses=harnesses).harness
+        else:
+            with pytest.raises(agent.HarnessUnavailable, match=stops):
+                launch(harnesses=harnesses)
+
+
+def test_an_item_keeps_the_acp_entry_it_pinned(home):
+    """An update that lands while an item is in flight never changes the
+    `tool_names` its launches are gated by; an item filed after it gets them."""
+    repo, config_dir, addons_dir = home
+    before_any = resolve_chain(config_dir, addons_dir, "mine").addons  # 1.0.0: no entry
+    publish(repo, "release", version="1.1.0", files=acp_entry(tool_names={"shell": "Bash"}))
+    update_addons(config_dir, addons_dir, [ID])
+    harnesses = config_dir / "harnesses.yaml"
+    written = yaml.safe_load(harnesses.read_text())
+    written["harnesses"]["oc"] = {"provider": "release:opencode", "executable": "opencode acp"}
+    harnesses.write_text(yaml.safe_dump(written))
+    (config_dir / "chains" / "acp.yaml").write_text(json.dumps(chain("oc-task")))
+    library = yaml.safe_load((config_dir / "library.yaml").read_text())
+    library["tasks"]["oc-task"] = {**AGENT, "harness": "oc"}
+    (config_dir / "library.yaml").write_text(yaml.safe_dump(library))
+    in_flight = resolve_chain(config_dir, addons_dir, "acp").addons
+
+    options = {"model": {"config": "model"}}
+    publish(
+        repo,
+        "release",
+        version="1.2.0",
+        files=acp_entry(tool_names={"shell": "Read"}, options=options),
+    )
+    update_addons(config_dir, addons_dir, [ID])
+    filed_now = resolve_chain(config_dir, addons_dir, "acp").addons
+    # A profile default only 1.2.0's entry takes: an item filed now runs on it, while one
+    # pinned to 1.1.0 waits on that profile alone, its other tasks still launching.
+    written["harnesses"]["oc"]["defaults"] = {"model": "m"}
+    # And a route whose effort no release's entry takes: it waits too, failing nothing.
+    written["profiles"] = {
+        "deep2": {"providers": {"release:opencode": {"model": "m", "effort": "max"}}}
+    }
+    harnesses.write_text(yaml.safe_dump(written))
+    _launches(filed_now, "oc")
+    _launches(in_flight, "oc", stops="'model' is not a capability 'release:opencode' declares")
+    _launches(in_flight, "codex")
+
+    assert in_flight["release"]["version"] == "1.1.0"
+    for pins, shell in ((in_flight, ("Bash",)), (filed_now, ("Read",))):
+        entry = agent.item_harnesses(pins, None).valid["release:opencode"]
+        assert entry.tool_names["shell"] == shell
+    # What reads the lock (doctor, Settings, a new item's checks) sees the update.
+    assert harness.load(None).valid["release:opencode"].tool_names["shell"] == ("Read",)
+    # Pinned to a release with no such entry: only a task on it stops, naming why.
+    _launches(before_any, "codex")
+    _launches(before_any, "oc", stops="add-on release@acme 1.0.0 ships no ACP entry 'opencode'")
+
+    # The pinned store gone: the launch stops, never running the live entry; restored, it
+    # runs the pinned one again.
+    drop_store(addons_dir / "store" / in_flight["release"]["digest"].removeprefix("sha256:"))
+    assert "release:opencode" not in agent.item_harnesses(in_flight, None).valid
+    _launches(in_flight, "oc", stops="add-on release@acme 1.1.0 (could not be read|is not loaded)")
+    _launches(in_flight, "codex")  # every other task of the item still launches
+    (pinned,) = [
+        p for p in load.for_item(in_flight, config_dir, addons_dir, repo_id=None) if p.id == ID
+    ]
+    load.restore(pinned, config_dir, addons_dir)
+    entry = agent.item_harnesses(in_flight, None).valid["release:opencode"]
+    assert entry.tool_names["shell"] == ("Bash",)
+
+    # Its entry edited in the store: the whole add-on is left out at launch, as for any
+    # other file of it, and a task on the entry stops naming the file.
+    edit_store(pinned.root, "harnesses/opencode.yaml", "id: opencode\nkind: acp\n")
+    (edited,) = [
+        p for p in load.for_item(in_flight, config_dir, addons_dir, repo_id=None) if p.id == ID
+    ]
+    assert "harnesses/opencode.yaml" in (edited.left_out or "")
+    _launches(in_flight, "oc", stops="harnesses/opencode.yaml")
+
+    # Left out by the real load (disabled): a new item's task on it waits, naming why.
+    edit_addons_yaml(config_dir, lambda w: w["addons"].update({ID: False}))
+    _launches(None, "oc", stops="add-on release@acme 1.2.0 is not loaded")
+    _launches(None, "codex")
+
+
+@pytest.mark.parametrize("scope", ["policy-yaml", "chain", "repos-yaml"])
+def test_an_escalation_harness_pins_the_acp_entry_it_runs(home, scope):
+    """An entry reached only through `escalation_harness`, at whatever scope, is
+    pinned like one a task runs on: an escalation turn launches on it too."""
+    repo, config_dir, addons_dir = home
+    publish(repo, "release", version="1.1.0", files=acp_entry())
+    update_addons(config_dir, addons_dir, [ID])
+    harnesses = yaml.safe_load((config_dir / "harnesses.yaml").read_text())
+    harnesses["harnesses"]["oc"] = {"provider": "release:opencode", "executable": "oc acp"}
+    (config_dir / "harnesses.yaml").write_text(yaml.safe_dump(harnesses))
+    plain = chain("base")
+    if scope == "policy-yaml":
+        (config_dir / "policy.yaml").write_text(
+            yaml.safe_dump({"defaults": {"escalation_harness": "oc"}})
+        )
+    elif scope == "chain":
+        plain["policy"] = {"escalation_harness": "oc"}
+    else:
+        repos = {"repos": [{"path": "/r", "id": "r", "policy": {"escalation_harness": "oc"}}]}
+        (config_dir / "repos.yaml").write_text(yaml.safe_dump(repos))
+    (config_dir / "chains" / "plain.yaml").write_text(json.dumps(plain))
+
+    assert list(resolve_chain(config_dir, addons_dir, "plain").addons) == ["release"]
 
 
 def test_a_pinned_version_that_is_gone_is_refused_not_delegated(home):

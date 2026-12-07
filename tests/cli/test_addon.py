@@ -34,7 +34,7 @@ from kraft import cli
 from kraft.addons import fetch
 from kraft.cli import addon as addon_cli
 from kraft.client import actions
-from kraft.config import write_yaml
+from kraft.config import read_yaml, write_yaml
 
 # ── collections, install, update ──
 
@@ -269,6 +269,40 @@ def _local_references(home, tmp_path, capsys):
     ], undo
 
 
+def _a_harness_profile(home, tmp_path, capsys):
+    """A `harnesses.yaml` profile runs the add-on's ACP entry; dropping it
+    lifts the refusal."""
+    path = home.config / "harnesses.yaml"
+    was = read_yaml(path)
+    profiles = {**was["harnesses"], "oc": {"provider": "release:opencode", "executable": "oc"}}
+    write_yaml(path, {**was, "harnesses": profiles})
+
+    def undo():
+        write_yaml(path, was)
+
+    return ["harnesses.yaml: harnesses.oc: provider 'release:opencode'"], undo
+
+
+def _route(key, route):
+    def refers(home, tmp_path, capsys):
+        """An agent profile routes a provider that is the add-on's ACP entry, under
+        `providers:` or the older `model:`; dropping the route lifts the refusal."""
+        path = home.config / "harnesses.yaml"
+        was = read_yaml(path)
+        write_yaml(path, {**was, "profiles": {"strong": route}})
+        return [f"harnesses.yaml: profiles.strong: {key} 'release:opencode'"], lambda: write_yaml(
+            path, was
+        )
+
+    return refers
+
+
+_a_profile_route = _route(
+    "providers", {"providers": {"release:opencode": {"model": "m"}, "codex": {"model": "m"}}}
+)
+_a_model_route = _route("model", {"model": {"release:opencode": "m", "codex": "m"}})
+
+
 def _a_child(home, tmp_path, capsys):
     """An installed, enabled child names the add-on as its parent; disabling
     the child, always allowed, lifts the refusal."""
@@ -288,6 +322,11 @@ def _a_child(home, tmp_path, capsys):
         pytest.param("disable", _local_references, id="disable"),
         pytest.param("uninstall", _a_child, id="child-uninstall"),
         pytest.param("disable", _a_child, id="child-disable"),
+        pytest.param("uninstall", _a_harness_profile, id="acp-provider-uninstall"),
+        pytest.param("disable", _a_harness_profile, id="acp-provider-disable"),
+        pytest.param("uninstall", _a_profile_route, id="acp-route-uninstall"),
+        pytest.param("disable", _a_profile_route, id="acp-route-disable"),
+        pytest.param("uninstall", _a_model_route, id="acp-model-route-uninstall"),
     ],
 )
 def test_removing_a_referenced_addon_is_refused(installed, capsys, tmp_path, verb, refers):

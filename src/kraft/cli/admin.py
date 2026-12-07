@@ -1860,6 +1860,7 @@ def _cmd_acp_probe(ns: argparse.Namespace) -> None:
 
     try:
         h = conformance.load_entry(ns.harness, ns.file)
+        conformance.require_command(h, ns.executable)
     except conformance.ProbeError as exc:
         raise SystemExit(f"kraft: {exc}") from None
     report = asyncio.run(
@@ -2425,7 +2426,11 @@ def _add_admin(subs, common: argparse.ArgumentParser) -> None:
     )
     acp_probe.add_argument("harness", nargs="?", help="a kind: acp harness id from the live config")
     acp_probe.add_argument("--file", help="an entry file not yet installed, instead of HARNESS")
-    acp_probe.add_argument("--executable", help="replaces the first word of the entry's command")
+    acp_probe.add_argument(
+        "--executable",
+        help="replaces the first word of the entry's command; for an add-on's entry, the "
+        "whole command line",
+    )
     acp_probe.add_argument("--model", help="the agent's model; default: the agent's own default")
     acp_probe.add_argument("--timeout", type=float, default=300.0, help="seconds, default 300")
     acp_probe.add_argument(

@@ -231,17 +231,22 @@ class Harness:
     interactive: Interactive | None = None
 
     @classmethod
-    def from_mapping(cls, data: object, *, where: str, path: Path | None = None) -> Harness:
+    def from_mapping(
+        cls, data: object, *, where: str, path: Path | None = None, unbound: bool = False
+    ) -> Harness:
         """One harness file's parsed content, validated, or raise `HarnessError`
-        prefixed with `where`."""
+        prefixed with `where`. `unbound`: an add-on's entry, which names no
+        command (`kraft.addons.harnesses`)."""
         try:
             parsed = HarnessInput.model_validate(data)
         except ValidationError as exc:
             raise HarnessError(f"{where}: {_shape_problem(exc)}") from exc
-        return cls.from_input(parsed, where=where, path=path)
+        return cls.from_input(parsed, where=where, path=path, unbound=unbound)
 
     @classmethod
-    def from_input(cls, parsed: HarnessInput, *, where: str, path: Path | None = None) -> Harness:
+    def from_input(
+        cls, parsed: HarnessInput, *, where: str, path: Path | None = None, unbound: bool = False
+    ) -> Harness:
         """A well-shaped harness, checked as a whole: the required capabilities
         are there, every binding is one `kind` can invoke, and the capabilities
         that depend on each other agree."""
@@ -251,7 +256,7 @@ class Harness:
         if kind not in KINDS:
             raise HarnessError(f"{where}: unknown kind {kind!r}; known: {sorted(KINDS)}")
         if kind == "acp":
-            return cls._from_acp(parsed, where=where, path=path)
+            return cls._from_acp(parsed, where=where, path=path, unbound=unbound)
         if not parsed.command:
             raise HarnessError(f"{where}: 'command' must be a non-empty string or list")
         command_resume = tuple(parsed.command_resume)
@@ -426,11 +431,14 @@ class Harness:
         )
 
     @classmethod
-    def _from_acp(cls, parsed: HarnessInput, *, where: str, path: Path | None) -> Harness:
+    def _from_acp(
+        cls, parsed: HarnessInput, *, where: str, path: Path | None, unbound: bool = False
+    ) -> Harness:
         """A `kind: acp` entry: only what ACP cannot tell Kraft (spec §5). The
         capabilities are synthesized (`acp.entry.capabilities_for`), since the agent
-        says what it can do at `initialize`."""
-        if not parsed.command:
+        says what it can do at `initialize`. An `unbound` one (an add-on's) has no
+        command: the profile's `executable:` is its whole argv."""
+        if not parsed.command and not unbound:
             raise HarnessError(f"{where}: 'command' must be a non-empty string or list")
         for key in CLI_ONLY:
             if getattr(parsed, key):
@@ -854,8 +862,24 @@ def _interactive(
     )
 
 
-def load(harnesses_dir: Path | None) -> HarnessSet:
-    """Every harness, overlay-first then bundled, by bare name.
+def program(h: Harness, executable: str | None) -> str | None:
+    """The program a launch of `h` runs: the first word of a profile's
+    `executable:` (for an add-on's ACP entry, which names no command, that is
+    the whole command line's first word), else of the harness's command."""
+    try:
+        words = shlex.split(executable) if executable else []
+    except ValueError:
+        return None  # an unbalanced quote: the profile's own check refuses it
+    if words:
+        return words[0]
+    return h.command[0] if h.command else None
+
+
+def load(harnesses_dir: Path | None, *, addons: bool = True) -> HarnessSet:
+    """Every harness, overlay-first then bundled, by bare name, then each
+    installed add-on's ACP entries as `<namespace>:<name>` (`addons`; False
+    inside the add-on load itself, which passes its own add-ons to
+    `HarnessProfileTable`).
 
     Per-file validity: one malformed harness
     is quarantined by name with its reason and the rest still load. An
@@ -887,6 +911,13 @@ def load(harnesses_dir: Path | None) -> HarnessSet:
                 invalid[stem] = f"{path}: id {h.id!r} does not match its file name {stem!r}"
                 continue
             valid[stem] = h
+    if addons:
+        from kraft.addons import harnesses as addon_harnesses
+        from kraft.addons import load as addons_load
+
+        found, broken = addon_harnesses.entries(addons_load.installed())
+        valid |= found
+        invalid |= broken
     return HarnessSet(valid=valid, invalid=invalid)
 
 

@@ -26,6 +26,7 @@ from kraft.adapters.profiles import (  # noqa: F401 -- re-exported: callers use 
     ProfileUnavailable,
     harness_profile,
     harness_table,
+    item_harnesses,
     resolve_profile,
     select_profile,
 )
@@ -468,7 +469,8 @@ def resolve_agent_task(
         raise HarnessUnavailable(
             f"its policy's allowed_harnesses {sorted(allowed)!r} does not include it"
         )
-    harnesses = harnesses if harnesses is not None else _harness.load(None)
+    # Unless a caller hands its own, the item's view: the add-on versions it pinned.
+    harnesses = harnesses if harnesses is not None else item_harnesses(addons, repo_id)
     table, path = harness_table(harnesses, addons, repo_id)
     known = addons_load.for_item(addons, path.parent, repo_id=repo_id)
     for addon in known:
@@ -496,7 +498,7 @@ def resolve_agent_task(
     # The task's own rung: its agent profile, read live, or its own fields.
     model, effort = task.model, task.effort
     if task.profile is not None:
-        model, effort = resolve_profile(task.profile, profile, table, harnesses.valid)
+        model, effort = resolve_profile(task.profile, profile, table)
     inv = resolve_invocation(
         {
             "kind": "agent",
@@ -530,6 +532,9 @@ def _read_names(task: AgentTask, table: HarnessProfileTable) -> list[str | None]
     profile = table.agent_profiles.get(task.profile) if task.profile else None
     names = [task.skill, task.profile]
     names += [e.profile for e in (*(profile.fallback if profile else ()), *(task.fallback or ()))]
+    # Its harness profile's provider, when that is an add-on's ACP entry.
+    harness = table.profiles.get(task.harness)
+    names.append(harness.provider if harness is not None else None)
     return names
 
 
@@ -1420,7 +1425,12 @@ async def _run_agent_task(
     # A sandbox built on a machine is not the server's image: asking the server's about the CLI
     # would answer for the wrong one. The machine's own probe still refuses a missing CLI.
     if h.min_version is not None and not (sandbox and runner):
-        exe = shlex.split(command) if command else [h.command[0]]
+        # An add-on's entry has no command: `command` is its whole line, so ask its program only.
+        exe = (
+            [_harness.program(h, command)]
+            if not h.command
+            else (shlex.split(command) if command else [h.command[0]])
+        )
         # ponytail: a sandboxed launch asks its image on every launch (one short
         # container); cache on the image id if that shows.
         try:

@@ -41,14 +41,14 @@ _NAME = r"[a-z][a-z0-9_-]*"
 #: `library.yaml\n` would be taken for `library.yaml`.
 _LAYOUT = re.compile(
     rf"^(library\.yaml|profiles\.yaml|\.kraft/addon\.json"
-    rf"|chains/{_NAME}\.yaml|skills/{_NAME}/SKILL\.md)\Z"
+    rf"|chains/{_NAME}\.yaml|harnesses/{_NAME}\.yaml|skills/{_NAME}/SKILL\.md)\Z"
 )
 #: A path that could stand in for part of the layout if it were followed: a
 #: symlink or a submodule here is refused, not skipped.
-_SHADOWS = re.compile(r"^(chains|skills|\.kraft|skills/[^/]+)\Z")
+_SHADOWS = re.compile(r"^(chains|harnesses|skills|\.kraft|skills/[^/]+)\Z")
 #: A file an author most likely meant as part of the layout.
 _NEAR = re.compile(
-    r"^(library|profiles)\.ya?ml\Z|^chains/[^/]+\.ya?ml\Z|^skills/[^/]+/skill\.md\Z",
+    r"^(library|profiles)\.ya?ml\Z|^(chains|harnesses)/[^/]+\.ya?ml\Z|^skills/[^/]+/skill\.md\Z",
     re.IGNORECASE,
 )
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\Z")
@@ -301,9 +301,17 @@ def check_addon(
         )
     if not any(rel != ADDON_JSON for rel in files):
         raise ManifestError(
-            f"add-on {found.name!r} holds none of library.yaml, chains/, skills/ or "
-            "profiles.yaml; it would add nothing"
+            f"add-on {found.name!r} holds none of library.yaml, chains/, skills/, "
+            "harnesses/ or profiles.yaml; it would add nothing"
         )
+    from kraft.addons import harnesses
+
+    for rel, (_mode, data) in sorted(files.items()):
+        if rel.startswith(harnesses.DIR):
+            try:
+                harnesses.build(data.decode(), rel, found.name)
+            except (harnesses.EntryError, UnicodeDecodeError) as exc:
+                raise ManifestError(str(exc)) from exc
     profiles = files.get("profiles.yaml")
     if profiles is not None:
         try:

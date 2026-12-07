@@ -6,10 +6,12 @@ import os
 import sys
 
 import pytest
-from support.acp import PROBE_CALLS, probe_entry
+from support.acp import PROBE_CALLS, acp_entry, probe_entry
+from support.addons import installed
 
 from kraft import harness
 from kraft.acp import conformance, log
+from kraft.addons import harnesses
 
 TOOLS = {"read": "Read", "edit": "Write", "execute": "Bash"}
 
@@ -365,3 +367,14 @@ def test_cancelling_the_probe_kills_the_client_and_the_agent(monkeypatch):
                 os.killpg(pid, 9)  # never leave the slow agent behind, even when the test fails
 
     asyncio.run(main())
+
+
+def test_the_probe_asks_for_an_addon_entrys_command_line(tmp_path):
+    """An add-on's entry names no command: the probe says to pass --executable,
+    never runs nothing and reports mismatches."""
+    addon = installed(tmp_path, "release", files=acp_entry())
+    entry = harnesses.entries([addon])[0]["release:opencode"]
+
+    with pytest.raises(conformance.ProbeError, match="pass --executable"):
+        conformance.require_command(entry, None)
+    conformance.require_command(entry, "opencode acp")
