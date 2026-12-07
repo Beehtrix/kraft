@@ -60,6 +60,8 @@ def test_the_pi_entry_never_asks_so_any_tool_policy_refuses(limits, refused):
         None,
         frozenset(),
     )
+    # measured by the probe: pi-acp's `model` config option takes Kraft's model; no effort
+    assert h.acp.options == {"model": "model"}
     # pi-acp names no tool, only a kind, and pi's write and edit share `edit`
     assert h.tool_names["edit"] == ("Write", "Edit")
     got = launch.tool_limit_refusal(
