@@ -32,7 +32,7 @@ from kraft.adapters.subprocess import (
     record_oom_kill,
 )
 from kraft.config import ConfigError
-from kraft.executor import gates
+from kraft.executor import gates, walk
 from kraft.executor.context import LaunchContext, OnApprove
 from kraft.executor.dispatch import ESCALATION_HOOK, sweep_stragglers
 from kraft.proc_identity import identity_ok as _identity_ok
@@ -536,6 +536,9 @@ async def _sweep_after(db, run_dirs, row, launch_factory) -> None:
         # mark an older Kraft left under its hook point is never applied.
         return
     task = next((t for n in snapshot.chain.nodes for t in n.tasks() if t.path == hook), None)
+    if task is None and launch_factory is not None:
+        # A retry's library resolver, which no snapshot holds (Kraft-fese8).
+        task = walk.fallback_resolver_task(snapshot, hook, launch_factory(item["repo"]))
     if task is None and store.is_in_place(item):
         # An agent outside the walk (an escalation, a deciding gate reviewer): the after-check
         # its own launch runs, from the mark it left under its hook point.

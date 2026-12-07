@@ -188,6 +188,16 @@ def join_conflict_handler(library, pinned) -> tuple[RecoveryPlan | None, Resolve
     `library` (its own, else the built-in add-on's), and the chain it was
     resolved in, for the steering and add-ons it reads; `(None, None)` when
     the library has none. Raises `TemplateLibraryError`."""
+    return library_handler(library, pinned, JOIN_HANDLER)
+
+
+def library_handler(
+    library, pinned, task_name: str
+) -> tuple[RecoveryPlan | None, ResolvedChain | None]:
+    """A one-task recovery plan extending the library task `task_name` (the
+    library's own, else the built-in add-on's), and the chain it was resolved
+    in; `(None, None)` when the library has neither. Raises
+    `TemplateLibraryError`."""
     from pathlib import Path
 
     from kraft.addons import builtin
@@ -198,7 +208,7 @@ def join_conflict_handler(library, pinned) -> tuple[RecoveryPlan | None, Resolve
     name = next(
         (
             n
-            for n in (JOIN_HANDLER, f"{builtin.NAMESPACE}:{JOIN_HANDLER}")
+            for n in (task_name, f"{builtin.NAMESPACE}:{task_name}")
             if library.component(Namespace.TASKS, n) is not None
         ),
         None,
@@ -207,8 +217,8 @@ def join_conflict_handler(library, pinned) -> tuple[RecoveryPlan | None, Resolve
         return None, None
     task = {"id": "resolve", "extends": name}
     candidate, id = library.with_chain(
-        Path(f"{JOIN_HANDLER}.yaml"),
-        {"id": JOIN_HANDLER, "nodes": [{"id": GROUP_ID, "kind": "exec", "tasks": [task]}]},
+        Path(f"{task_name}.yaml"),
+        {"id": task_name, "nodes": [{"id": GROUP_ID, "kind": "exec", "tasks": [task]}]},
     )
     resolved = candidate.resolve_chain(id, strict_pins=True, pinned=pinned)
     return RecoveryPlan(tasks=resolved.nodes[0].node.tasks), resolved

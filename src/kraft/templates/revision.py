@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Iterable
 from dataclasses import replace
@@ -46,12 +47,15 @@ from kraft.templates.models import (
     ForgeTask,
     GateNode,
     MaterializedChain,
+    RecoveryPlan,
     ResolvedChain,
     ResolvedNode,
     first_error,
 )
 from kraft.templates.retry import RetryOverrideError, validate_retry_override
 from kraft.templates.slicing import SliceChange, SlicingInput
+
+logger = logging.getLogger(__name__)
 
 #: The artifact kind a `revise_chain` task produces and a revision gate shows.
 CHAIN_REVISION = "chain_revision"
@@ -488,6 +492,46 @@ def _pinned(
     if not pins and seen == addons:
         return library
     return library.with_addons(seen)
+
+
+#: The library task a retry hands a rebase conflict to when the node it
+#: starts at declares no `on_base_changed.on_conflict` of its own.
+REBASE_HANDLER = "resolve_rebase_conflict"
+
+
+def rebase_conflict_handler(
+    library: TemplateLibrary | None, chain: MaterializedChain, repo_id: str | None
+) -> RecoveryPlan | None:
+    """`REBASE_HANDLER` resolved out of `library` as this item reads it
+    (`_pinned`), or None when there is no library, no such task, or it does not
+    resolve. Raises nothing: a retry without it stops for a person as before."""
+    try:
+        plan, _read = slicing_mod.library_handler(
+            _pinned(library, chain, repo_id), chain.chain.addons or {}, REBASE_HANDLER
+        )
+    except TemplateLibraryError as exc:
+        logger.warning(
+            "%s does not resolve, a retry's conflict waits for a person: %s", REBASE_HANDLER, exc
+        )
+        return None
+    return plan
+
+
+def fallback_resolver_node(chain: MaterializedChain, path: str) -> ResolvedNode | None:
+    """The node a retry's library resolver ran as the `on_conflict` of, when
+    `path` is one of that resolver's tasks, or None. It is in no snapshot
+    (`walk._with_fallback_handler`), so a reader that looks a session's path
+    up in the chain asks here before treating the path as unknown. Only the
+    exact shape `<node>.on_base_changed.on_conflict.main.<task>`, on a node that
+    declares no `on_conflict` of its own: a declared one's tasks are in the
+    snapshot. Whether such a task exists is the caller's to confirm."""
+    parts = path.split(PATH_SEPARATOR)
+    if len(parts) != 5 or parts[1:4] != ["on_base_changed", "on_conflict", "main"]:
+        return None
+    node = next((n for n in chain.chain.nodes if n.id == parts[0]), None)
+    if node is None or not isinstance(node.node, ExecNode) or node.on_conflict:
+        return None
+    return node
 
 
 def _added_nodes(

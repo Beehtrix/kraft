@@ -21,6 +21,8 @@ from support.permissions import templates as _templates
 from kraft import client as client_mod
 from kraft.adapters import agent as agent_mod
 from kraft.client import transport
+from kraft.templates import revision
+from kraft.templates.models import RecoveryPlan
 
 
 @pytest.fixture
@@ -138,6 +140,31 @@ def test_permission_request_answers_the_escalation_turn_from_its_nodes_policy(
     _seed_session(hook_point="escalation", policy=policy)
     body = _ask(client).json()
     assert body["behavior"] == decision, body
+
+
+@pytest.mark.parametrize(
+    ("policy", "in_library", "decision"),
+    [(None, True, "allow"), ({"allowed_tools": ["Read"]}, True, "deny"), (None, False, "deny")],
+    ids=["node-sets-no-allowlist", "outside-the-nodes-allowlist", "no-resolver-in-the-library"],
+)
+def test_permission_request_answers_a_retrys_conflict_resolver_from_its_nodes_policy(
+    monkeypatch, client, policy, in_library, decision
+):
+    """Kraft-fese8: the library resolver a retry hands its conflict to is in
+    no snapshot, so its asks are answered from the policy of the node it ran
+    as `on_conflict` of, not refused as a path the chain does not hold."""
+    plan = RecoveryPlan.model_validate(
+        {"tasks": [{"id": "resolve", "kind": "agent", "harness": "fake", "prompt": "Rebase."}]}
+    )
+    monkeypatch.setattr(
+        revision, "rebase_conflict_handler", lambda *_: plan if in_library else None
+    )
+    _seed_session(
+        hook_point="implementation.on_base_changed.on_conflict.main.resolve", policy=policy
+    )
+    body = _ask(client).json()
+    assert body["behavior"] == decision, body
+    assert ("cannot resolve" in body.get("message", "")) == (not in_library), body
 
 
 def test_permission_decision_is_recorded_as_an_event(monkeypatch, client):

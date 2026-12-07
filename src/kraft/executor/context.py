@@ -12,6 +12,7 @@ from kraft.vocab import ADVANCING
 if TYPE_CHECKING:
     from kraft.config import RepoEntry
     from kraft.forges import ForgesFile
+    from kraft.templates.models import MaterializedChain, RecoveryPlan
 
 #: `_dispatch` returned without launching because a spend cap was already over.
 #: It is not "failed" — the agent never ran, so nothing about it failed — and it
@@ -226,6 +227,14 @@ class LaunchContext:
     #: right before it does, so the reviewer's own approval can be bound to
     #: exactly that, not to whatever a person separately rendered.
     chain_revision_digest: Callable[..., str | None] | None = None
+    #: `revision.rebase_conflict_handler` bound to the live template library:
+    #: the library's `resolve_rebase_conflict`, resolved for an item's chain
+    #: and repository, that a retry hands a rebase conflict to when the node
+    #: it starts at declares no `on_conflict` (`walk._door_conflict`). None,
+    #: or answering None: no fallback, and the conflict stops for a person.
+    rebase_conflict_handler: (
+        Callable[[MaterializedChain, str | None], RecoveryPlan | None] | None
+    ) = None
     #: `max_slices` at launch: how many slices a plan may declare and still be
     #: sliced (`slices.slicing_input`).
     max_slices: int = 6

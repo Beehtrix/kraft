@@ -276,7 +276,9 @@ def test_a_refresh_conflict_at_the_door_is_handed_to_the_walk(client, repo, monk
     """Kraft-e7anb: `/retry` and `/resume` no longer stop for a human on the
     spot. The conflict rides into the walk, which gives it to the node's
     `on_conflict` handler or stops
-    (tests/executor/test_base_change.py::test_a_conflict_at_the_door_goes_to_the_nodes_handler)."""
+    (tests/executor/test_door_conflict.py::test_a_conflict_at_the_door_goes_to_the_nodes_handler).
+    The walk's launch carries the shipped library's `resolve_rebase_conflict`,
+    resolved for the item, for a retry at a node that declares no handler."""
     import kraft.builtins as builtins_mod
     from kraft import executor
 
@@ -285,7 +287,15 @@ def test_a_refresh_conflict_at_the_door_is_handed_to_the_walk(client, repo, monk
 
     seen = {}
 
-    async def fake(*args, **kwargs):
+    async def fake(db, *args, **kwargs):
+        wid = kwargs["work_item_id"]
+        row = db.read(
+            lambda c: c.execute("SELECT * FROM work_items WHERE id = ?", (wid,)).fetchone()
+        )
+        launch = kwargs["launch"]
+        seen["resolver"] = launch.rebase_conflict_handler(
+            store.materialized_chain_of(row), launch.item_repo_id
+        )
         seen.update(kwargs)
         return "completed"
 
@@ -300,6 +310,8 @@ def test_a_refresh_conflict_at_the_door_is_handed_to_the_walk(client, repo, monk
     assert client.post(f"/api/work-items/{wid}/{door}", json={}).status_code == 200
     _wait_for(lambda: "conflict" in seen)
     assert seen["conflict"] == "rebase failed for x"
+    [task] = seen["resolver"].tasks
+    assert task.id == "resolve"
 
 
 def _escalation_running(wid, sid="s-esc"):

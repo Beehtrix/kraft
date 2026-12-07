@@ -696,9 +696,19 @@ async def _rebase_conflict_away(
     except (git.UnsafeWorktree, inplace.AutostashClash, inplace.CheckoutRefused):
         raise  # not a conflict: `run_task` stops the item for a person
     except RuntimeError as exc:
-        return f"rebase onto {base} failed: {exc}\n", "conflict"
+        # One line a file, which the conflict stop names (`walk._conflict_files`).
+        files = "".join(
+            f"{CONFLICT_FILE_LINE}{p}\n"
+            for p in (exc.paths if isinstance(exc, _builtins.RebaseConflict) else ())
+        )
+        return f"rebase onto {base} failed: {exc}\n{files}", "conflict"
     if not new_head:
-        return "", "conflict"
+        # Said, or the stop reads the pipeline's own first line as the cause.
+        return (
+            f"rebase onto {base} did not run: no worktree, no base to read, or "
+            "uncommitted changes in the worktree\n",
+            "conflict",
+        )
     after = reviewed_head.branch_tip(repo, branch)
     await reviewed_head.repin(
         db, work_item_id, {str(repo): before}, {str(repo): after}, cause="rebase"
@@ -1182,6 +1192,10 @@ def _cause_first(cause: str, log: str) -> str:
 #: pipeline. A reused wait session's log is appended to, so the cause cannot
 #: rely on being the file's first line: `walk._task_cause` picks this prefix out.
 CI_RED_LINE = "CI is red: "
+
+#: Each file a forced rebase's conflict left unmerged, one line a file under
+#: its `rebase onto <base> failed:` line: what the conflict stop names.
+CONFLICT_FILE_LINE = "conflicting file: "
 
 
 async def _pipeline_stop(db, work_item_id: str, node_id: str, cause: str) -> str:

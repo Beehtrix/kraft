@@ -254,7 +254,9 @@ def test_a_rebase_conflict_does_not_escalate_when_disarmed(client, repo, monkeyp
     silently no longer covering the conflict path it is named for). The
     steer restore is unconditional and must still fire even disarmed;
     `/retry` never persists a steer ahead of the rebase, so for it this is
-    the assertion that the helper writes it at all."""
+    the assertion that the helper writes it at all. A retry hands its
+    conflict to the library's resolver first (Kraft-fese8), which fails here;
+    the steer was for the retried node, not the resolver, so it still waits."""
     calls = _rebase_fails(monkeypatch, lambda b: b.RebaseConflict)
     wid = _completed_item(client, repo)
     # `implementation`, not wherever the walk left it: that node has an agent

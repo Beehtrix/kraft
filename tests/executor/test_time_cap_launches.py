@@ -228,8 +228,21 @@ async def test_an_automatic_escalation_turn_counts_toward_its_nodes_running_time
 # ── Kraft-kx2fs: an adopted session keeps its deadline ─────────────────────────
 
 
+_CAPPED = {"time_cap_minutes": 1}
+
+
+@pytest.mark.parametrize(
+    ("task_policy", "node_policy", "hook", "named"),
+    [
+        (_CAPPED, None, "build.main.t", "`build.main.t`"),
+        # Kraft-fese8: a retry's library resolver, in no snapshot, runs under
+        # its node's cap.
+        (None, _CAPPED, "build.on_base_changed.on_conflict.main.resolve", "`build`"),
+    ],
+    ids=["a-chain-task", "a-retrys-conflict-resolver"],
+)
 async def test_a_session_adopted_after_a_restart_is_killed_at_its_caps_deadline(
-    item_on, database, monkeypatch
+    item_on, database, monkeypatch, task_policy, node_policy, hook, named
 ):
     real = time.monotonic
     monkeypatch.setattr(caps, "monotonic", lambda: real() * 600)
@@ -241,21 +254,26 @@ async def test_a_session_adopted_after_a_restart_is_killed_at_its_caps_deadline(
             {
                 "id": "build",
                 "kind": "exec",
+                **({"policy": node_policy} if node_policy else {}),
                 "tasks": [
                     {
                         "id": "t",
                         "kind": "subprocess",
                         "command": "sleep 30",
-                        "policy": {"time_cap_minutes": 1},
+                        **({"policy": task_policy} if task_policy else {}),
                     }
                 ],
             }
         ]
     )
     it = await item_on(chain, "build")
+    if node_policy:
+        # The recovery that started the resolver, as `dispatch.run_recovery` records it.
+        started = {"node_id": "build", "tasks": [hook]}
+        await database.write(lambda c: events.append(c, it.id, "node_recovery_started", started))
     proc = subprocess.Popen(["sleep", "30"], start_new_session=True)
     try:
-        await it.session("s1", "build.main.t", running=(proc.pid, None))
+        await it.session("s1", hook, running=(proc.pid, None))
         started = time.monotonic()
 
         await reattach._adopt(database, "s1", proc.pid, work_item_id=it.id, poll_s=0.01)
@@ -268,9 +286,64 @@ async def test_a_session_adopted_after_a_restart_is_killed_at_its_caps_deadline(
     (reached,) = it.events(LimitEvent.TIME_CAP_REACHED)
     assert reached["payload"]["session_id"] == "s1"
     assert it.status() == "needs_human"
-    assert it.events("work_item_needs_human")[-1]["payload"]["reason"] == (
-        "`build.main.t` hit its time cap of 1 minutes"
-    )
+    reason = it.events("work_item_needs_human")[-1]["payload"]["reason"]
+    assert reason == f"{named} hit its time cap of 1 minutes"
+
+
+_RESOLVES = "build.on_base_changed.on_conflict.main.resolve"
+
+
+@pytest.mark.parametrize(
+    ("path", "declared", "recorded", "resolver"),
+    [
+        (_RESOLVES, False, True, True),
+        ("build.main.nowhere", False, True, False),
+        (_RESOLVES, False, False, False),
+        (_RESOLVES, True, True, False),
+        ("build.on_base_changed.on_conflict.extra.main.resolve", False, True, False),
+    ],
+    ids=[
+        "a-retrys-resolver",
+        "outside-the-resolvers-shape",
+        "no-such-resolver-task-ran",
+        "on-a-node-that-declares-on_conflict",
+        "not-exactly-the-resolvers-shape",
+    ],
+)
+async def test_only_a_retrys_resolver_runs_under_caps_the_snapshot_does_not_hold(
+    item_on, database, path, declared, recorded, resolver
+):
+    """Kraft-fese8: a retry's library resolver, in no snapshot, gets its
+    node's and the item's caps. Any other path the snapshot does not hold is
+    still a mistake: a launch raises on it, and an adopted session gets no cap."""
+    handler = {
+        "on_base_changed": {
+            "restart_from": "build",
+            "on_conflict": {"tasks": [{"id": "fix", "kind": "subprocess", "command": "true"}]},
+        }
+    }
+    node = {
+        "id": "build",
+        "kind": "exec",
+        "policy": {"time_cap_minutes": 5},
+        "tasks": [{"id": "t", "kind": "subprocess", "command": "true"}],
+        **(handler if declared else {}),
+    }
+    it = await item_on(_materialize([node]), "build")
+    if recorded:
+        started = {"node_id": "build", "tasks": [path]}
+        await database.write(lambda c: events.append(c, it.id, "node_recovery_started", started))
+    session = {"id": "s1", "hook_point": path, "started_at": store._now(), "created_at": None}
+    task = type("Task", (), {"path": path})()
+
+    adopted = database.read(lambda c: caps.for_session(c, it.row(), session))
+    if resolver:
+        launched = database.read(lambda c: caps.at_launch(c, it.row(), task))
+        assert (launched.scope, adopted.scope) == ("build", "build")
+    else:
+        assert adopted is None
+        with pytest.raises(LookupError):
+            database.read(lambda c: caps.at_launch(c, it.row(), task))
 
 
 @pytest.mark.parametrize(

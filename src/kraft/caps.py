@@ -324,6 +324,26 @@ def _levels(snapshot, path: str) -> list[tuple[str, str]]:
     ]
 
 
+def _fallback_resolver(conn, work_item_id: str, snapshot, path: str) -> bool:
+    """Whether `path` is a task of the library resolver a retry ran as a
+    node's `on_conflict`: the resolver's shape on a node that declares none
+    (`revision.fallback_resolver_node`), and a task this item's recovery
+    actually started -- the library is not at hand here, the record is. Any
+    other path the snapshot does not hold is a mistake, and raises."""
+    from kraft.templates import revision  # deferred: the template schema
+
+    if revision.fallback_resolver_node(snapshot, path) is None:
+        return False
+    return (
+        conn.execute(
+            "SELECT 1 FROM events, json_each(json_extract(events.payload, '$.tasks')) "
+            "WHERE events.work_item_id = ? AND events.type = ? AND json_each.value = ?",
+            (work_item_id, ChainEvent.NODE_RECOVERY_STARTED, path),
+        ).fetchone()
+        is not None
+    )
+
+
 def _tightest(
     snapshot, line: _Timeline, levels: list[tuple[str, str]], fields=CAP_FIELDS
 ) -> Hit | None:
@@ -361,15 +381,23 @@ def at_launch(conn, row, task, *, now: str | None = None, ran_s: float = 0.0) ->
     if snapshot is None:
         return None
     line = _Timeline(conn, row["id"], snapshot, _dt(now or store._now()))
-    return _with_own_run(snapshot, line, task.path, ran_s)
+    resolver = _fallback_resolver(conn, row["id"], snapshot, task.path)
+    return _with_own_run(snapshot, line, task.path, ran_s, resolver=resolver)
 
 
-def _with_own_run(snapshot, line: _Timeline, path: str, ran_s: float) -> Hit | None:
+def _with_own_run(
+    snapshot, line: _Timeline, path: str, ran_s: float, *, resolver: bool = False
+) -> Hit | None:
     """The tightest cap over the task at `path`, its own run having gone
-    `ran_s` so far."""
+    `ran_s` so far. `resolver`: it is a retry's library resolver
+    (`_fallback_resolver`), which the snapshot does not hold."""
     levels = _levels(snapshot, path)
     best = _tightest(snapshot, line, levels)
     parent = snapshot.work_item_policy() if len(levels) == 1 else snapshot.policy_at(levels[-1][0])
+    if resolver:
+        # A retry's library resolver, in no snapshot: it has no cap of its
+        # own, only its node's and the item's.
+        return best
     own = snapshot.policy_at(path)
     for name in CAP_FIELDS:
         cap, above = getattr(own, name), getattr(parent, name)
@@ -406,13 +434,15 @@ def for_session(conn, row, session, *, now: str | None = None) -> Hit | None:
             (row["id"], EscalationEvent.ESCALATION_MESSAGE, session["id"]),
         ).fetchone()
         return for_turn(conn, row, session["node_id"], now=now) if auto else None
-    try:
-        snapshot.policy_at(path)
-    except LookupError:
-        return None
+    resolver = _fallback_resolver(conn, row["id"], snapshot, path)
+    if not resolver:
+        try:
+            snapshot.policy_at(path)
+        except LookupError:
+            return None
     line = _Timeline(conn, row["id"], snapshot, at)
     ran = (at - _dt(session["started_at"] or session["created_at"])).total_seconds()
-    return _with_own_run(snapshot, line, path, ran)
+    return _with_own_run(snapshot, line, path, ran, resolver=resolver)
 
 
 def parked(conn, row, *, gate: str | None, now: str | None = None) -> Hit | None:

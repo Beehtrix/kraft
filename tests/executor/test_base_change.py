@@ -1,12 +1,22 @@
 """`on_base_changed`: a node whose work moves the worktree base restarts the
 chain at its declared `restart_from`, spending no recovery and no fix-loop
 attempt; and a rebase conflict is resolved only by the node's explicit
-`on_conflict` handler, whose successful rebase restarts the same span."""
+`on_conflict` handler, whose successful rebase restarts the same span. A
+conflict a retry or resume hits before the walk: tests/executor/test_door_conflict.py."""
 
-import shlex
 import subprocess
+from pathlib import Path
 
 import pytest
+from support.base_change import (
+    _chain,
+    _gated,
+    _prepared,
+    _sub,
+    _unmerge,
+    _upstream_moves,
+    _with_handler,
+)
 from support.harness import IN_PLACE, NO_SETUP, commit_all, git, v1_node, write
 from support.item_walk import approve, walk_once
 from support.workspace import (
@@ -21,25 +31,6 @@ from kraft import policy as _policy
 from kraft.adapters import forge
 from kraft.executor import dispatch, gates
 from kraft.executor.context import BASE_MOVED
-
-
-def _sub(task_id):
-    return {"id": task_id, "kind": "subprocess", "command": shlex.join(["true"])}
-
-
-def _sync():
-    return {"id": "sync", "kind": "forge", "target": "mr.sync"}
-
-
-def _chain(**rebase_fields):
-    """verify (with a fix loop) -> rebase (sync, then open) -> publish."""
-    steps = [{"id": "sync", "tasks": [_sync()]}, {"id": "open", "tasks": [_sub("open")]}]
-    return [
-        v1_node("verify", tasks=[_sub("check")], fix_loop={"tasks": [_sub("fix")]}),
-        v1_node("rebase", steps=steps, **rebase_fields),
-        v1_node("publish", tasks=[_sub("publish")]),
-    ]
-
 
 RESTART = {"on_base_changed": {"restart_from": "verify"}}
 
@@ -261,21 +252,6 @@ async def test_a_conflict_without_an_explicit_handler_is_an_ordinary_failure(ite
     assert it.row()["stop_kind"] == "failed"
 
 
-def _with_handler():
-    return {
-        "on_base_changed": {
-            "restart_from": "verify",
-            "on_conflict": {"tasks": [_sub("resolve")]},
-        }
-    }
-
-
-async def _upstream_moves(it) -> str:
-    """A commit lands on the repo the worktree was cut from; its sha."""
-    (it.repo / "upstream.txt").write_text("landed upstream\n")
-    return commit_all(it.repo, "landed upstream")
-
-
 #: How the resolver is told to re-run the rebase: in a person's checkout,
 #: with `--autostash` over their edits, and to leave them alone where git
 #: invites it to touch them (Kraft-xn3zb.27).
@@ -410,40 +386,92 @@ async def test_a_conflict_handler_s_concerns_do_not_stop_its_resolved_rebase(ite
     assert it.row()["base_ref"] == upstream["sha"]
 
 
+_UNFINISHED = (
+    "the conflict handler in node rebase reported success but left the rebase unfinished: "
+)
+
+
 @pytest.mark.parametrize(
-    ("ending", "reason", "kind", "facts"),
+    ("ending", "leaves", "reason", "kind", "facts"),
     [
         (
             "done",
+            "one-file-staged",
             "the conflict handler in node rebase finished without rebasing onto",
             "conflict",
             {"resolved": ["file_a.txt"], "unresolved": ["file_b.txt"]},
         ),
         (
             "failed",
+            "one-file-staged",
             "the conflict handler in node rebase could not resolve it: ",
             "conflict",
             {"resolved": ["file_a.txt"], "unresolved": ["file_b.txt"]},
         ),
-        ("needs_context", "needs_context: ", "question", None),
+        ("needs_context", "one-file-staged", "needs_context: ", "question", None),
+        # Kraft-bih7g: a rebase paused on its conflict leaves HEAD detached on
+        # the new base, which `--is-ancestor` alone took for a finished one.
+        (
+            "done",
+            "a-paused-rebase",
+            _UNFINISHED,
+            "conflict",
+            {"resolved": [], "unresolved": ["upstream.txt"]},
+        ),
+        (
+            "done",
+            "head-detached-on-the-base",
+            _UNFINISHED,
+            "conflict",
+            {"resolved": [], "unresolved": []},
+        ),
+        # Rebased onto the base, on the branch, a rebase's state still in its git dir.
+        (
+            "done",
+            "rebase-state-left-behind",
+            _UNFINISHED,
+            "conflict",
+            {"resolved": [], "unresolved": []},
+        ),
+        # In place: the person's own checkout, whose autostash a forced
+        # checkout could lose. The task's own after-check stops it first.
+        (
+            "done",
+            "a-paused-rebase-in-place",
+            "the conflict handler in node rebase could not resolve it: ",
+            "conflict",
+            {"resolved": [], "unresolved": []},
+        ),
     ],
-    ids=["did-not-rebase", "failed", "asked"],
+    ids=[
+        "did-not-rebase",
+        "failed",
+        "asked",
+        "rebase-left-paused",
+        "head-left-detached",
+        "rebase-state-left",
+        "in-place-rebase-left-paused",
+    ],
 )
 async def test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human(
-    item_on, script, ending, reason, kind, facts
+    item_on, script, ending, leaves, reason, kind, facts
 ):
     """A handler reporting success is believed only once the worktree sits on
-    the upstream tip; one that failed stops naming the conflict, and one that
-    asked stops with its question.
+    the upstream tip, on the item's branch, with no rebase still under way;
+    one that failed stops naming the conflict, and one that asked stops with
+    its question.
 
     B7: a real conflict in two files, where the handler clears one of them
     (`git add`) before answering -- the stop's `facts` tell the file it
     resolved from the one still conflicted. The `question` branch gets no
     `facts` (B7's rule): it is not naming conflicted files, it is asking."""
-    it = await item_on(_chain(**_with_handler()))
+    in_place = leaves.endswith("-in-place")
+    leaves = leaves.removesuffix("-in-place")
+    it = await item_on(_chain(**_with_handler()), target=IN_PLACE if in_place else None)
     await _prepared(it)
-    _unmerge(it.worktree, "file_a.txt", "ours a", "theirs a")
-    _unmerge(it.worktree, "file_b.txt", "ours b", "theirs b")
+    if leaves == "one-file-staged":
+        _unmerge(it.worktree, "file_a.txt", "ours a", "theirs a")
+        _unmerge(it.worktree, "file_b.txt", "ours b", "theirs b")
     script.plan = {"sync": ["conflict"], "resolve": [ending]}
     landed = []
 
@@ -452,7 +480,21 @@ async def test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human(
             landed.append(await _upstream_moves(it))
 
     async def record(_row):
-        git(it.worktree, "add", "file_a.txt")
+        if leaves == "one-file-staged":
+            git(it.worktree, "add", "file_a.txt")
+        elif leaves == "a-paused-rebase":
+            write(it.worktree, "upstream.txt", "the item's own\n")
+            commit_all(it.worktree, "the item writes upstream.txt too")
+            done = subprocess.run(
+                ["git", "rebase", landed[0]], cwd=it.worktree, capture_output=True, text=True
+            )
+            assert done.returncode != 0, "the rebase was meant to stop on its conflict"
+        elif leaves == "head-detached-on-the-base":
+            git(it.worktree, "checkout", "-q", "--detach", landed[0])
+        else:
+            git(it.worktree, "rebase", "-q", landed[0])
+            gitdir = git(it.worktree, "rev-parse", "--absolute-git-dir").strip()
+            (Path(gitdir) / "rebase-merge").mkdir()
         await it.session("s-resolve", "rebase.on_base_changed.on_conflict.main.resolve", ending)
 
     script.effects = {"check": land_upstream, "resolve": record}
@@ -460,32 +502,17 @@ async def test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human(
     assert await walk_once(it) == "needs_human"
     payload = it.events("work_item_needs_human")[-1]["payload"]
     assert payload["reason"].startswith(reason)
+    if leaves == "a-paused-rebase":
+        # The way back from the paused rebase names the item's branch -- never
+        # in the person's own checkout.
+        forced = f"git checkout -f {store.branch_for(it.row())}" in payload["reason"]
+        assert forced != in_place, payload["reason"]
     assert not it.events("base_change_restart")
     assert it.row()["stop_kind"] == kind
     if facts is None:
         assert "facts" not in payload
     else:
         assert payload["facts"] == facts
-
-
-def _unmerge(repo, path, ours, theirs):
-    """Stage `path` as a real git conflict (unmerged stages 2/3), the way an
-    aborted merge or rebase leaves it -- no actual merge needed."""
-    (repo / path).write_text(ours)
-
-    def _blob(content):
-        return subprocess.run(
-            ["git", "hash-object", "-w", "--stdin"],
-            cwd=repo,
-            input=content,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-
-    index_info = f"100644 {_blob(ours)} 2\t{path}\n100644 {_blob(theirs)} 3\t{path}\n"
-    subprocess.run(
-        ["git", "update-index", "--index-info"], cwd=repo, input=index_info, text=True, check=True
-    )
 
 
 async def test_a_conflict_with_its_base_branch_gone_is_a_stop_naming_it(
@@ -545,13 +572,6 @@ def _existing_worktree(it):
         return it.worktree
 
     return ensure
-
-
-def _gated(*gates, **rebase_fields):
-    """`_chain` with approvable gates (`review`, unless named) between `verify`
-    and `rebase`, inside the span a restart from `verify` reruns."""
-    verify, rebase, publish = _chain(**rebase_fields)
-    return [verify, *(v1_node(g, "gate") for g in gates or ("review",)), rebase, publish]
 
 
 @pytest.mark.parametrize(
@@ -623,62 +643,6 @@ async def test_a_resolved_conflict_reopens_the_approved_gates_in_its_span(item_o
     assert it.row()["current_node_id"] == "review"
 
 
-@pytest.mark.parametrize("door", ["retry", "resume"])
-async def test_a_conflict_at_the_door_goes_to_the_nodes_handler(item_on, script, door):
-    """Kraft-e7anb: a `/retry` or `/resume` refresh that conflicts is handed to
-    the node's `on_conflict` handler the way a task's conflict is inside the
-    walk -- and, resolved, reopens the span's approved gates the same way."""
-    it = await item_on(_gated(**_with_handler()), "rebase")
-    await approve(it, "review")
-    await _prepared(it)
-    sha = await _upstream_moves(it)
-
-    async def rebase(_row):
-        git(it.worktree, "rebase", sha)
-
-    script.effects = {"resolve": rebase}
-
-    assert await _enter_with_conflict(it, door) == "awaiting_gate"
-    assert script.calls[:2] == ["resolve", "check"]
-    assert [e["payload"] for e in it.events("gate_reopened")] == [
-        {"gate": "review", "reason": "conflict_resolved"}
-    ]
-
-
-async def test_a_conflict_at_the_door_with_no_handler_stops_for_a_human(item_on, script):
-    """`rebase-conflict-requires-explicit-handler`, at the door: nothing runs,
-    the stop names the conflict, and the steer the resume carried waits on the
-    row for the next attempt.
-
-    B7: no handler clears anything, so a real two-file conflict names both
-    files `unresolved` and none `resolved`."""
-    it = await item_on(_gated(), "rebase")
-    await _prepared(it)
-    _unmerge(it.worktree, "file_a.txt", "ours a", "theirs a")
-    _unmerge(it.worktree, "file_b.txt", "ours b", "theirs b")
-    # An ordinary, unstaged edit alongside the conflict: `--diff-filter=U` is
-    # what keeps it out of `facts` (plain `git diff` would list it too).
-    (it.worktree / "calc.py").write_text("# an unrelated unstaged edit\n")
-
-    assert await _enter_with_conflict(it, "resume", steer="mind the auth") == "needs_human"
-    assert script.calls == []
-    payload = it.events("work_item_needs_human")[-1]["payload"]
-    assert payload["reason"] == "rebase failed for x"
-    assert it.row()["pending_steer_context"] == "mind the auth"
-    assert it.row()["stop_kind"] == "conflict"
-    assert payload["facts"] == {"resolved": [], "unresolved": ["file_a.txt", "file_b.txt"]}
-
-
-async def _prepared(it):
-    """The worktree cut and its base recorded, as the walk that stopped at the
-    door left them."""
-    from kraft import builtins
-
-    await builtins.ensure_worktree(
-        it.database, it.run_dirs, repo=str(it.repo), work_item_id=it.id, repo_entry=None
-    )
-
-
 def _walk_from(it, node):
     return executor.run_once(
         it.database,
@@ -687,31 +651,6 @@ def _walk_from(it, node):
         start_index=[n.id for n in it.chain.chain.nodes].index(node),
         policy=_policy.Policy(loops={}, default=_policy.Cap(3, 3600)),
         launch=executor.LaunchContext(repo_entry=NO_SETUP),
-    )
-
-
-async def _enter_with_conflict(it, door, steer=None):
-    """What `/retry` and `/resume` hand the walk once their refresh conflicted."""
-    kwargs = dict(
-        policy=_policy.Policy(loops={}, default=_policy.Cap(3, 3600)),
-        launch=executor.LaunchContext(repo_entry=NO_SETUP),
-        conflict="rebase failed for x",
-    )
-    if door == "retry":
-        from kraft.templates.forks import ChainPath
-
-        target = ChainPath.parse(store.materialized_chain_of(it.row()), "rebase")
-        return await executor.retry(
-            it.database,
-            it.run_dirs,
-            work_item_id=it.id,
-            target=target,
-            by_person=True,
-            steer=steer,
-            **kwargs,
-        )
-    return await executor.run_once(
-        it.database, it.run_dirs, work_item_id=it.id, steer=steer, **kwargs
     )
 
 

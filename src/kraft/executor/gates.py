@@ -1462,6 +1462,7 @@ async def resume_after_escalation(
         worktree = inplace.item_folder(run_dirs, row)
         # After the turn, before Kraft's own rebase: only that rebase repins.
         before = reviewed_head.tips(db, work_item_id, row, worktree)
+        conflict = None
         try:
             # The refresh runs host git in the worktree and its members (Kraft-ju36l).
             stops.refuse_planted_repos(row, launch, worktree)
@@ -1483,6 +1484,10 @@ async def resume_after_escalation(
         except (inplace.AutostashClash, inplace.CheckoutRefused) as exc:
             await inplace.stop_refused(db, work_item_id, node_id, exc)
             return status_of(db, work_item_id)
+        except _builtins.RebaseConflict as exc:
+            # The retry's own, as `/retry` hands it on: the retried node's
+            # handler, else the library's resolver (Kraft-fese8).
+            new_base, conflict = None, str(exc)
         except RuntimeError as exc:
             reason = str(exc)
             await db.write(
@@ -1534,6 +1539,7 @@ async def resume_after_escalation(
                 policy=policy,
                 launch=launch,
                 on_approve=on_approve,
+                conflict=conflict,
             )
         # No `return` on a node the chain does not have: the status this
         # function reports has to be read *after* the bracket has performed its

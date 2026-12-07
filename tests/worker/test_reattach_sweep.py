@@ -11,12 +11,13 @@ import time
 import psutil
 import pytest
 from support import worktree as wtree
-from support.harness import git, write
+from support.harness import NO_SETUP, git, write
 
 from kraft import events, inplace
 from kraft.config import git_read
-from kraft.executor import dispatch, resuming
+from kraft.executor import LaunchContext, dispatch, resuming
 from kraft.templates.environment import WorkItemTarget
+from kraft.templates.models import RecoveryPlan
 from kraft.worker import reattach
 
 _IN_PLACE = WorkItemTarget.for_repository("sample", in_place=True)
@@ -28,9 +29,23 @@ _CHAIN = """
 """
 
 
-@pytest.mark.parametrize("found", ["adopted", "dead"])
+_RESOLVER = RecoveryPlan.model_validate(
+    {"tasks": [{"id": "resolve", "kind": "agent", "harness": "fake", "prompt": "p"}]}
+)
+
+
+@pytest.mark.parametrize(
+    ("found", "path"),
+    [
+        ("adopted", "implementation.main.implement"),
+        ("dead", "implementation.main.implement"),
+        # Kraft-fese8: a retry's library resolver, which no snapshot holds.
+        ("dead", "implementation.on_base_changed.on_conflict.main.resolve"),
+    ],
+    ids=["adopted", "dead", "a-retrys-conflict-resolver"],
+)
 async def test_an_agent_task_that_ended_across_a_restart_is_swept(
-    item_on, database, run_dirs, repo, found
+    item_on, database, run_dirs, repo, found, path
 ):
     """R11E-03: only dispatch ran the sweep, so a re-adopted agent's
     uncommitted work stayed untracked, and the item went on, or completed,
@@ -40,7 +55,9 @@ async def test_an_agent_task_that_ended_across_a_restart_is_swept(
     worktree = await wtree.ensure(database, run_dirs, repo)
     (worktree / "work.txt").write_text("the agent's, never committed\n")
     (run_dirs.results / "s1.json").write_text('{"status": "done"}')
-    path = "implementation.main.implement"
+
+    def launch(_repo):
+        return LaunchContext(repo_entry=NO_SETUP, rebase_conflict_handler=lambda *_: _RESOLVER)
 
     if found == "adopted":
         child = subprocess.Popen(
@@ -55,7 +72,7 @@ async def test_an_agent_task_that_ended_across_a_restart_is_swept(
         await adopted["w1-s1"]
     else:
         await it.session("s1", path, running=(2_000_000_000, 123.0))
-        await reattach.reattach(database, run_dirs, grace_retry_delay_s=0)
+        await reattach.reattach(database, run_dirs, grace_retry_delay_s=0, launch_factory=launch)
 
     assert it.sessions()[0]["status"] == "done"
     assert git_read(worktree, "log", "-1", "--format=%s") == (

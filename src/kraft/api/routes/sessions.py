@@ -19,6 +19,7 @@ from kraft import logs as logs_mod
 from kraft.adapters import agent as _agent
 from kraft.adapters import hook_install
 from kraft.api import api_router, deps, perimeter
+from kraft.executor import walk
 from kraft.executor.dispatch import ESCALATION_HOOK, scope_policy
 from kraft.grants import matching
 from kraft.templates.models import AgentTask
@@ -208,7 +209,9 @@ def _resolved_tools(st, row) -> tuple[tuple[str, ...] | None, tuple[str, ...], t
     no V1 path matches (Kraft-hwrks). An allowlist of `None` is unbounded: no
     layer set one. An escalation turn is node-scoped (Kraft-l8ype): it is
     answered from the policy of the node its session sits at, as
-    `escalate.dispatch` launched it.
+    `escalate.dispatch` launched it. The library resolver a retry ran as a
+    node's `on_conflict` is in no snapshot, so it is looked up beside it
+    (`walk.fallback_resolver_task`, Kraft-fese8).
     """
     item = st.db.read(
         lambda c: c.execute(
@@ -218,6 +221,7 @@ def _resolved_tools(st, row) -> tuple[tuple[str, ...] | None, tuple[str, ...], t
     snapshot = store.materialized_chain_of(item) if item is not None else None
     if snapshot is None:
         raise LookupError("its work item has no materialized chain")
+    launch = deps.launch(st, item["repo"])
     if row["hook_point"] == ESCALATION_HOOK:
         scope = next((n for n in snapshot.chain.nodes if n.id == row["node_id"]), None)
         if scope is None:
@@ -228,12 +232,11 @@ def _resolved_tools(st, row) -> tuple[tuple[str, ...] | None, tuple[str, ...], t
         scope = next(
             (t for n in snapshot.chain.nodes for t in n.tasks() if t.path == row["hook_point"]),
             None,
-        )
+        ) or walk.fallback_resolver_task(snapshot, row["hook_point"], launch)
         if scope is None or not isinstance(scope.task, AgentTask):
             raise LookupError(f"{row['hook_point']} is no agent task in its work item's chain")
         agent_task = scope.task
         policy = scope_policy(item, scope)
-    launch = deps.launch(st, item["repo"])
     inv = _agent.resolve_agent_task(
         agent_task,
         launch.repo_entry,

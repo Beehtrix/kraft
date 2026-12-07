@@ -59,15 +59,34 @@ class _RaisingForge:
         # loop counter bumped, and the reason names the in-process cause.
         (None, {}, None, False, ["open [forge]", "Reinstall"], [], False, True),
         # The CI wait's forced rebase hit a conflict: the forge task answered
-        # `conflict`, which is the branch's to resolve, not the daemon's.
+        # `conflict`, which is the branch's to resolve, not the daemon's. The
+        # stop names the files git left unmerged and who can resolve them
+        # (Kraft-eamnc).
         (
             None,
             {},
             None,
             False,
-            ["rebase conflict", "ci [forge]", "Could not apply de76ada", "worktree"],
+            [
+                "ci [forge] hit a rebase conflict in node checks, in a.md: ",
+                "Could not apply de76ada",
+                "Escalate it",
+                "worktree",
+            ],
             ["Reinstall", "daemon"],
+            "raised",
             True,
+        ),
+        # A forced rebase that rebased nothing: the reason says so, never the
+        # pipeline's own first line.
+        (
+            None,
+            {},
+            None,
+            False,
+            ["could not rebase the branch in node checks: rebase onto main did not run"],
+            ["Reinstall", "daemon", "pipeline", "hit a rebase conflict"],
+            "nothing-rebased",
             True,
         ),
         # The same answer in a node with no fix loop stops as `failed`
@@ -79,7 +98,7 @@ class _RaisingForge:
             False,
             ["task failed in node checks", "ci [forge]", "Could not apply de76ada"],
             ["Reinstall", "daemon"],
-            True,
+            "raised",
             False,
         ),
         # A co-failing worker-fixable task alone justifies the cycle.
@@ -123,6 +142,7 @@ class _RaisingForge:
     ids=[
         "blind-failure-alone",
         "a-rebase-conflict-in-the-ci-wait",
+        "a-ci-wait-rebase-that-rebased-nothing",
         "a-rebase-conflict-with-no-fix-loop",
         "beside-a-co-failing-subprocess",
         "beside-a-co-tasks-findings",
@@ -154,6 +174,8 @@ async def test_an_in_process_blind_failure_opens_no_fix_cycle_of_its_own(
         monkeypatch.setattr(_forge.run, "resolve", lambda name: fake)
 
         async def conflicts(*args, **kwargs):
+            if conflicting == "nothing-rebased":
+                return None
             raise RebaseConflict("Could not apply de76adab0... docs(reference)\n", ["a.md"])
 
         monkeypatch.setattr(_forge.run._builtins, "mr_rebase_forced", conflicts)
@@ -184,7 +206,11 @@ async def test_an_in_process_blind_failure_opens_no_fix_cycle_of_its_own(
         assert it.row()["stop_kind"] == expected_kind
         # A conflict stops as `failed` does -- an agent can resolve it -- so
         # auto-escalation answers it; an infra stop or a question does not.
-        assert gates.stuck_stop(it.events()) is conflicting
+        assert gates.stuck_stop(it.events()) is bool(conflicting)
+        if conflicting and fix_loop:
+            facts = it.events("work_item_needs_human")[-1]["payload"].get("facts")
+            named = {"resolved": [], "unresolved": ["a.md"]}
+            assert facts == (named if conflicting == "raised" else None)
 
 
 class _RaisingWith(_RaisingForge):

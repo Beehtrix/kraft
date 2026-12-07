@@ -18,6 +18,7 @@ from kraft.acp import log as _acp_log
 from kraft.adapters import beads
 from kraft.adapters import forge as forge_mod
 from kraft.adapters import subprocess as _subprocess
+from kraft.adapters.forge import git as _git
 from kraft.executor import dispatch, entry, gates, prompts, stops
 from kraft.executor import read_only as _read_only
 from kraft.executor import replies as _replies
@@ -49,6 +50,7 @@ from kraft.executor.context import (
     Steer,
 )
 from kraft.store import _now as _now
+from kraft.templates import revision
 from kraft.templates.models import (
     PATH_SEPARATOR,
     BuiltinAction,
@@ -939,6 +941,40 @@ def _conflicted_paths(worktree) -> list[str] | None:
     return out.splitlines() if out is not None else None
 
 
+def _conflict_files(db, work_item_id: str, node: ResolvedNode, conflicted) -> list[str]:
+    """The files a forge task's forced rebase left unmerged, from its
+    `conflict` session's log (`forge.run.CONFLICT_FILE_LINE`), in order, once."""
+    prefix = forge_mod.run.CONFLICT_FILE_LINE
+    found = [
+        line.removeprefix(prefix).strip()
+        for t in conflicted
+        for line in _task_log(db, work_item_id, node, t, CONFLICT).splitlines()
+        if line.startswith(prefix)
+    ]
+    return list(dict.fromkeys(f for f in found if f))
+
+
+def _listed(files: list[str], most: int = 5) -> str:
+    """`files` for a stop's reason: the first `most`, then how many more."""
+    more = len(files) - most
+    return ", ".join(files[:most]) + (f" and {more} more" if more > 0 else "")
+
+
+def _unfinished_rebase(worktree, branch: str) -> str | None:
+    """Why `worktree` is not a finished rebase of `branch` -- an operation
+    still under way in its own git dir, or HEAD off the branch -- or None.
+    The words are `forge.git`'s, which say how to recover without aborting.
+    Never reached in place, whose own after-task check stops a rebase left
+    under way in the person's checkout first, with no forced checkout."""
+    try:
+        # The branch named first: a paused rebase's way back is its checkout.
+        _git.assert_no_operation(Path(worktree), branch=branch)
+        _git.assert_on_branch(Path(worktree), branch)
+    except _git.UnsafeWorktree as exc:
+        return str(exc)
+    return None
+
+
 def _conflict_detail(db, work_item_id: str, node: ResolvedNode, conflicted, excs) -> str:
     """What git said about a conflict: a raised `RebaseConflict`'s message, or
     the first line of the conflicted task's own log."""
@@ -1056,7 +1092,16 @@ async def _resolve_conflict(
     stop = await _sentinel_stop(db, work_item_id, node, verdict, failed, budget)
     if stop is not None:
         return stop
-    if verdict == "ok":
+    if verdict == "ok" and (unfinished := _unfinished_rebase(worktree, store.branch_for(row))):
+        # A rebase paused on its conflict leaves HEAD detached on the new base,
+        # which the ancestry check below would take for a finished one
+        # (Kraft-bih7g). Kraft never finishes or aborts it: a worker can plant one.
+        reason = (
+            f"the conflict handler in node {node.id} reported success but left the "
+            f"rebase unfinished: {unfinished}"
+        )
+        kind = StopKind.CONFLICT
+    elif verdict == "ok":
         moved = new_base is not None and (
             _config.git_read(
                 Path(worktree),
@@ -2584,11 +2629,22 @@ async def _walk_node_once(
                 and s["status"] == CONFLICT
             ]
             if conflicted:
+                # Not "retry": the CI wait's branch is pushed, so a retry's
+                # refresh leaves it be and the wait conflicts again.
                 detail = _conflict_detail(db, work_item_id, node, conflicted, excs)
+                files = _conflict_files(db, work_item_id, node, conflicted)
+                # No file git named: the rebase failed some other way (it did
+                # not run, timed out), which is no conflict to name.
+                what = (
+                    f"hit a rebase conflict in node {node.id}, in {_listed(files)}"
+                    if files
+                    else f"could not rebase the branch in node {node.id}"
+                )
                 return _Stuck(
-                    f"{named} hit a rebase conflict in node {node.id}: {detail}. Rebase the "
-                    "branch in the worktree, resolve it and commit, then retry.",
+                    f"{named} {what}: {detail}. Escalate it for an agent to resolve, or "
+                    "rebase the branch in the worktree, resolve it and commit, then retry.",
                     kind=StopKind.CONFLICT,
+                    facts={"resolved": [], "unresolved": files} if files else None,
                 )
             cause, forbidden = _forge_cause(db, work_item_id, node, blind_failures)
             # What to do depends on why it failed: a refused credential or an
@@ -3117,6 +3173,7 @@ async def _restart_span(
     reopen_reason: str,
     cause: str | None = None,
     only_if: Callable[[sqlite3.Connection], bool] | None = None,
+    clear_counters: bool = True,
 ) -> int | None | Literal[False]:
     """Restart the chain at `restart_from` because node `index` moved the
     worktree base (`base-change-restarts-a-declared-chain-span`) or had its
@@ -3152,6 +3209,8 @@ async def _restart_span(
     unanswered drop (`hold_interrupted_repair`) -- or wholly restarted, never
     with its waits closed and its cursor still on the node. `only_if`, read in
     that transaction first, can refuse it: False, and nothing written.
+    `clear_counters` False keeps the span's counters: a door no person asked
+    for (`only-a-person-resets-a-cap-counter`).
     """
     node = nodes[index]
     target = next(j for j, n in enumerate(nodes) if n.id == restart_from)
@@ -3177,7 +3236,8 @@ async def _restart_span(
             _stop_span_capped(c, work_item_id, node, key, restart_from, count, bound)
             return None
         _reopen_gates(c, work_item_id, nodes, reopen, reason)
-        _clear_span_counters(c, work_item_id, span)
+        if clear_counters:
+            _clear_span_counters(c, work_item_id, span)
         # No walk observes a wait of this run again, and a later one must not reuse its row.
         store.close_parked_sessions(c, work_item_id, node.id)
         store.stand_at(c, work_item_id, restart_from)
@@ -3240,17 +3300,30 @@ async def _door_conflict(
     carried: Steer,
     policy: _policy.Policy | None,
     launch: LaunchContext | None,
+    *,
+    fallback: bool = False,
+    by_person: bool = True,
 ) -> int | str:
     """A rebase conflict hit before the walk, handed to `nodes[index]`'s
     `on_conflict` handler as the walk would hand a task's (Kraft-e7anb): the
     node to restart at once it is resolved -- the declared span, its approved
-    gates reopened -- or the stop it ended in. With no handler it stops for a
-    human (`rebase-conflict-requires-explicit-handler`), and the steer goes
+    gates reopened -- or the stop it ended in.
+
+    A node that declares no handler takes the library's
+    `resolve_rebase_conflict` instead when `fallback` is set: a retry, which is
+    someone choosing to go on (`a-retry-hands-its-conflict-to-the-library-
+    resolver`). Never past a `chain_finalized` gate, whose approval would let
+    code no person saw reach the merge. With no handler either way it stops for
+    a human (`rebase-conflict-requires-explicit-handler`), and the steer goes
     back on the row for the attempt that follows -- one addressed to paused
     agent tasks too, which is every steer a paused item takes (Ruling 183)."""
     node = nodes[index]
     declared = node.node.on_base_changed if isinstance(node.node, ExecNode) else None
-    if declared is None or declared.on_conflict is None:
+    handled = declared is not None and declared.on_conflict is not None
+    taken = None
+    if not handled and fallback and (taken := _with_fallback_handler(nodes, index, row, launch)):
+        node, handled = taken, True
+    if not handled:
         if carried:
             text = carried.take()
             await db.write(lambda c: store.set_steer(c, work_item_id, text))
@@ -3272,28 +3345,79 @@ async def _door_conflict(
         worktree,
         [],
         conflict,
-        steer=carried,
+        # The person's steer is for the node they retried, not for a resolver
+        # they never named: it waits for the rerun, or on the row if it stops.
+        steer=None if taken else carried,
         launch=launch,
         budget=budget,
         round=0,
         loop_severities=policy.loop_severities if policy else _policy.DEFAULT_LOOP_SEVERITIES,
     )
     if result != CONFLICT_RESOLVED:
+        if taken and carried:
+            text = carried.take()
+            await db.write(lambda c: store.set_steer(c, work_item_id, text))
         return result
     target = await _restart_span(
         db,
         work_item_id,
         nodes,
         index,
-        declared.restart_from,
+        # A node with no `on_base_changed` of its own reruns itself on the new base.
+        declared.restart_from if declared is not None else node.id,
         policy,
         key=f"{node.id}.on_base_changed",
         cap=_base_change_cap(f"{node.id}.on_base_changed"),
         restart_event=ChainEvent.BASE_CHANGE_RESTART,
         reopen_gates=True,
         reopen_reason="conflict_resolved",
+        # Only a person's door gives the span fresh cap counters.
+        clear_counters=by_person,
     )
+    if target is None and taken and carried:
+        # The restart cap is spent: the steer waits for the next attempt.
+        text = carried.take()
+        await db.write(lambda c: store.set_steer(c, work_item_id, text))
     return "needs_human" if target is None else target
+
+
+def _with_fallback_handler(nodes, index: int, row, launch: LaunchContext | None):
+    """`nodes[index]` with the library's rebase-conflict resolver as its
+    `on_conflict`, at the path a declared one takes, or None: not an execution
+    node, past a `chain_finalized` gate, or no resolver to be had."""
+    node = nodes[index]
+    if not isinstance(node.node, ExecNode) or launch is None:
+        return None
+    if launch.rebase_conflict_handler is None:
+        return None
+    if any(isinstance(n.node, GateNode) and n.node.chain_finalized for n in nodes[:index]):
+        return None
+    chain = store.materialized_chain_of(row)
+    steps = _fallback_steps(node, chain, launch) if chain is not None else ()
+    return replace(node, on_conflict=steps) if steps else None
+
+
+def _fallback_steps(node, chain, launch: LaunchContext) -> tuple:
+    """The library's rebase-conflict resolver resolved as `node`'s
+    `on_conflict`, or () when the library has none."""
+    plan = launch.rebase_conflict_handler(chain, launch.item_repo_id)
+    if plan is None:
+        return ()
+    path = PATH_SEPARATOR.join((node.id, "on_base_changed", "on_conflict"))
+    return plan.resolve_steps(path, node.scopes, node.runner)
+
+
+def fallback_resolver_task(chain, path: str, launch: LaunchContext):
+    """The task at `path` when it is the library's resolver a retry ran as a
+    node's `on_conflict` (`_with_fallback_handler`), or None. It is in no
+    snapshot, so a reader that looks a session's hook point up in the chain
+    (the permission gate, the straggler sweep after a re-adoption) asks here
+    next."""
+    node = revision.fallback_resolver_node(chain, path)
+    if node is None or launch.rebase_conflict_handler is None:
+        return None
+    tasks = (t for step in _fallback_steps(node, chain, launch) for t in step.tasks)
+    return next((t for t in tasks if t.path == path), None)
 
 
 async def run_once(
@@ -3310,6 +3434,8 @@ async def run_once(
     steer_to: dict[str, str] | None = None,
     launch: LaunchContext | None = None,
     conflict: str | None = None,
+    conflict_fallback: bool = False,
+    by_person: bool = True,
 ) -> str:
     """The one way into the walk.
 
@@ -3328,6 +3454,10 @@ async def run_once(
     before the walk (`/retry`, `/resume`). It goes to the starting node's
     `on_base_changed.on_conflict` handler exactly as a task's conflict would
     inside the walk, and stops for a human only when there is none (Kraft-e7anb).
+    `conflict_fallback` (a retry's) lets a node with none take the library's
+    resolver instead (`_door_conflict`). `by_person` is whether a person asked
+    for the door: only then does the restart a resolved conflict makes give
+    the span fresh cap counters (`only-a-person-resets-a-cap-counter`).
     """
     # the note is good for one agent launch, whichever task gets there first
     carried = Steer(steer, source=steer_source, to=steer_to)
@@ -3514,7 +3644,19 @@ async def run_once(
     preserve = fork.preserved if fork is not None and fork.start == (i, step) else frozenset()
     if conflict is not None:
         target = await _door_conflict(
-            db, run_dirs, work_item_id, nodes, i, row, worktree, conflict, carried, policy, launch
+            db,
+            run_dirs,
+            work_item_id,
+            nodes,
+            i,
+            row,
+            worktree,
+            conflict,
+            carried,
+            policy,
+            launch,
+            fallback=conflict_fallback,
+            by_person=by_person,
         )
         if isinstance(target, str):
             return target
@@ -3855,6 +3997,8 @@ async def run(
     launch: LaunchContext | None = None,
     on_approve: OnApprove | None = None,
     conflict: str | None = None,
+    conflict_fallback: bool = False,
+    by_person: bool = True,
 ) -> str:
     status = await run_once(
         db,
@@ -3869,6 +4013,8 @@ async def run(
         steer_to=steer_to,
         launch=launch,
         conflict=conflict,
+        conflict_fallback=conflict_fallback,
+        by_person=by_person,
     )
     status = await gates.review_gates(
         status,

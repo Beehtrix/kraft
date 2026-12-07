@@ -1449,6 +1449,9 @@ def launch(st, repo: str) -> executor.LaunchContext:
         repositories={r.id: r for r in repos if r.id},
         library_steering=steering,
         chain_revision_digest=functools.partial(digest, repo_id=repo_id),
+        rebase_conflict_handler=functools.partial(
+            revision.rebase_conflict_handler, getattr(st, "library", None)
+        ),
         item_repo_id=repo_id,
         forges=functools.partial(forges_now, st),
         outputs_max_bytes=outputs_max_bytes,
