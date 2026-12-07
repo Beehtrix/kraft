@@ -1965,6 +1965,7 @@ async def _reread_before_retry(wid: str, request: Request) -> dict | None:
     if held_refusal(row) or row["status"] not in admitting(Verb.RETRY):
         return None
     chain_or_409(row)
+    await dispatch.restore_pins(row)  # a re-freeze reads the pinned entries' reach
     old, new, intake, run = _sandbox_reread(st, row)
     if old != new:
         await st.db.write(lambda c: store.replace_sandbox(c, wid, intake, run, old=old, new=new))

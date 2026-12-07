@@ -739,12 +739,13 @@ def breaks(
         if kind and before.resolves(kind, value) and not after.resolves(kind, value):
             out.append(f"{where}: {key} {value!r} would stop resolving")
     # A harness profile that runs now and would wait: its add-on's entry gone, or no
-    # longer fitting it (`HarnessProfile.waiting`).
+    # longer fitting it (`HarnessProfile.waiting`). Not when the table did not load
+    # before: no profile ran then, so none would stop.
     ran = {pid for pid, _ in before.waiting}
     out += [
         f"harnesses.yaml: harnesses.{pid} would stop running: {why}"
         for pid, why in sorted(after.waiting)
-        if pid not in ran
+        if pid not in ran and not before.table_error
     ]
     return out
 

@@ -152,7 +152,7 @@ def test_every_entry_field_is_reach(was, now, says):
     assert not [line for line in found.reach if " kind: " in line or " id: " in line]
 
 
-def test_a_profile_written_before_the_install_waits_then_runs(tmp_path):
+def test_a_profile_written_before_the_install_waits_then_runs(tmp_path, monkeypatch):
     """The documented order: write the profile that runs the add-on's entry, then
     install. In between, the file still loads and only that profile waits."""
     task = {"kind": "agent", "harness": "oc", "prompt": "p"}
@@ -168,6 +168,8 @@ def test_a_profile_written_before_the_install_waits_then_runs(tmp_path):
     }
     repo = make_collection(tmp_path, {"release": spec})
     config_dir, addons_dir = instance(tmp_path, {"acme": {"git": repo.as_uri()}})
+    monkeypatch.setenv("KRAFT_CONFIG_DIR", str(config_dir))  # the lock `harness.load` reads
+    monkeypatch.setenv("KRAFT_RUN_DIR", str(addons_dir.parent))
     path = config_dir / "harnesses.yaml"
     written = read_yaml(path)
     written["harnesses"]["oc"] = {"provider": "release:opencode", "executable": "opencode acp"}
@@ -198,6 +200,13 @@ def test_a_profile_written_before_the_install_waits_then_runs(tmp_path):
     assert agent.select_profile(table.profiles, "oc", path).waiting is None
     after = config_check.lint_report(config_dir, addons=addons)
     assert not [i for i in after["issues"] if "release" in i["message"]], after["issues"]
+    # Linted without the add-on the lock holds (an alias change on update), the profile
+    # waits as the table says, never judged on the lock's entry; offline, it is unjudged.
+    without = config_check.lint_report(config_dir, addons=())
+    assert any("no installed add-on 'release'" in i["message"] for i in without["issues"])
+    offline = config_check.lint_report(config_dir, addons=None)
+    assert not [i for i in offline["issues"] if "release" in i["message"]], offline["issues"]
+    assert not set(offline["chains"]) & set(tasks)  # unchecked, as `lint_dir` leaves one out
 
 
 def _unavailable(tmp_path, cause):
@@ -293,6 +302,24 @@ def test_an_update_that_leaves_a_profile_waiting_is_refused(tmp_path):
 
     assert result.outcome == "refused"
     assert any("harnesses.oc would stop running" in p for p in result.problems), result.problems
+
+
+@pytest.mark.parametrize(
+    "table_error, refused",
+    [(None, True), ("harnesses.yaml: a local profile is malformed", False)],
+    ids=["ran-before", "table-failed-before"],
+)
+def test_only_a_profile_that_ran_before_counts_as_stopping(tmp_path, table_error, refused):
+    """A profile that waits after a change stops running only if it ran before:
+    with `harnesses.yaml` failing to load before, none did, so an unrelated
+    install is not refused for every profile that waits."""
+    empty = frozenset()
+    before = update.State(None, empty, empty, empty, empty, table_error)
+    after = replace(before, table_error=None, waiting=frozenset({("oc", "its entry is gone")}))
+
+    problems = update.breaks(before, after, tmp_path)
+
+    assert any("harnesses.oc would stop running" in p for p in problems) is refused, problems
 
 
 def test_a_shared_effort_only_an_addon_entry_takes_fails_no_file(tmp_path):

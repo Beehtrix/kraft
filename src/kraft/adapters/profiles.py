@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from kraft import harness as _harness
 from kraft.addons import load as addons_load
@@ -15,6 +16,9 @@ from kraft.templates.environment import (
     HarnessProfileTable,
     TemplateEnvironmentError,
 )
+
+if TYPE_CHECKING:
+    from kraft.policy import WorkItemPolicy
 
 
 class HarnessUnavailable(Exception):
@@ -72,6 +76,45 @@ def item_harnesses(
         addons_load.for_item(pins, config_dir(), repo_id=repo_id)
     )
     return _harness.HarnessSet(valid={**live.valid, **found}, invalid={**live.invalid, **broken})
+
+
+def unpinned_escalation(
+    policy: WorkItemPolicy | None, pins: Mapping[str, Mapping[str, str | None]] | None
+) -> str | None:
+    """Why an item's own policy is refused: an `escalation_harness` in it, item-wide
+    or under a path, runs an add-on's ACP entry the item's chain does not pin. It
+    is set when the item is filed or after, past the moment its pins are chosen,
+    so the add-on could not be pinned, and a launch on it would read the
+    installed version's entry. None when it is fine, or when `harnesses.yaml`
+    does not read (the launch says why)."""
+    from kraft.addons.harnesses import is_addon_provider
+    from kraft.config import ConfigError, read_yaml
+
+    if policy is None:
+        return None
+    named = [("", policy.escalation_harness)] + [
+        (f"paths.{p}.", o.escalation_harness) for p, o in sorted(policy.paths.items())
+    ]
+    named = [(where, name) for where, name in named if name]
+    if not named:
+        return None
+    try:
+        profiles = read_yaml(config_dir() / "harnesses.yaml").get("harnesses")
+    except ConfigError:
+        return None
+    for where, name in named:
+        body = profiles.get(name) if isinstance(profiles, Mapping) else None
+        provider = body.get("provider") if isinstance(body, Mapping) else None
+        if not isinstance(provider, str) or not is_addon_provider(provider):
+            continue
+        namespace = provider.partition(":")[0]
+        if namespace not in (pins or {}):
+            return (
+                f"{where}escalation_harness {name!r} runs add-on {namespace!r}'s ACP entry "
+                f"{provider!r}, which this item's chain does not pin; set it on the chain, its "
+                "repository in repos.yaml or policy.yaml, which pin it, or name another profile"
+            )
+    return None
 
 
 def harness_profile(profile_id: str, harnesses: _harness.HarnessSet) -> HarnessProfile:

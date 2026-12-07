@@ -223,3 +223,29 @@ def acp_entry(**over) -> dict[str, str]:
     None value dropping its key."""
     body = {k: v for k, v in {**ACP_ENTRY, **over}.items() if v is not None}
     return {"harnesses/opencode.yaml": yaml.safe_dump(body)}
+
+
+def chains_on_an_addon_entry(client, tmp_path: Path, files: dict[str, str]) -> None:
+    """`release@acme` 1.1.0 shipping `files` in a running test server, a profile
+    `oc` on its entry, chains `on-oc` and `on-oc-too` whose one task runs on `oc`,
+    so an item on either pins the add-on, and a chain `plain` whose one node `n`
+    reads no add-on."""
+    from kraft.api import deps
+    from kraft.config import read_yaml, write_yaml
+    from support.addons import load_release
+
+    st = client.app.state
+    load_release(client, tmp_path, version="1.1.0", files=files)
+    written = read_yaml(st.templates_dir / "harnesses.yaml")
+    written["harnesses"]["oc"] = {"provider": "release:opencode", "executable": "oc acp"}
+    write_yaml(st.templates_dir / "harnesses.yaml", written)
+    library = read_yaml(st.templates_dir / "library.yaml") or {}
+    library.setdefault("tasks", {})["on_oc"] = {"kind": "agent", "harness": "oc", "prompt": "p"}
+    write_yaml(st.templates_dir / "library.yaml", library)
+    on_oc = {"nodes": [{"id": "n", "kind": "exec", "tasks": [{"id": "t", "extends": "on_oc"}]}]}
+    for name in ("on-oc", "on-oc-too"):
+        write_yaml(st.templates_dir / "chains" / f"{name}.yaml", on_oc)
+    task = {"id": "t", "kind": "agent", "harness": "codex", "prompt": "p"}
+    plain = {"nodes": [{"id": "n", "kind": "exec", "tasks": [task]}]}
+    write_yaml(st.templates_dir / "chains" / "plain.yaml", plain)
+    deps._reload_templates(st)

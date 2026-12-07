@@ -10,7 +10,7 @@ import os
 import re
 import tempfile
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,6 +27,7 @@ from kraft.addons import builtin, inherit
 from kraft.addons import load as addons_load
 from kraft.addons import manifest as addon_manifest
 from kraft.addons.config import AddonsConfig, AddonsLock, RepoLibrariesLock
+from kraft.addons.harnesses import is_addon_provider
 from kraft.executor import fallback
 from kraft.remote import placement
 from kraft.remote import registry as workers_registry
@@ -705,9 +706,11 @@ def lint_report(
     report = TemplateLibrary.lint_dir(
         templates_dir, skills_dir=skills_dir, instance_policy=instance_policy, addons=addons
     )
-    issues = list(report.issues)
+    issues, unchecked = list(report.issues), list(report.unchecked)
     path = templates_dir / "harnesses.yaml"
-    providers = harness_mod.load(None).valid
+    # Without the lock's entries: the table serves those of `addons` alone, so a
+    # namespace the lock holds and `addons` does not is not judged on the lock's.
+    providers = harness_mod.load(None, addons=False).valid
     try:
         library = TemplateLibrary.from_yaml_dir(
             templates_dir, skills_dir=skills_dir, addons=addons or ()
@@ -729,17 +732,28 @@ def lint_report(
             if table is not None
             else {}
         )
+        # Offline (`--dir`), no add-on is known, so every profile on an add-on's entry
+        # waits: a task stopped only by that is unjudged, not broken.
+        unknown = [
+            p.waiting
+            for p in (table.profiles.values() if table is not None and addons is None else ())
+            if p.waiting and is_addon_provider(p.provider)
+        ]
         for (chain, _), why in sorted(problems.items()):
-            issues.append(TemplateIssue(library.chain_file(chain), chain, why))
+            issue = TemplateIssue(library.chain_file(chain), chain, why)
+            if any(w in why for w in unknown):
+                unchecked.append(replace(issue, message=f"{why}: not checked (add-on)"))
+            else:
+                issues.append(issue)
         issues += runner_issues(templates_dir, library)
     issues += _scope_lint(templates_dir)
-    failed = {issue.chain for issue in issues}
+    failed = {issue.chain for issue in (*issues, *unchecked)}
     return {
         "valid": not issues,
         "chains": [id for id in report.chains if id not in failed],
         "issues": [positions.issue_view(i) for i in issues],
         # Offline (`--dir`) only: chains that reference an add-on, left unjudged.
-        "unchecked": [positions.issue_view(i) for i in report.unchecked],
+        "unchecked": [positions.issue_view(i) for i in unchecked],
     }
 
 
@@ -790,6 +804,11 @@ def harness_breakage(
         )
     except TemplateEnvironmentError as exc:
         return str(exc)
+    # A local profile waits only on its own mistake (an `executable:` that does not
+    # split): the file loads around it, but a save of it is refused, selected or not.
+    for p in table.profiles.values():
+        if p.waiting and not is_addon_provider(p.provider):
+            return f"{path}: {p.waiting}"
     chosen = selections(library, path.parent)
     before = launch_problems(chosen, before_table, path)
     after = launch_problems(chosen, table, path)

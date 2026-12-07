@@ -107,26 +107,33 @@ def test_an_addon_entry_runs_the_profiles_whole_executable(
     assert ("acp: fake-acp" in rows and rows["acp: fake-acp"]["ok"]) is found
 
 
-def test_an_unbalanced_quote_in_executable_is_a_failed_row(app):
+@pytest.mark.parametrize(
+    "provider, executable, defaults, says",
+    [
+        ("absent:opencode", "x", {}, "no installed add-on 'absent'"),
+        ("fake-acp", 'x "y', {}, "executable: unbalanced quote"),
+        (
+            "release:opencode",
+            f"{sys.executable} {FAKE}",
+            {"model": "m"},
+            "'model' is not a capability",
+        ),
+    ],
+    ids=["addon-entry-not-installed", "local-unbalanced-quote", "does-not-fit-its-entry"],
+)
+def test_a_profile_that_waits_is_its_own_failed_row(
+    app, tmp_path, monkeypatch, provider, executable, defaults, says
+):
+    """It waits: its agent row says why, the file and every other row still load,
+    and no handshake runs for it, even when its agent is on PATH."""
     _arrange([sys.executable, str(FAKE)])
-    write_harness_profiles(
-        config_dir(), {"fake-acp": {"provider": "fake-acp", "executable": 'x "y'}}
-    )
+    profile = {"provider": provider, "executable": executable, "defaults": defaults}
+    write_harness_profiles(config_dir(), {"fake-acp": profile})
+    addon = installed(tmp_path, "release", files=acp_entry())
+    monkeypatch.setattr(addons_load, "installed", lambda *a, **k: (addon,))
 
     rows = _rows()
 
-    assert not rows["harnesses.yaml"]["ok"]
-    assert "executable: unbalanced quote" in rows["harnesses.yaml"]["detail"]
-
-
-def test_a_profile_whose_addon_entry_is_not_installed_is_its_own_failed_row(app):
-    """It waits: its agent row says why, and the file and every other row still load."""
-    _arrange([sys.executable, str(FAKE)])
-    write_harness_profiles(
-        config_dir(), {"fake-acp": {"provider": "absent:opencode", "executable": "x"}}
-    )
-
-    rows = _rows()
-
-    assert "no installed add-on 'absent'" in rows["agent: fake-acp"]["detail"]
+    assert says in rows["agent: fake-acp"]["detail"]
     assert not rows["agent: fake-acp"]["ok"] and "harnesses.yaml" not in rows  # it loads
+    assert "acp: fake-acp" not in rows

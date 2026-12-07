@@ -458,14 +458,25 @@ def test_a_profile_fills_the_tasks_own_rung(tmp_path, monkeypatch):
     repo = entry_of({"models": {"claude": "haiku"}})
 
     # Beats the repo's model for the harness and the harness defaults.
-    inv = agent.resolve_agent_task(task, repo, None)
+    inv = agent.resolve_agent_task(task, repo, None, harnesses=agent.item_harnesses(None, None))
     assert (inv.model, inv.effort) == ("opus", "high")
     # The item's (and so the node's) override beats it.
-    over = agent.resolve_agent_task(task, repo, None, item_override={"model": "x", "effort": "low"})
+    over = agent.resolve_agent_task(
+        task,
+        repo,
+        None,
+        item_override={"model": "x", "effort": "low"},
+        harnesses=agent.item_harnesses(None, None),
+    )
     assert (over.model, over.effort) == ("x", "low")
     # Escalation still wins.
     esc = agent.resolve_agent_task(
-        task, repo, None, escalate=True, item_override={"escalate_model": "opus-max"}
+        task,
+        repo,
+        None,
+        escalate=True,
+        item_override={"escalate_model": "opus-max"},
+        harnesses=agent.item_harnesses(None, None),
     )
     assert esc.model == "opus-max"
 
@@ -477,18 +488,23 @@ def test_the_profile_body_is_read_live_and_its_name_is_frozen(tmp_path, monkeypa
     frozen = type(snapshot).from_json(snapshot.to_json())
     [resolved] = [t.task for node in frozen.chain.nodes for t in node.tasks()]
     assert resolved.profile == "deep"
-    assert agent.resolve_agent_task(resolved, None, None).model == "opus"
+    assert (
+        agent.resolve_agent_task(
+            resolved, None, None, harnesses=agent.item_harnesses(None, None)
+        ).model
+        == "opus"
+    )
 
     edited = {**PROFILES, "deep": {"effort": "xhigh", "model": {"claude": "opus-next"}}}
     (live / "harnesses.yaml").write_text(
         yaml.safe_dump({"harnesses": HARNESSES, "profiles": edited})
     )
-    inv = agent.resolve_agent_task(resolved, None, None)
+    inv = agent.resolve_agent_task(resolved, None, None, harnesses=agent.item_harnesses(None, None))
     assert (inv.model, inv.effort) == ("opus-next", "xhigh")
 
     (live / "harnesses.yaml").write_text(yaml.safe_dump({"harnesses": HARNESSES}))
     with pytest.raises(agent.ProfileUnavailable, match="profile 'deep' is not defined"):
-        agent.resolve_agent_task(resolved, None, None)
+        agent.resolve_agent_task(resolved, None, None, harnesses=agent.item_harnesses(None, None))
     assert issubclass(agent.ProfileUnavailable, agent.HarnessUnavailable)
 
 

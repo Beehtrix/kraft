@@ -94,13 +94,14 @@ def test_an_items_launch_runs_its_pinned_acp_entries(site):
 
 
 #: The sites that judge one work item against a harness profile table: each reads
-#: the add-on versions the item pinned, as its launch will.
-_ITEM_JUDGES = ["overrides.py", "gate_review.py", "executor/dispatch.py"]
+#: the add-on versions the item pinned, as its launch will. `resolve_agent_task`
+#: among them: its caller hands it the item's harnesses, with no default.
+_ITEM_JUDGES = ["overrides.py", "gate_review.py", "executor/dispatch.py", "adapters/agent.py"]
 
 #: Tables read on the instance view on purpose: doctor previews each chain on
 #: that chain's own pins; policy checks the instance-wide escalation harness;
-#: `adapters/` holds the helpers, whose callers hand them the item's view.
-_INSTANCE_TABLES = {"doctor.py", "policy.py", "adapters/profiles.py", "adapters/agent.py"}
+#: `adapters/profiles.py` holds the helper `harness_profile`.
+_INSTANCE_TABLES = {"doctor.py", "policy.py", "adapters/profiles.py"}
 
 
 def _table_calls():

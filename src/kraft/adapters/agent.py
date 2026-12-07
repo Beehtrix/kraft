@@ -398,7 +398,7 @@ def resolve_agent_task(
     skills_dir: Path | None = None,
     escalate: bool = False,
     item_override: dict | None = None,
-    harnesses: _harness.HarnessSet | None = None,
+    harnesses: _harness.HarnessSet,
     steering: dict[str, str] | None = None,
     repository_steering: Mapping[str, Mapping[str, str]] | None = None,
     item_repo: str | None = None,
@@ -411,6 +411,8 @@ def resolve_agent_task(
     `addons` are the item's snapshot's add-on pins (`ResolvedChain.addons`):
     an add-on skill and an add-on agent profile are read from the version the
     item started with, and from the lock for an add-on it did not pin.
+    `harnesses` is the same view of the harness files, `item_harnesses(addons,
+    repo_id)`; required, so no caller runs the lock's entries by leaving it out.
 
     The typed entry point to `resolve_invocation`'s precedence rules, so the
     executor hands over a model and never a hook dictionary. The dict is built
@@ -469,8 +471,6 @@ def resolve_agent_task(
         raise HarnessUnavailable(
             f"its policy's allowed_harnesses {sorted(allowed)!r} does not include it"
         )
-    # Unless a caller hands its own, the item's view: the add-on versions it pinned.
-    harnesses = harnesses if harnesses is not None else item_harnesses(addons, repo_id)
     table, path = harness_table(harnesses, addons, repo_id)
     known = addons_load.for_item(addons, path.parent, repo_id=repo_id)
     for addon in known:

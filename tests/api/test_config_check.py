@@ -81,6 +81,14 @@ def test_a_chain_declaring_another_id(ctx):
     assert issue.loc == ("id",)
 
 
+def test_a_local_profile_that_does_not_split_is_refused_at_save(ctx):
+    """The file loads around it at launch, but Settings refuses to save it, even
+    when no task selects it, since nothing else would ever report it."""
+    text = "harnesses:\n  spare:\n    provider: claude\n    executable: 'claude \"x'\n"
+    [issue] = config_check.check("harnesses.yaml", text, ctx)
+    assert "harness profile 'spare': executable: unbalanced quote" in issue.message
+
+
 def test_a_policy_type_error_is_located(ctx):
     [issue] = config_check.check(
         "policy.yaml", "default: {attempts: 3, wall_clock_s: 3600}\nmax_concurrent: many\n", ctx

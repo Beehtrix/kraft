@@ -864,7 +864,10 @@ async def _acp_checks() -> list[dict]:
     done: set[str] = set()
     for pid in sorted(_selected_profiles(_resolved_chains(live))):
         profile = table.profiles.get(pid)
-        provider = table.providers.get(profile.provider) if profile else None
+        # A waiting profile never launches: its agent row says why, and nothing is shaken.
+        provider = (
+            table.providers.get(profile.provider) if profile and not profile.waiting else None
+        )
         if provider is None or provider.acp is None or provider.id in done:
             continue
         exe = harness.program(provider, profile.executable)

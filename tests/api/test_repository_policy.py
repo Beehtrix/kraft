@@ -377,3 +377,45 @@ def test_a_workspace_retry_rereads_each_members_sandbox(client, tmp_path, no_wal
     assert snapshot["repository_policies"]["a"]["sandbox"] == _EDITED
     assert snapshot["policy"]["sandbox"] == _EDITED
     assert _rereads(client, wid) == [{"old": _SANDBOX, "new": _EDITED}]
+
+
+@pytest.mark.parametrize("door", ["retry-sandbox-from-config", "chain-switch"])
+def test_a_sandboxed_items_reach_is_its_pinned_entrys_through_each_route(
+    client, repo, tmp_path, no_walk, door
+):
+    """The reach a route freezes for an add-on entry is the pinned version's: a
+    retry that turns the sandbox on restores the pinned store first and keeps its
+    host after an update, and a chain switch that moves the pins takes the new
+    pins' host."""
+    from support.acp import acp_entry, chains_on_an_addon_entry
+    from support.addons import (
+        drop_store,
+        publish,
+        store_of,
+        update_addons,
+    )
+
+    def entry(host):
+        return acp_entry(network={"requires": [host]})
+
+    st = client.app.state
+    chains_on_an_addon_entry(client, tmp_path, entry("v1.example"))
+    _connect(st.templates_dir, repo, **({"sandbox": _SANDBOX} if door == "chain-switch" else {}))
+    wid = _file(client, repo, chain_template="on-oc").json()["id"]
+    pinned = store_of(st.templates_dir, st.run_dirs.addons, "release")
+    publish(tmp_path / "acme-kraft", "release", version="1.2.0", files=entry("v2.example"))
+    update_addons(st.templates_dir, st.run_dirs.addons, ["release@acme"])
+    deps._reload_templates(st)
+
+    if door == "retry-sandbox-from-config":
+        drop_store(pinned)
+        _force_node(wid, "n", "needs_human")
+        _connect(st.templates_dir, repo, sandbox=_SANDBOX)
+        r, want = client.post(f"/api/work-items/{wid}/retry", json=_FLAG), "v1.example"
+    else:
+        r = client.patch(f"/api/work-items/{wid}", json={"chain_template": "on-oc-too"})
+        want = "v2.example"
+
+    assert r.status_code == 200, r.text
+    egress = _snapshot(client, wid)["harness_egress"]
+    assert egress["release:opencode"]["network_requires"] == [want]

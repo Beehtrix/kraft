@@ -311,11 +311,16 @@ class WorkItemTarget(BaseModel):
         )
 
 
+class _Unsplittable(TemplateEnvironmentError):
+    """An `executable:` that does not split as a command line: the profile's own
+    problem, so it waits rather than failing the file."""
+
+
 def _split_executable(id: str, executable: str | None) -> None:
     try:
         shlex.split(executable or "")
     except ValueError as exc:
-        raise TemplateEnvironmentError(
+        raise _Unsplittable(
             f"harness profile {id!r}: executable: unbalanced quote ({exc})"
         ) from None
 
@@ -831,8 +836,9 @@ class HarnessProfileTable:
             try:
                 profiles[id] = HarnessProfile.from_input(id, parsed, harness=harness)
             except TemplateEnvironmentError as exc:
-                if ":" in parsed.provider:
-                    # It does not fit the add-on's entry in this view: it waits, saying why.
+                if ":" in parsed.provider or isinstance(exc, _Unsplittable):
+                    # It does not fit the add-on's entry in this view, or its own command
+                    # line does not split: it waits, saying why.
                     profiles[id] = HarnessProfile.waiting_for(id, parsed, str(exc))
                     continue
                 raise TemplateEnvironmentError(f"{path}: {exc}") from exc

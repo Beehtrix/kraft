@@ -2,6 +2,7 @@
 snapshot pins them, and every launch reads the pinned store, whatever was
 installed since."""
 
+import dataclasses
 import json
 import shutil
 from functools import partial
@@ -32,10 +33,10 @@ from support.addons import (
 from kraft import harness
 from kraft.adapters import agent
 from kraft.addons import load
-from kraft.executor import dispatch
+from kraft.executor import dispatch, entry
 from kraft.skill import SkillError
 from kraft.templates.library import TemplateLibrary
-from kraft.templates.models import AgentTask, MaterializedChain
+from kraft.templates.models import AgentTask, HarnessReach, MaterializedChain
 from kraft.templates.retry import validate_retry_override
 from kraft.templates.revision import (
     Add,
@@ -230,16 +231,22 @@ def test_a_launch_reads_the_version_the_item_started_with(home):
 
 def _launches(pins, harness_id, stops=None):
     """A launch of an `AGENT` task on `harness_id` for an item that pinned `pins`, on
-    the lock's harnesses and on the item's own (`item_harnesses`, as every launch
-    path passes them): each resolves, or each stops matching `stops`."""
+    the item's own harnesses (`item_harnesses`, as every launch path passes them):
+    it resolves, or it stops matching `stops`."""
     task = AgentTask.model_validate({"id": "t", **AGENT, "harness": harness_id})
-    for harnesses in (None, agent.item_harnesses(pins, None)):
-        launch = partial(agent.resolve_agent_task, task, None, steering={}, addons=pins)
-        if stops is None:
-            assert launch(harnesses=harnesses).harness
-        else:
-            with pytest.raises(agent.HarnessUnavailable, match=stops):
-                launch(harnesses=harnesses)
+    launch = partial(
+        agent.resolve_agent_task,
+        task,
+        None,
+        steering={},
+        addons=pins,
+        harnesses=agent.item_harnesses(pins, None),
+    )
+    if stops is None:
+        assert launch().harness
+    else:
+        with pytest.raises(agent.HarnessUnavailable, match=stops):
+            launch()
 
 
 def test_an_item_keeps_the_acp_entry_it_pinned(home):
@@ -316,6 +323,39 @@ def test_an_item_keeps_the_acp_entry_it_pinned(home):
     edit_addons_yaml(config_dir, lambda w: w["addons"].update({ID: False}))
     _launches(None, "oc", stops="add-on release@acme 1.2.0 is not loaded")
     _launches(None, "codex")
+
+
+def _reach_release(repo, config_dir, addons_dir, version, host):
+    publish(repo, "release", version=version, files=acp_entry(network={"requires": [host]}))
+    update_addons(config_dir, addons_dir, [ID])
+    return MaterializedChain.from_json(
+        stored_snapshot(resolve_chain(config_dir, addons_dir, "mine"))
+    )
+
+
+@pytest.mark.parametrize("door", ["retry-sandbox-from-config", "chain-switch"])
+def test_a_sandboxed_items_frozen_reach_is_its_pinned_entrys(home, door):
+    """What a sandboxed item's launch on an add-on entry reaches is frozen from
+    the version it pinned, never the lock's: a retry that refreezes after an
+    update keeps the pinned host, and a chain switch that moves the pins takes
+    the new pins' host while the rest stays as frozen."""
+    repo, config_dir, addons_dir = home
+    v1 = _reach_release(repo, config_dir, addons_dir, "1.1.0", "v1.example")
+    v2 = _reach_release(repo, config_dir, addons_dir, "1.2.0", "v2.example")
+
+    if door == "retry-sandbox-from-config":
+        frozen, want = entry.with_frozen_reach(v1, "/r").harness_egress, "v1.example"
+    else:
+        filed = entry.with_frozen_reach(v1, "/r").harness_egress
+        claude = HarnessReach(network_requires=("frozen.example",))
+        switched = dataclasses.replace(v2, harness_egress={**filed, "claude": claude})
+        # An entry of an add-on the new chain does not pin, installed after filing.
+        publish(repo, "tools", version="1.1.0", files=acp_entry(network={"requires": ["t.x"]}))
+        update_addons(config_dir, addons_dir, ["tools@acme"])
+        frozen, want = entry.with_repinned_reach(switched, "/r").harness_egress, "v2.example"
+        assert frozen["claude"] == claude and "tools:opencode" not in frozen
+
+    assert frozen["release:opencode"].network_requires == (want,)
 
 
 @pytest.mark.parametrize("scope", ["policy-yaml", "chain", "repos-yaml"])
@@ -689,7 +729,12 @@ def test_a_launch_reads_only_its_own_repos_library(
 
     def launch():
         return agent.resolve_agent_task(
-            task, None, steering={}, addons=pins if pinned else None, repo_id=repo_id
+            task,
+            None,
+            steering={},
+            addons=pins if pinned else None,
+            repo_id=repo_id,
+            harnesses=agent.item_harnesses(pins if pinned else None, repo_id),
         )
 
     if read is not None:

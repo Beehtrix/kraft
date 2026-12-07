@@ -741,7 +741,9 @@ def launch_task(pins, **fields):
     from kraft.templates.models import AgentTask
 
     task = AgentTask.model_validate({"id": "t", **AGENT, **fields})
-    return agent.resolve_agent_task(task, None, steering={}, addons=pins)
+    return agent.resolve_agent_task(
+        task, None, steering={}, addons=pins, harnesses=agent.item_harnesses(pins, None)
+    )
 
 
 def run_addon_cli(capsys, *argv):

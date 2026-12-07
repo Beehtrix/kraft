@@ -700,6 +700,7 @@ def test_steering_is_repo_first_then_task():
         entry_of({"path": "/r", "steering": ["repo-note"]}),
         steering={"task-note": "task"},
         repository_steering={"/r": {"repo-note": "repo"}},
+        harnesses=agent.item_harnesses(None, None),
     )
     # A tuple: ("repo", "task") == ["repo", "task"] is False.
     assert inv.steering_texts == ("repo", "task")
@@ -722,6 +723,7 @@ def test_combined_repo_and_task_steering_over_budget_raises():
             entry_of({"path": "/r", "steering": ["repo-note"]}),
             steering={"task-note": "y" * half},
             repository_steering={"/r": {"repo-note": "x" * half}},
+            harnesses=agent.item_harnesses(None, None),
         )
 
 
@@ -781,14 +783,15 @@ def test_a_task_overrides_its_harness_profiles_defaults():
     )
     task = _v1_agent_task(id="t", harness="review", prompt="p", effort="high")
 
-    inv = agent.resolve_agent_task(task, None, None)
+    hs = agent.item_harnesses(None, None)
+    inv = agent.resolve_agent_task(task, None, None, harnesses=hs)
     assert (inv.harness, inv.command) == ("claude", "/opt/claude-wrapper")
     assert (inv.model, inv.effort, inv.permission_mode) == ("sonnet", "high", "plan")
 
     repo = entry_of({"models": {"review": "haiku", "codex": "gpt-5"}})
-    assert agent.resolve_agent_task(task, repo, None).model == "haiku"
+    assert agent.resolve_agent_task(task, repo, None, harnesses=hs).model == "haiku"
     item = {"model": "opus", "effort": "low"}
-    overridden = agent.resolve_agent_task(task, repo, None, item_override=item)
+    overridden = agent.resolve_agent_task(task, repo, None, item_override=item, harnesses=hs)
     assert (overridden.model, overridden.effort) == ("opus", "low")
 
 
@@ -812,7 +815,9 @@ def test_a_typed_agent_task_resolves_through_provider_declared_options(tmp_path)
     )
 
     _claude_profile()
-    inv = agent.resolve_agent_task(task, None, None, skills_dir=skills)
+    inv = agent.resolve_agent_task(
+        task, None, None, skills_dir=skills, harnesses=agent.item_harnesses(None, None)
+    )
 
     assert (inv.harness, inv.model, inv.effort) == ("claude", "opus", "high")
     assert inv.method_text == "THE-METHOD\n"
@@ -839,7 +844,7 @@ def test_the_provider_spells_session_resumption_for_an_agent_task(tmp_path):
 
     task = _v1_agent_task(id="turn", harness="claude", prompt="carry on")
     _claude_profile()
-    inv = agent.resolve_agent_task(task, None, None)
+    inv = agent.resolve_agent_task(task, None, None, harnesses=agent.item_harnesses(None, None))
     h = _harness.load(None).valid[inv.harness]
 
     resumed = _harness.build_argv(h, command=None, prompt="p", context="c", resume="sess-1")

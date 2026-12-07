@@ -16,6 +16,7 @@ from kraft import config as config_mod
 from kraft import executor, storage, store, when_free
 from kraft import policy as policy_mod
 from kraft.adapters import beads as beads_mod
+from kraft.adapters.profiles import unpinned_escalation
 from kraft.api import SENTENCE_ERROR, api_router, deps, item_ids
 from kraft.api.routes import board, gates, lifecycle
 from kraft.executor import entry
@@ -507,6 +508,8 @@ async def create_work_item(body: NewWorkItem, request: Request, dry_run: bool = 
         item_policy = materialized.item_policy
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    if why := unpinned_escalation(item_policy, materialized.chain.addons):
+        raise HTTPException(422, why)
     # Before the dry run returns, so a preview is refused as the filing would be.
     if problem := entry.in_place_sandbox_problem(materialized, policy, in_place_by):
         raise HTTPException(422, problem)
@@ -1266,9 +1269,12 @@ def _item_policy(row, patch: dict | None, new_materialized: str | None):
     try:
         # `{}` clears: nothing to check.
         wanted = store.policy_override_of(row) if patch is None else (patch or None)
-        return chain.with_item_policy(wanted).item_policy
+        item_policy = chain.with_item_policy(wanted).item_policy
     except PolicyError as exc:
         raise HTTPException(422, str(exc)) from exc
+    if why := unpinned_escalation(item_policy, chain.chain.addons):
+        raise HTTPException(422, why)
+    return item_policy
 
 
 def _kept_skips(st, row, repo_entry, previous, filed_kinds, new_chain) -> frozenset[str]:
@@ -1384,6 +1390,9 @@ async def update_work_item(wid: str, body: WorkItemPatch, request: Request):
         _check_one_line(body.title)
     _check_text("description", body.description)
 
+    if body.node_overrides is not None or body.agent_overrides is not None:
+        # Judged on the entries a launch would run, as each launch restores them first.
+        await executor.restore_pins(row)
     if body.node_overrides is not None:
         _validate_node_overrides(st, row, body.node_overrides)
         _refuse_agent_extra_prompt(request, body.node_overrides)
@@ -1453,10 +1462,13 @@ async def update_work_item(wid: str, body: WorkItemPatch, request: Request):
                 new_one_off.record["skips"] = sorted(kept)
             if previous is not None:
                 # Frozen with the sandbox, so kept across a switch like steering.
-                new_materialized = dataclasses.replace(
-                    new_materialized,
-                    harness_egress=previous.harness_egress,
-                    repository_env_names=previous.repository_env_names,
+                new_materialized = entry.with_repinned_reach(
+                    dataclasses.replace(
+                        new_materialized,
+                        harness_egress=previous.harness_egress,
+                        repository_env_names=previous.repository_env_names,
+                    ),
+                    row["repo"],
                 )
             new_materialized = new_materialized.to_json()
         except ValueError as exc:
