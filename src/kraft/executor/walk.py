@@ -1271,6 +1271,26 @@ async def _resolve_conflict(
     return "needs_human"
 
 
+def _member_files(member: _builtins.RebaseConflict) -> list[str]:
+    """The files git left unmerged in member `member.member`, given from the
+    item's checkout (`<mount>/<path>`), as a conflict stop's facts name them."""
+    return [f"{member.member}/{p}" for p in member.paths]
+
+
+def _member_stopped(member: _builtins.RebaseConflict, node_id: str) -> str:
+    """A member's conflict stop's opening: the member, the node, its files."""
+    files = _member_files(member)
+    return f"a rebase conflict in workspace member {member.member} stopped node {node_id}" + (
+        f", in {_listed(files)}" if files else ""
+    )
+
+
+def _member_advice(rel: str, branch: str, base: str | None) -> str:
+    """What a person does about member `rel`'s conflict: rebase there, onto its own base."""
+    onto = f" onto origin/{base}" if base else ""
+    return f"Rebase {branch} in {rel}{onto}, resolve it and commit, then retry."
+
+
 def _member_note(member: _builtins.RebaseConflict, sub: Path, branch: str, base: str, tip) -> str:
     """What git said about member `member.member`'s conflict, and where the
     handler, launched in the root, has to work instead (Kraft-uf9ul)."""
@@ -1354,14 +1374,11 @@ async def _resolve_member_conflict(
     names the member; `base_ref` is the root's and stays. Any other end stops
     for a person, naming the member and its own base."""
     rel, branch = member.member, store.branch_for(row)
-    files = [f"{rel}/{p}" for p in member.paths]
-    stopped = f"a rebase conflict in workspace member {rel} stopped node {node.id}" + (
-        f", in {_listed(files)}" if files else ""
-    )
+    files = _member_files(member)
+    stopped = _member_stopped(member, node.id)
 
     def advice(base: str | None) -> str:
-        onto = f" onto origin/{base}" if base else ""
-        return f"Rebase {branch} in {rel}{onto}, resolve it and commit, then retry."
+        return _member_advice(rel, branch, base)
 
     async def stop(reason: str, kind=StopKind.CONFLICT, left: list[str] | None = None) -> str:
         # What the handler left unmerged in the member, when it left a rebase
@@ -3660,7 +3677,7 @@ async def _door_conflict(
     index: int,
     row,
     worktree,
-    conflict: str,
+    conflict: str | _builtins.RebaseConflict,
     carried: Steer,
     policy: _policy.Policy | None,
     launch: LaunchContext | None,
@@ -3682,7 +3699,15 @@ async def _door_conflict(
     then reruns, and the gate asks again. With no handler either way it stops for
     a human (`rebase-conflict-requires-explicit-handler`), and the steer goes
     back on the row for the attempt that follows -- one addressed to paused
-    agent tasks too, which is every steer a paused item takes (Ruling 183)."""
+    agent tasks too, which is every steer a paused item takes (Ruling 183).
+
+    A workspace member's conflict (a `RebaseConflict` naming its `member`, from
+    a retry's forced rebase, Kraft-ite53) goes to the same handler, briefed on
+    the member (`_resolve_member_conflict`); with none, the stop names the
+    member's files from the item's checkout and the member's own base."""
+    member = (
+        conflict if isinstance(conflict, _builtins.RebaseConflict) and conflict.member else None
+    )
     at = _door_node(nodes, index) if fallback else index
     borrowed = at is not None and at != index
     node = nodes[index if at is None else at]
@@ -3699,13 +3724,22 @@ async def _door_conflict(
         if carried:
             text = carried.take()
             await db.write(lambda c: store.set_steer(c, work_item_id, text))
-        unresolved = _conflicted_paths(worktree)
-        facts = {"resolved": [], "unresolved": unresolved} if unresolved is not None else None
         # On the node the person retried, a gate included, not one it borrowed.
         stopped = nodes[index].id
+        reason = str(conflict)
+        if member is not None:
+            unresolved = _member_files(member)
+            branch = store.branch_for(row)
+            reason = (
+                f"{_member_stopped(member, stopped)}: {member}. "
+                f"{_member_advice(member.member, branch, member.base)}"
+            )
+        else:
+            unresolved = _conflicted_paths(worktree)
+        facts = {"resolved": [], "unresolved": unresolved} if unresolved is not None else None
         await db.write(
             lambda c: store.mark_needs_human(
-                c, work_item_id, stopped, conflict, kind=StopKind.CONFLICT, facts=facts
+                c, work_item_id, stopped, reason, kind=StopKind.CONFLICT, facts=facts
             )
         )
         return "needs_human"
@@ -3718,12 +3752,13 @@ async def _door_conflict(
         row,
         worktree,
         [],
-        conflict,
+        str(conflict),
         steer=None if withheld else carried,
         launch=launch,
         budget=budget,
         round=0,
         loop_severities=policy.loop_severities if policy else _policy.DEFAULT_LOOP_SEVERITIES,
+        member=member,
     )
     if result != CONFLICT_RESOLVED:
         if withheld and carried:
@@ -3861,7 +3896,7 @@ async def run_once(
     steer_source: str = "human",
     steer_to: dict[str, str] | None = None,
     launch: LaunchContext | None = None,
-    conflict: str | None = None,
+    conflict: str | _builtins.RebaseConflict | None = None,
     conflict_fallback: bool = False,
     by_person: bool = True,
 ) -> str:
@@ -4464,7 +4499,7 @@ async def run(
     steer_to: dict[str, str] | None = None,
     launch: LaunchContext | None = None,
     on_approve: OnApprove | None = None,
-    conflict: str | None = None,
+    conflict: str | _builtins.RebaseConflict | None = None,
     conflict_fallback: bool = False,
     by_person: bool = True,
 ) -> str:

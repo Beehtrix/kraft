@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from kraft import events, store
 from kraft import policy as _policy
+from kraft.builtins import RebaseConflict
 from kraft.executor import walk
 from kraft.executor.context import LaunchContext, OnApprove
 from kraft.templates.forks import ChainPath
@@ -27,7 +28,7 @@ async def retry(
     policy: _policy.Policy | None = None,
     launch: LaunchContext | None = None,
     on_approve: OnApprove | None = None,
-    conflict: str | None = None,
+    conflict: str | RebaseConflict | None = None,
 ) -> str:
     """Rerun `target` and everything after it on a new run fork; `None`
     restarts the work item from its first node

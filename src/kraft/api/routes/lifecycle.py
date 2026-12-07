@@ -6,6 +6,7 @@ import logging
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -1809,7 +1810,9 @@ async def refresh_base(
     that landed between the claim and here is not a reason to rebase. An
     in-place item goes through `inplace.rebase`, which waits a stop out
     rather than kill git in the person's checkout. `force` rebases a branch
-    already pushed too (`refresh_worktree_base`'s own `force`).
+    already pushed too (`refresh_worktree_base`'s own `force`), and a
+    workspace item's changed members first, onto their own bases, under the
+    same task and cap (`builtins.rebase_with_members`, Kraft-ite53).
 
     None, and nothing rebased, for a slice's child and for a parent whose group
     is unjoined: their base never moves, since the fork commit is what the
@@ -1835,22 +1838,34 @@ async def refresh_base(
     # approved stays the approved one, rebased (`reviewed_head.repin`).
     folder = inplace.item_folder(st.run_dirs, row)
     before = reviewed_head.tips(st.db, wid, row, folder)
+    deadline = None if timeout is None else time.monotonic() + timeout
+
+    def remaining() -> float | None:
+        return None if deadline is None else max(0.0, deadline - time.monotonic())
+
+    # A forced rebase takes the move the retried node's own would have made:
+    # a member's is held for it as the root's is (`retry_work_item`), so its
+    # walk still restarts the span its `on_base_changed` names.
+    hold_for = node_id if force and node_id and walk.restarts_on_base_change(row, node_id) else None
     # No await between this read and the spawn: a stop from here on finds the task.
     active()
-    rebasing = (
-        inplace.rebase(st.run_dirs, row, base=base, force=force, timeout=timeout)
-        if inplace.is_in_place(row)
-        else builtins_mod.refresh_worktree_base(
-            st.run_dirs.worktrees / wid,
-            repo,
-            store.branch_for(row),
-            base=base,
-            force=force,
-            timeout=timeout,
-        )
+    # Forced, a workspace item's members go first, as before its draft opens
+    # (`builtins.mr_rebase`): a member's conflict names the member (Kraft-ite53).
+    rebasing = builtins_mod.rebase_with_members(
+        st.db,
+        st.run_dirs,
+        row,
+        folder,
+        repo,
+        store.branch_for(row),
+        base=base,
+        remaining=remaining,
+        members=force,
+        force=force,
+        hold_for=hold_for,
     )
     try:
-        moved = await deps.run_stoppable(request.app, wid, rebasing, stopped=stopped)
+        _, moved = await deps.run_stoppable(request.app, wid, rebasing, stopped=stopped)
     except inplace.AutostashClash:
         # Even over a stop: the person's edits are in a stash only this names.
         raise
@@ -2290,8 +2305,9 @@ async def _retry(wid: str, body: Retry, request: Request):
         except builtins_mod.RebaseConflict as exc:
             # The retry still forks; the walk hands the conflict to the
             # starting node's `on_conflict` handler, or stops for a human
-            # (Kraft-e7anb).
-            new_base, conflict = None, str(exc)
+            # (Kraft-e7anb). A member's travels whole, so the handler is
+            # briefed on the member and checked there (Kraft-ite53).
+            new_base, conflict = None, exc if exc.member else str(exc)
         except (inplace.AutostashClash, inplace.CheckoutRefused) as exc:
             await inplace.stop_refused(st.db, wid, node_id, exc)
             return deps.work_item_answer(st, wid)

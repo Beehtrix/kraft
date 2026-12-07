@@ -343,6 +343,8 @@ def _sliced_chain(repo):
         ("conflict", "mark_ready", False, None, False, None),
         ("conflict", "after", False, None, False, "sliced"),
         ("conflict", "merge_request_feedback", False, None, False, "no-resolver"),
+        ("conflict", "merge_request_feedback", False, "member", False, None),
+        ("conflict", "local_review", False, "member", False, None),
     ],
     ids=[
         "a-conflict-stop",
@@ -354,6 +356,8 @@ def _sliced_chain(repo):
         "past-the-final-review",
         "at-a-gate-after-a-slice-group",
         "with-no-library-resolver",
+        "a-members-conflict",
+        "a-members-conflict-at-a-gate",
     ],
 )
 def test_a_retry_of_a_conflict_stop_rebases_the_pushed_branch(
@@ -367,14 +371,25 @@ def test_a_retry_of_a_conflict_stop_rebases_the_pushed_branch(
     changed, not at a gate after a slice group, and not with no resolver to
     lend. A forced rebase that moves the base cleanly is held for the retried
     node, whose walk then restarts its `on_base_changed` span as its own
-    rebase would have; a gate has none, so nothing is held for it."""
+    rebase would have; a gate has none, so nothing is held for it.
+
+    Kraft-ite53: forced, a workspace item's members are rebased first, their
+    moves held for the node as the root's are, and a member's conflict rides
+    into the walk whole, naming the member, before the root is touched; an
+    unforced retry leaves them alone."""
     from dataclasses import replace
 
     import kraft.builtins as builtins_mod
     from kraft import inplace
     from kraft.api import deps
 
+    member = builtins_mod.RebaseConflict(
+        "member conflict", ("calc.py",), member="repos/pkg", base="develop"
+    )
+    members, roots = [], []
+
     async def refresh(*args, force=False, **kwargs):
+        roots.append(force)
         # A pushed branch: only a forced rebase gets as far as the base.
         if not force:
             return None
@@ -382,7 +397,14 @@ def test_a_retry_of_a_conflict_stop_rebases_the_pushed_branch(
             return _MOVED
         raise builtins_mod.RebaseConflict("rebase failed for x")
 
+    async def rebase_members(*args, force=False, hold_for=None, **kwargs):
+        members.append({"force": force, "hold_for": hold_for})
+        if outcome == "member":
+            raise member
+        return []
+
     monkeypatch.setattr(builtins_mod, "refresh_worktree_base", refresh)
+    monkeypatch.setattr(builtins_mod, "_rebase_members", rebase_members)
     monkeypatch.setattr(inplace, "rebase", refresh)
     if setup == "no-resolver":
         launch = deps.launch
@@ -401,7 +423,13 @@ def test_a_retry_of_a_conflict_stop_rebases_the_pushed_branch(
 
     assert client.post(f"/api/work-items/{wid}/retry", json={}).status_code == 200
     _wait_for(lambda: "conflict" in walked)
-    assert walked["conflict"] == ("rebase failed for x" if outcome == "conflict" else None)
+    if outcome == "member":
+        assert walked["conflict"] is member and roots == []
+    else:
+        assert walked["conflict"] == ("rebase failed for x" if outcome == "conflict" else None)
+    restarts = node_id == "merge_request_feedback"
+    forced = {"force": True, "hold_for": node_id if restarts else None}
+    assert members == ([forced] if outcome else [])
     [_fork], row = _forks(client, wid)
     assert row["base_ref"] == (_MOVED if outcome == "moved" else None)
     holds = [
