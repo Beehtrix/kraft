@@ -19,7 +19,8 @@ FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 @pytest.mark.e2e("opencode")
 def test_opencode_conforms_to_its_entry():
     h = conformance.load_entry(None, str(FIXTURES / "opencode-acp.yaml"))
-    got = asyncio.run(conformance.run(h, timeout_s=300))
+    # OPENCODE_CONFIG: the model the nightly job sets (acp-nightly.yml); unset, OpenCode's default
+    got = asyncio.run(conformance.run(h, timeout_s=300, env_passthrough=["OPENCODE_CONFIG"]))
     assert got.ok, json.dumps({"problems": got.problems, "mismatches": got.mismatches})
     assert got.tokens_reported and got.cost_reported
 

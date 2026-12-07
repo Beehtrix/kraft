@@ -42,3 +42,5 @@ verification runs it.
 | `codeql` | GitHub's static analysis | nothing to run |
 
 Branch protection requires `test` alongside the kraft-lite checks, `removals declared` and `release impact declared`. Once the ruleset names only those, the supported Python range and the job list change without editing repo settings.
+
+One job runs outside pull requests: `e2e (real ACP agents)`, in `acp-nightly.yml`, runs the ACP e2e tests against real OpenCode and Claude Code once a day. [The testing guide](testing.md) says what it needs and how to run it by hand.

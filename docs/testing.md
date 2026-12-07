@@ -33,6 +33,14 @@ something. This is normative for `tests/` and `frontend/src/**/*.test.*`;
   `KRAFT_SMOKE_MODELS=1`, or with no credential set; `just smoke-models`
   itself still fails without one.
 
+The ACP e2e tests in `tests/acp/` (OpenCode over `opencode acp`, Claude Code
+through `claude-agent-acp`) run in their own nightly job,
+`.github/workflows/acp-nightly.yml`, never on a pull request. It installs
+the agent versions the fixtures were measured against, points both at Claude
+Haiku 4.5, and sets `KRAFT_E2E_REQUIRE` so a missing agent fails it. It needs
+the repository secret `ACP_E2E_ANTHROPIC_API_KEY`, and fails naming it when
+the secret is empty. Run it by hand with `gh workflow run acp-nightly.yml`.
+
 A test that wants to run the same behaviour against both tiers takes one
 parametrized fixture instead of two test bodies. `support.fake_beads` does
 this for beads:

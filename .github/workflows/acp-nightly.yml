@@ -1,0 +1,107 @@
+name: acp nightly
+
+# The ACP e2e tests (tests/acp/*_e2e.py) against real agents: OpenCode over
+# `opencode acp`, and Claude Code through the `claude-agent-acp` bridge. They
+# spend tokens, so they run once a day and by hand, never on a pull request: a
+# red run means an agent at the pinned version no longer does what Kraft
+# assumes. No `pull_request` trigger, so a fork never reaches the secret.
+#
+# Needs the repository secret ACP_E2E_ANTHROPIC_API_KEY. Run it by hand with
+# `gh workflow run acp-nightly.yml`.
+on:
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acp-nightly
+  cancel-in-progress: false
+
+env:
+  BD_VERSION: "1.2.2"
+  UV_PYTHON: "3.14"
+  # The versions fixtures/opencode-acp.yaml and fixtures/claude-acp.yaml were
+  # measured against. Bump them here, and the entries' comments with them.
+  OPENCODE_VERSION: "2.2.5"
+  CLAUDE_AGENT_ACP_VERSION: "0.101.0"
+  CLAUDE_CODE_VERSION: "2.1.281"
+
+jobs:
+  acp-e2e:
+    name: e2e (real ACP agents)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ACP_E2E_ANTHROPIC_API_KEY }}
+    steps:
+      - name: the secret is set
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::the repository secret ACP_E2E_ANTHROPIC_API_KEY is empty or missing: add it under Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: install bd
+        # The Claude tests name `bd`: the operator's own Claude hooks may call it.
+        # As the e2e-cli job in test.yml installs it.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$(uname -m)" in aarch64|arm64) BD_ARCH=arm64 ;; *) BD_ARCH=amd64 ;; esac
+          asset=$(curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/gastownhall/beads/releases/tags/v${BD_VERSION}" |
+            jq -r --arg n "beads_${BD_VERSION}_linux_${BD_ARCH}.tar.gz" '.assets[] | select(.name == $n) | .url')
+          test -n "$asset" || { echo "no beads asset for v${BD_VERSION} linux ${BD_ARCH}"; exit 1; }
+          curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/octet-stream" -o "$RUNNER_TEMP/bd.tar.gz" "$asset"
+          sudo tar -xzf "$RUNNER_TEMP/bd.tar.gz" -C /usr/local/bin bd
+          git config --global user.email ci@kraft.invalid
+          git config --global user.name "Kraft CI"
+          bd version
+      - name: install the agents
+        # OpenCode 2.x is npm's `@opencode/cli`; `opencode-ai` is still 1.x.
+        run: |
+          npm install -g "@opencode/cli@${OPENCODE_VERSION}" \
+            "@agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION}" \
+            "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+          opencode --version
+          claude --version
+          command -v claude-agent-acp
+      - name: point OpenCode at Claude Haiku
+        # A file, not OPENCODE_CONFIG_CONTENT: the tests set that one for the
+        # permission switch, and OpenCode layers the two. The suite gives each
+        # test an empty HOME, so ~/.config/opencode would not be read. Never
+        # OpenCode Zen's free model: it answers 429 from cloud runners.
+        run: |
+          cat > "$RUNNER_TEMP/opencode.json" <<'EOF'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "model": "anthropic/claude-haiku-4-5",
+            "provider": { "anthropic": { "options": { "apiKey": "{env:ANTHROPIC_API_KEY}" } } }
+          }
+          EOF
+          echo "OPENCODE_CONFIG=$RUNNER_TEMP/opencode.json" >> "$GITHUB_ENV"
+      - run: uv sync --frozen
+      # The Claude tests pass `haiku` themselves. The docker one has its own
+      # place in test.yml's e2e-cli job.
+      - run: >
+          uv run pytest -m e2e tests/acp --ignore=tests/acp/test_client_sandbox_e2e.py
+          -n logical --durations=25 -rs --junitxml=acp-junit.xml
+        env:
+          KRAFT_E2E: "1"
+          KRAFT_E2E_REQUIRE: opencode,claude,claude-agent-acp,bd
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acp-e2e-reports
+          path: acp-junit.xml
