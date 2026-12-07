@@ -175,6 +175,12 @@ _Added in next_
 
 A retry first rebases the item onto its base branch. Once the draft merge request is open, it does so only when a rebase conflict stopped the item and the conflict could go to `resolve_rebase_conflict` as below, and the next push rewrites the merge request's branch. If that rebase is clean, the node's `on_base_changed` span still runs again.
 
+On a workspace item, that rebase does each changed member repository first,
+onto the member's own base branch, and points the root at it, as before the
+draft opens. A member's conflict goes to the agent as a member's: see
+[Builtin task keys](#builtin-task-keys). Any other retry, and a resume, leaves a
+pushed member as it is.
+
 When that rebase conflicts and the node the retry starts at has no `on_conflict` of its own, Kraft hands the conflict to `resolve_rebase_conflict`: your library's, else `kraft-default`'s. A retry is you choosing to go on, so the conflict doesn't stop for you first.
 
 The same goes for a conflict that node's own tasks hit as the retry runs it: `draft_merge_request` rebasing a pushed branch after a gate rejection, or a CI wait rebasing it.
@@ -316,12 +322,14 @@ branch too, so the gate and CI see the work on top of what landed meanwhile.
 A workspace item's changed member repositories are rebased the same way, each
 onto its own base branch, and the root is pointed at them.
 
-When a member's rebase conflicts, here or when an `mr.ci` or `mr.merge` task
-rebases the member's branch onto its base, the node's `on_conflict`, or the
-resolver a retry lends, takes it as it would the root's. The agent is told the
-member's folder, the branch there and the member's own base, and Kraft believes
-it only when the member then holds a finished rebase onto that base, on the
-item's branch, with every commit the item had there.
+When a member's rebase conflicts, here, when an `mr.ci` or `mr.merge` task
+rebases the member's branch onto its base, or when a retry rebases a pushed
+member after a conflict stop, the node's `on_conflict`, or the resolver a retry
+lends, takes it as it would the root's, at a gate the node before it.
+
+The agent is told the member's folder, the branch there and the member's own
+base, and Kraft believes it only when the member then holds a finished rebase
+onto that base, on the item's branch, with every commit the item had there.
 
 Kraft then commits the root pointing at the member's rebased head and restarts
 the node or its span, which pushes the member's rebased branch again. Otherwise

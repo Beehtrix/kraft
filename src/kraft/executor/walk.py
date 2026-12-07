@@ -3917,6 +3917,8 @@ async def run_once(
     before the walk (`/retry`, `/resume`). It goes to the starting node's
     `on_base_changed.on_conflict` handler exactly as a task's conflict would
     inside the walk, and stops for a human only when there is none (Kraft-e7anb).
+    A workspace member's comes as its `RebaseConflict`, naming the member, and
+    goes to that handler briefed on the member (Kraft-ite53).
     `conflict_fallback` (a retry's) lets a node with none take the library's
     resolver instead (`_door_conflict`). `by_person` is whether a person asked
     for the door: only then does the restart a resolved conflict makes give
