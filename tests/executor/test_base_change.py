@@ -450,6 +450,13 @@ _DROPS = {"reset-to-the-base": _ITEMS, "a-commit-dropped": _ITEMS[1:]}
         # Kraft-0w6hn: on the base, on the branch, but the item's work gone.
         ("done", "reset-to-the-base", _LOST, "conflict", {"resolved": [], "unresolved": []}),
         ("done", "a-commit-dropped", _LOST, "conflict", {"resolved": [], "unresolved": []}),
+        (
+            "done",
+            "reset-to-the-base-in-place",
+            _LOST,
+            "conflict",
+            {"resolved": [], "unresolved": []},
+        ),
     ],
     ids=[
         "did-not-rebase",
@@ -461,6 +468,7 @@ _DROPS = {"reset-to-the-base": _ITEMS, "a-commit-dropped": _ITEMS[1:]}
         "in-place-rebase-left-paused",
         "the-branch-reset-to-its-base",
         "an-item-commit-dropped",
+        "in-place-branch-reset-to-its-base",
     ],
 )
 async def test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human(
@@ -482,9 +490,16 @@ async def test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human(
     if leaves == "one-file-staged":
         _unmerge(it.worktree, "file_a.txt", "ours a", "theirs a")
         _unmerge(it.worktree, "file_b.txt", "ours b", "theirs b")
+    # In place the item's branch is in the person's checkout, and the walk
+    # takes it onto that branch before the handler.
+    folder = it.repo if in_place else it.worktree
+    if in_place and leaves in _DROPS:
+        git(folder, "checkout", "-q", store.branch_for(it.row()))
     for n, subject in enumerate(_ITEMS if leaves in _DROPS else []):
-        write(it.worktree, f"item_{n}.txt", f"{subject}\n")
-        commit_all(it.worktree, subject)
+        write(folder, f"item_{n}.txt", f"{subject}\n")
+        commit_all(folder, subject)
+    if in_place and leaves in _DROPS:
+        git(folder, "checkout", "-q", "main")
     script.plan = {"sync": ["conflict"], "resolve": [ending]}
     landed = []
 
@@ -505,9 +520,9 @@ async def test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human(
         elif leaves == "head-detached-on-the-base":
             git(it.worktree, "checkout", "-q", "--detach", landed[0])
         elif leaves in _DROPS:
-            git(it.worktree, "rebase", "-q", landed[0])
+            git(folder, "rebase", "-q", landed[0])
             dropped = len(_DROPS[leaves])
-            git(it.worktree, "reset", "-q", "--hard", f"HEAD~{dropped}")
+            git(folder, "reset", "-q", "--hard", f"HEAD~{dropped}")
         else:
             git(it.worktree, "rebase", "-q", landed[0])
             gitdir = git(it.worktree, "rev-parse", "--absolute-git-dir").strip()

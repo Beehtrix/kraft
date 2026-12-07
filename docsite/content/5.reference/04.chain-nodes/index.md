@@ -167,7 +167,7 @@ overrides:
             extends: kraft-default:resolve_rebase_conflict
 ```
 
-If the agent reports `failed`, or aborts the rebase, the item stops with a `conflict` stop and git's rebase output in its reason. It stops the same way when the agent reports success with the rebase still under way, or with the worktree off the item's branch. A `needs_context` answer stops it with the agent's question.
+If the agent reports `failed`, or aborts the rebase, the item stops with a `conflict` stop and git's rebase output in its reason. It stops the same way when the agent reports success with the rebase still under way, with the worktree off the item's branch, or without a commit the item's branch had before the agent ran, and the reason names the commits it lost. A `needs_context` answer stops it with the agent's question.
 
 ### When a retry hits a conflict
 
