@@ -163,6 +163,10 @@ def reject_target(nodes: Sequence[ResolvedNode], gate_index: int, requested: str
     return index
 
 
+class GateNotPending(Exception):
+    """A rejection found its gate closed by the time it came to write."""
+
+
 async def apply_rejection(
     db,
     policy,
@@ -174,6 +178,7 @@ async def apply_rejection(
     node: str | None = None,
     by: str = "human",
     verdict: str | None = None,
+    while_pending: bool = False,
 ) -> int | str | None:
     """Record a gate rejection and return the node index the chain re-enters at,
     or None when the reject loop's cap breached and the item is now parked, or
@@ -188,47 +193,64 @@ async def apply_rejection(
     `reject_target` runs before any write, so a bad target leaves the gate
     pending and the events table untouched -- the property `kraft.api` held when
     this logic lived there.
+
+    The count, the rejection and a cap's stop are one write. `while_pending`
+    (the person's door) re-checks in it that `gate` still waits, and raises
+    `GateNotPending`, writing nothing, when a retry that claimed the item since
+    the door's check closed it: the rejection would land over the retry's
+    re-run and count against its cap.
     """
     gate_index = gate_node_index(nodes, gate)
     target = reject_target(nodes, gate_index, node)
     key = reject_loop_key(gate)
     cap = _policy.resolve_cap(policy, key)
-    count, started_at, cap = await db.write(
-        lambda c, cap=cap: store.bump_counter(c, work_item_id, key, cap)
-    )
-    replan = _policy.check(count=count, started_at=started_at, cap=cap, now=_now()) == "ok"
     target_id = nodes[target].id
     # The fix loops the re-run measures again start over, in the write that
     # records the rejection (`store.reject_gate`).
     span = [
         n.id for n in nodes[target:gate_index] if isinstance(n.node, ExecNode) and n.node.fix_loop
     ]
-    holder = await db.write(
-        lambda c: store.reject_gate(
-            c,
-            work_item_id,
-            gate,
-            note,
-            reopen=replan,
-            node=target_id,
-            by=by,
-            verdict=verdict,
-            rerun=span,
-        )
-    )
-    if replan:
-        return holder or target
-    await db.write(
-        lambda c: store.mark_needs_human(
+
+    def counted(c):
+        if while_pending and store.gate_waiting(c, work_item_id) != gate:
+            raise GateNotPending(gate)
+        count, started_at, capped = store.bump_counter(c, work_item_id, key, cap)
+        ok = _policy.check(count=count, started_at=started_at, cap=capped, now=_now()) == "ok"
+        return count, capped, ok
+
+    def settled(c, count, capped, replan, holder):
+        if replan:
+            return holder or target
+        store.mark_needs_human(
             c,
             work_item_id,
             nodes[gate_index].id,
             f"{key} exhausted after {count - 1} rejection(s)",
-            {"cycles": count - 1, "attempts": cap.attempts},
+            {"cycles": count - 1, "attempts": capped.attempts},
             kind=StopKind.CAP,
         )
+        return None
+
+    # One write, `counted` first (arguments run left to right). The claim stays
+    # in this body rather than a nested def, so `dev/check_claim_handoff.py`
+    # reads it as delegated to the callers' brackets.
+    return await db.write(
+        lambda c: settled(
+            c,
+            *(n := counted(c)),
+            store.reject_gate(
+                c,
+                work_item_id,
+                gate,
+                note,
+                reopen=n[2],
+                node=target_id,
+                by=by,
+                verdict=verdict,
+                rerun=span,
+            ),
+        )
     )
-    return None
 
 
 async def bounce_on_feedback(

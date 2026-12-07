@@ -903,8 +903,16 @@ origin: src/kraft/api/routes/lifecycle.py §_claim_closing_the_gate
 
 IF a retry closes the gate between a person's approval being checked and being
 written, THEN the system SHALL refuse the approval and SHALL NOT record it.
-enforced-by: tests/api/test_gates.py::test_an_approve_a_retry_overtook_is_refused
+enforced-by: tests/api/test_gates.py::test_a_decision_a_retry_overtook_is_refused[approve]
 origin: src/kraft/api/routes/gates.py §approve_gate
+
+## REQ a-rejection-a-retry-overtook-is-refused
+
+IF a retry closes the gate between a person's rejection being checked and being
+written, THEN the system SHALL refuse the rejection, SHALL NOT record it, and
+SHALL NOT count it against the gate's reject loop.
+enforced-by: tests/api/test_gates.py::test_a_decision_a_retry_overtook_is_refused[reject]
+origin: src/kraft/executor/gates.py §apply_rejection
 
 ## REQ retry-overrides-are-policy-bounded
 

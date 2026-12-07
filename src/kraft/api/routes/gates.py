@@ -514,12 +514,14 @@ async def reject_gate(wid: str, gate: str, body: GateReject, request: Request):
     # walk behind it". The approve half was bracketed a round before this one; the
     # f-string SQL in `store.reject_gate` is why `dev/check_claim_handoff.py`
     # could not see this half until its derivation learned to read a `JoinedStr`.
+    overtaken = False
     async with stops.claimed_or_stopped(
         st.db,
         wid,
         row["current_node_id"],
         reason="gate rejection reopened the gate but could not start a walk",
-        handed_off=lambda: deps.task_is_live(request.app, wid),
+        # A refused rejection claimed nothing: the retry that closed the gate owns the item.
+        handed_off=lambda: overtaken or deps.task_is_live(request.app, wid),
     ):
         try:
             target = await executor.apply_rejection(
@@ -534,7 +536,12 @@ async def reject_gate(wid: str, gate: str, body: GateReject, request: Request):
                 # A person only ever rejects; `fixed` is a gate-reviewer verdict and
                 # has no door here (Kraft-s7c04.16).
                 verdict="reject",
+                # Again, in the write: see approve_gate's.
+                while_pending=True,
             )
+        except executor.GateNotPending:
+            overtaken = True
+            raise HTTPException(409, f"gate {gate!r} is not pending") from None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         if target is None:

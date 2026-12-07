@@ -64,25 +64,19 @@ def _two_concurrent_rejects(client, repo):
 
 
 def test_two_concurrent_rejects_produce_one_walk_and_one_409(client, repo):
-    """A pending gate has no status to claim, so `spawn`'s own refusal is
-    what stands between two concurrent rejects and two walks re-running the
-    same node, as it does for approve."""
+    """Both pass the door's check; the first to write closes the gate, so the
+    other's write finds it closed and refuses, and one walk re-runs the node."""
     _wid, (a, b), events = _two_concurrent_rejects(client, repo)
 
     refused = b if a.status_code == 200 else a
     assert sorted([a.status_code, b.status_code]) == [200, 409], (a.text, b.text)
-    assert refused.json()["detail"] == "a walk is already running for this work item"
+    assert refused.json()["detail"] == "gate 'spec_approval' is not pending"
     spec_runs = [
         e for e in events if e["type"] == "node_started" and e["payload"]["node_id"] == "spec"
     ]
     assert len(spec_runs) == 2  # the first run, then one re-run
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the refused reject has already called `store.reject_gate` before `spawn` "
-    "refuses it: a second `gate_rejected` and a second reject-loop attempt are recorded",
-)
 def test_the_refused_concurrent_reject_records_nothing(client, repo):
     wid, _responses, events = _two_concurrent_rejects(client, repo)
 
