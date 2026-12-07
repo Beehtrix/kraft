@@ -689,7 +689,6 @@ async def _rebase_conflict_away(
         )
     # A workspace member's failure is named as the member's (Kraft-4rz3o), its
     # files given from the item's checkout; the root's and a single repo's are not.
-    mount = mount if moved is not None else None
     at = f"{mount}/" if mount else ""
 
     def named(paths) -> str:

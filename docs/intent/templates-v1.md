@@ -1709,7 +1709,7 @@ pipeline's line for the cause; a rebase that failed with no file named SHALL
 say it could not rebase, with no facts, not that it conflicted. A workspace
 member's files SHALL be named from the item's checkout (`<member>/<path>`), and
 the reason SHALL say to rebase in that member onto its own base.
-enforced-by: tests/executor/test_walk_forge_cause.py::test_an_in_process_blind_failure_opens_no_fix_cycle_of_its_own[a-rebase-conflict-in-the-ci-wait], tests/executor/test_walk_forge_cause.py::test_an_in_process_blind_failure_opens_no_fix_cycle_of_its_own[a-ci-wait-rebase-that-rebased-nothing], tests/executor/test_walk_forge_member_conflict.py::test_a_members_conflict_at_a_forge_tasks_rebase_goes_to_the_nodes_handler[no-handler]
+enforced-by: tests/executor/test_walk_forge_cause.py::test_an_in_process_blind_failure_opens_no_fix_cycle_of_its_own[a-rebase-conflict-in-the-ci-wait], tests/executor/test_walk_forge_cause.py::test_an_in_process_blind_failure_opens_no_fix_cycle_of_its_own[a-ci-wait-rebase-that-rebased-nothing], tests/executor/test_walk_forge_member_conflict.py::test_a_members_conflict_at_a_forge_tasks_rebase_goes_to_the_nodes_handler[no-handler], tests/executor/test_walk_forge_member_conflict.py::test_a_members_conflict_at_a_forge_tasks_rebase_goes_to_the_nodes_handler[no-handler-nothing-rebased]
 origin: src/kraft/executor/walk.py §walk_node -- Kraft-eamnc: the stop named a pipeline line and a reinstall for a merge conflict.
 
 ## REQ resolved-conflict-restarts-from-base-change-target

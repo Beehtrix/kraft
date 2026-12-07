@@ -37,6 +37,8 @@ _LOOP = {"fix_loop": {"tasks": [{"id": "fix", "kind": "subprocess", "command": "
         ("mr.merge", _with_handler(), "fails", _BOTH),
         # No handler declared: the conflict stop names the member's files.
         ("mr.ci", _LOOP, None, _BOTH),
+        # A forced rebase that did not run in the member: no files, the member still named.
+        ("mr.ci", _LOOP, None, "nothing-rebased"),
     ],
     ids=[
         "the-ci-wait",
@@ -44,6 +46,7 @@ _LOOP = {"fix_loop": {"tasks": [{"id": "fix", "kind": "subprocess", "command": "
         "the-ci-wait-handler-fails",
         "the-merge-handler-fails",
         "no-handler",
+        "no-handler-nothing-rebased",
     ],
 )
 async def test_a_members_conflict_at_a_forge_tasks_rebase_goes_to_the_nodes_handler(
@@ -60,6 +63,12 @@ async def test_a_members_conflict_at_a_forge_tasks_rebase_goes_to_the_nodes_hand
     fake.heads = []
     await fake.open_mr(repo=member, branch=branch, base="develop", title="t", body="b")
     monkeypatch.setattr(forge.run, "resolve", lambda name: fake)
+    if stop == "nothing-rebased":
+
+        async def rebased_nothing(*_, **__):
+            return None
+
+        monkeypatch.setattr(forge.run._builtins, "mr_rebase_forced", rebased_nothing)
 
     async def resolve(_row):
         _IN_THE_MEMBER[handler][0](it, member)
@@ -100,7 +109,8 @@ async def test_a_members_conflict_at_a_forge_tasks_rebase_goes_to_the_nodes_hand
         return
     assert not it.events("rebase_conflict_resolved")
     payload = it.events("work_item_needs_human")[-1]["payload"]
-    assert "repos/pkg/calc.py" in payload["reason"]
+    named = stop != "nothing-rebased"
+    assert ("repos/pkg/calc.py" in payload["reason"]) is named
     assert "repos/pkg onto origin/develop" in payload["reason"]
-    assert payload["facts"] == stop
+    assert payload.get("facts") == (stop if named else None)
     assert it.row()["stop_kind"] == "conflict"
