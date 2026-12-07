@@ -44,6 +44,33 @@ def test_the_opencode_entry_asks_through_its_config_env():
 
 
 @pytest.mark.parametrize(
+    ("limits", "refused"),
+    [
+        ({}, False),
+        ({"deny_tools": ["Bash"]}, True),
+        ({"allowed_tools": ["Read", "Write", "Edit", "Bash"]}, True),
+    ],
+    ids=["no-limit", "deny-list", "allowlist"],
+)
+def test_the_pi_entry_never_asks_so_any_tool_policy_refuses(limits, refused):
+    h = load("pi-acp")
+    assert (h.kind, h.command, h.acp.asks_everything, h.acp.reports) == (
+        "acp",
+        ("pi-acp",),
+        None,
+        frozenset(),
+    )
+    # pi-acp names no tool, only a kind, and pi's write and edit share `edit`
+    assert h.tool_names["edit"] == ("Write", "Edit")
+    got = launch.tool_limit_refusal(
+        h, **{"allowed_tools": None, "deny_tools": (), "permission_mode": None, **limits}
+    )
+    assert (got is not None) is refused
+    if refused:
+        assert "declares no `asks_everything`" in got
+
+
+@pytest.mark.parametrize(
     ("limits", "reason"),
     [
         ({"allowed_tools": ["Write", "Bash"]}, "runs Read without asking"),
