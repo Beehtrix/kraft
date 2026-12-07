@@ -35,6 +35,7 @@ from kraft.acp import entry as acp_entry
 from kraft.acp.entry import AcpEntry, AsksEverythingInput, OptionInput
 from kraft.paths import default_harnesses_dir
 from kraft.policy import DEFAULT_SENTINEL, SandboxCredential, host_pattern
+from kraft.takeover_lookup import LOOKUPS
 from kraft.yamlload import safe_load
 
 #: Harnesses that ship with Kraft. Read from the package, never from
@@ -158,6 +159,12 @@ class Interactive:
     #: A glob, `{value}` the minted id, `~` expanded: the file that proves the
     #: session was written, because a person may quit before any turn.
     session_file: str | None = None
+    #: False for an agent that can't fork a session: the takeover then continues
+    #: the worker's own session in place, and the person's turns stay in it.
+    fork: bool = True
+    #: The `takeover_lookup.LOOKUPS` key that finds the session the person used.
+    #: `session_file` alone resolves to `glob`. None when `fork` is false.
+    lookup: str | None = None
 
 
 @dataclass(frozen=True)
@@ -617,6 +624,8 @@ class InteractiveInput(BaseModel):
     resume: CapabilityInput | None = None
     session_id: CapabilityInput | None = None
     session_file: StrictStr | None = None
+    fork: StrictBool = True
+    lookup: StrictStr | None = None
 
 
 class HarnessInput(BaseModel):
@@ -801,12 +810,31 @@ def _interactive(raw: InteractiveInput | None, where: str) -> Interactive | None
         if not cap.via and not cap.cli:
             raise HarnessError(f"{where}: interactive {name!r} needs a 'cli' binding")
         caps[name] = Capability(name=name, argv=tuple(cap.cli), via=cap.via)
+    if raw.lookup is not None and raw.lookup not in LOOKUPS:
+        raise HarnessError(
+            f"{where}: interactive lookup {raw.lookup!r} is not one of {sorted(LOOKUPS)}"
+        )
+    if raw.lookup == "glob" and not raw.session_file:
+        raise HarnessError(f"{where}: interactive lookup 'glob' needs 'session_file'")
+    if not raw.fork and (raw.lookup or raw.session_file):
+        raise HarnessError(
+            f"{where}: interactive 'fork: false' continues the worker's own session, "
+            "so it takes neither 'lookup' nor 'session_file'"
+        )
+    lookup = raw.lookup or ("glob" if raw.session_file else None)
+    if raw.fork and lookup is None:
+        raise HarnessError(
+            f"{where}: interactive needs 'lookup' or 'session_file' to find the forked "
+            "session, or 'fork: false'"
+        )
     return Interactive(
         command=tuple(raw.command),
         command_resume=tuple(raw.command_resume),
         resume=caps["resume"],
         session_id=caps["session_id"],
         session_file=raw.session_file,
+        fork=raw.fork,
+        lookup=lookup,
     )
 
 

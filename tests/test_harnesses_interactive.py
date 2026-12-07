@@ -68,6 +68,27 @@ _MINI = {
         pytest.param(
             {"command": ["x"], "resume": {}}, "needs a 'cli' binding", id="binding-is-required"
         ),
+        pytest.param(
+            {"command": ["x"], "fork": False, "lookup": "glob", "session_file": "~/s/{value}"},
+            "'fork: false'",
+            id="no-fork-takes-no-lookup",
+        ),
+        pytest.param(
+            {"command": ["x"], "fork": False, "session_file": "~/s/{value}"},
+            "'fork: false'",
+            id="no-fork-takes-no-session-file",
+        ),
+        pytest.param(
+            {"command": ["x"]}, "needs 'lookup' or 'session_file'", id="a-fork-needs-a-lookup"
+        ),
+        pytest.param(
+            {"command": ["x"], "lookup": "nope"}, "lookup 'nope' is not one of", id="unknown-lookup"
+        ),
+        pytest.param(
+            {"command": ["x"], "lookup": "glob"},
+            "lookup 'glob' needs 'session_file'",
+            id="glob-needs-its-pattern",
+        ),
     ],
 )
 def test_a_malformed_interactive_block_is_refused(interactive, expect):
@@ -83,12 +104,38 @@ def test_interactive_resume_via_command_resume_replaces_the_prefix():
                 "command": ["x"],
                 "command_resume": ["x", "resume", "{value}"],
                 "resume": {"via": "command_resume"},
+                "session_file": "~/s/{value}",
             },
         },
         where="t",
     )
     assert harness.build_interactive_argv(h, session_id="U", resume="X") == ["x", "resume", "X"]
     assert harness.build_interactive_argv(h, session_id="U", resume=None) == ["x"]
+
+
+@pytest.mark.parametrize(
+    ("interactive", "fork", "lookup"),
+    [
+        pytest.param(
+            {"command": ["x"], "session_file": "~/s/{value}"}, True, "glob", id="shorthand"
+        ),
+        pytest.param(
+            {"command": ["x"], "lookup": "glob", "session_file": "~/s/{value}"},
+            True,
+            "glob",
+            id="explicit-glob",
+        ),
+        pytest.param({"command": ["x"], "fork": False}, False, None, id="continue-in-place"),
+    ],
+)
+def test_interactive_fork_and_lookup_resolve(interactive, fork, lookup):
+    h = harness.Harness.from_mapping({**_MINI, "interactive": interactive}, where="t")
+    assert (h.interactive.fork, h.interactive.lookup) == (fork, lookup)
+
+
+def test_the_shipped_claude_block_still_forks_through_the_glob_lookup():
+    i = harness.load(None).valid["claude"].interactive
+    assert (i.fork, i.lookup) == (True, "glob")
 
 
 @pytest.mark.e2e("claude")

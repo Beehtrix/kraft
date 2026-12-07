@@ -48,7 +48,11 @@ def test_an_acp_entry_declares_only_what_the_agent_cannot_tell():
 
 def test_an_acp_entry_takes_an_interactive_block_for_takeover():
     """Takeover resumes the ACP session id in the agent's own CLI (`kraft item takeover`)."""
-    block = {"command": ["claude"], "resume": {"cli": ["--resume", "{value}"]}}
+    block = {
+        "command": ["claude"],
+        "resume": {"cli": ["--resume", "{value}"]},
+        "session_file": "~/.claude/projects/*/{value}.jsonl",
+    }
     h = harness.Harness.from_mapping({**ACP, "interactive": block}, where="t")
     assert h.interactive.command == ("claude",)
     assert harness.build_interactive_argv(h, session_id="U", resume="X") == [

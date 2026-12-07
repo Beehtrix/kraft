@@ -746,9 +746,9 @@ def test_an_approve_a_retry_overtook_is_refused(client, repo, monkeypatch):
     walk before it writes. A retry that claims the item in that window closes
     the gate (`gate_superseded`): the approval must not land over the re-run,
     so the write checks the gate again."""
-    from kraft.api.routes.lifecycle import _claim_closing_the_gate
+    from support.skip import _at_spec_approval
 
-    from .test_skip import _at_spec_approval
+    from kraft.api.routes.lifecycle import _claim_closing_the_gate
 
     wid = _at_spec_approval(client, repo)
     db = client.app.state.db

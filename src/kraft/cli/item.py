@@ -181,8 +181,10 @@ def _cmd_pause(ns: argparse.Namespace) -> None:
 
 #: What the child agent must not inherit: it would make the person's own
 #: `kraft item ...` calls from inside the session read as a worker acting on its
-#: own item.
-_WORKER_ENV = ("KRAFT_WORK_ITEM_ID", "KRAFT_SESSION_ID")
+#: own item, and the fail-closed flag would make an agent's Kraft hook deny where a
+#: person's session has no opinion to give (`adapters.hook_install.FAIL_CLOSED_ENV`,
+#: spelled out: the CLI doesn't import the adapters).
+_WORKER_ENV = ("KRAFT_WORK_ITEM_ID", "KRAFT_SESSION_ID", "KRAFT_PERMISSION_FAIL_CLOSED")
 
 
 def _after_takeover(wid: str, ended: dict) -> str:
@@ -190,11 +192,12 @@ def _after_takeover(wid: str, ended: dict) -> str:
     back, by the status it was left in."""
     lines = [f"warning: {w}" for w in ended.get("warnings", [])]
     if ended.get("status") == WorkItemStatus.PAUSED:
-        carried = (
-            "continues your conversation"
-            if ended.get("recorded")
-            else "continues the worker's own conversation, where it has one"
-        )
+        if ended.get("recorded") and ended.get("in_place"):
+            carried = "you continued the worker's own conversation, so it carries on from there"
+        elif ended.get("recorded"):
+            carried = "continues your conversation"
+        else:
+            carried = "continues the worker's own conversation, where it has one"
         lines += [
             f'kraft item resume {wid} [--steer "..."]   runs the step again with your '
             f"commits and {carried}.",
@@ -208,6 +211,13 @@ def _after_takeover(wid: str, ended: dict) -> str:
             "in --steer.",
         ]
     return "\n".join(lines)
+
+
+# What a lost agent pid costs an in-place takeover: release only records its session
+# when it knows the agent ran. A fork is found by its session file instead.
+_UNRECORDED_IN_PLACE = (
+    ": the session won't be recorded, so the next resume carries no takeover note"
+)
 
 
 def _cmd_takeover(ns: argparse.Namespace) -> None:
@@ -224,18 +234,48 @@ def _cmd_takeover(ns: argparse.Namespace) -> None:
     began = asyncio.run(
         client.takeover_begin(wid, pid=os.getpid(), pid_start=psutil.Process().create_time())
     )
-    print(
-        f"forking your session from {began['resumed_from']}"
-        if began["resumed_from"]
-        else "starting a fresh session (nothing to resume)"
-    )
+    token = began["session_id"]
+    if began.get("in_place") and began["resumed_from"]:
+        print(
+            f"{began['agent']} can't fork: you'll continue the worker's own conversation, "
+            "and it keeps what you do."
+        )
+    elif began["resumed_from"]:
+        print(f"forking your session from {began['resumed_from']}")
+    else:
+        print("starting a fresh session (nothing to resume)")
     env = {k: v for k, v in os.environ.items() if k not in _WORKER_ENV}
+    env.update(began.get("env") or {})
     # Ctrl-C belongs to the agent in front of the person, not to this wrapper.
     previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
-        subprocess.run(began["argv"], cwd=began["cwd"], env=env, check=False)
-    except OSError as exc:
-        raise ValueError(f"could not start {began['argv'][0]}: {exc}") from exc
+        # Marked first: a CLI killed between here and the pid write leaves a lock the
+        # dead-lock sweep keeps, because the agent may be running.
+        asyncio.run(client.takeover_agent(wid, session_id=token))
+        try:
+            child = subprocess.Popen(began["argv"], cwd=began["cwd"], env=env)
+        except OSError as exc:
+            raise ValueError(f"could not start {began['argv'][0]}: {exc}") from exc
+        try:
+            started = psutil.Process(child.pid).create_time()
+        except psutil.Error:  # a fast agent is gone already: only the marker holds the lock
+            print(
+                f"kraft: {began['agent']} exited before its process could be recorded"
+                + _UNRECORDED_IN_PLACE * bool(began.get("in_place")),
+                file=sys.stderr,
+            )
+        else:
+            try:
+                asyncio.run(
+                    client.takeover_agent(wid, session_id=token, pid=child.pid, pid_start=started)
+                )
+            except Exception as exc:  # noqa: BLE001 -- the marker still holds the lock; go on
+                print(
+                    f"kraft: could not record the agent's process: {exc}"
+                    + _UNRECORDED_IN_PLACE * bool(began.get("in_place")),
+                    file=sys.stderr,
+                )
+        child.wait()
     finally:
         signal.signal(signal.SIGINT, previous)
         try:

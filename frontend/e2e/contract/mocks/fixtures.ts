@@ -926,6 +926,7 @@ export function serverKeys(b: ItemBundle): ItemBundle {
     children: null, slices: null, parent_id: null, slice_key: null, slice_generation: null, docs_commit: null, pinned_head: null,
     group: null, group_state: null, paused_by_parent: 0,
     takeover_pid: null, takeover_pid_start: null, takeover_session_id: null, takeover_resumed_from: null, takeover_branch: null, takeover_tip: null, takeover_started_at: null,
+    takeover_provider_id: null, takeover_in_place: null, takeover_agent_starting: null, takeover_agent_pid: null, takeover_agent_pid_start: null,
   });
   // Not through `fill`: a transition's new event has to show, and `settle` sets it again after each transition.
   it.gate_rounds = gateRoundsOf(b.events, b.threads ?? [], b.reviews ?? []);

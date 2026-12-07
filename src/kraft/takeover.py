@@ -1,6 +1,7 @@
 """A person takes over a stopped item's agent session (`kraft item takeover`).
 
-A takeover is a lock on the item's row, held by the CLI's own pid. The server
+A takeover is a lock on the item's row, held by the CLI's own pid and, once it
+runs, the agent's too (a killed CLI can leave the agent writing). The server
 checks and takes it in one write (`prepare`), the CLI runs the agent in the
 foreground on the person's terminal, and the lock is released when the CLI
 exits (`release`) -- or, when the CLI was killed hard, by the next check that
@@ -14,8 +15,6 @@ The item's status never changes while a person has it.
 from __future__ import annotations
 
 import asyncio
-import glob
-import os
 import sqlite3
 import subprocess
 import uuid
@@ -27,6 +26,7 @@ from kraft import escalate, events, proc_identity, store
 from kraft import harness as _harness
 from kraft.executor import dispatch
 from kraft.remote import placement
+from kraft.takeover_lookup import LOOKUPS, LookupRequest
 from kraft.templates.models import AgentTask
 from kraft.vocab import LIVE, WorkItemEvent
 from kraft.vocab.sql import in_list, marks
@@ -45,8 +45,14 @@ class Prepared:
     argv: list[str]
     cwd: str
     session_id: str
-    #: The worker session row the takeover forks, or None for a fresh session.
+    #: The worker session row the takeover forks or continues, or None for a fresh session.
     resumed_from: str | None
+    #: The agent can't fork: a resumed session is the worker's own, continued in place.
+    in_place: bool
+    #: The agent's name as the CLI says it.
+    agent: str
+    #: Extra environment for the person's agent (none yet).
+    env: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -56,6 +62,19 @@ class Released:
     #: `resume` to continue.
     recorded: bool
     warnings: list[str]
+    #: The takeover continued the worker's own session (the agent can't fork).
+    in_place: bool
+    #: The provider session id recorded on the worker's row, or None.
+    session_id: str | None
+
+
+#: What a person reads for each agent; an unlisted harness shows its id. Parts 2-4 add
+#: their own names here.
+_AGENT_NAMES = {"claude": "Claude Code"}
+
+
+def agent_name(h: _harness.Harness) -> str:
+    return _AGENT_NAMES.get(h.id, h.id)
 
 
 def cwd_of(db, run_dirs, row) -> Path:
@@ -113,11 +132,28 @@ def since(lock) -> str:
     return since_text(started) if started else "earlier"
 
 
+def agent_live(lock) -> bool:
+    """Whether the agent's own process, as the CLI recorded it, is still running."""
+    pid = lock["takeover_agent_pid"]
+    return pid is not None and proc_identity.identity_ok(pid, lock["takeover_agent_pid_start"])
+
+
+def is_held(lock) -> bool:
+    """Whether a takeover lock still stands: its CLI runs, its agent runs, or the
+    agent may be running although its pid was never written (the CLI died after
+    marking it starting). A lock with none of these is stale. Read-only."""
+    cli = lock["takeover_pid"]
+    if cli is not None and proc_identity.identity_ok(cli, lock["takeover_pid_start"]):
+        return True
+    if agent_live(lock):
+        return True
+    return bool(lock["takeover_agent_starting"]) and lock["takeover_agent_pid"] is None
+
+
 def lock_live(row) -> bool:
-    """Whether the row's takeover lock is held by a CLI still running. Read-only:
-    a dead lock is left for `live` (or the start queue's sweep) to release."""
-    pid = row["takeover_pid"]
-    return pid is not None and proc_identity.identity_ok(pid, row["takeover_pid_start"])
+    """Whether the row carries a takeover lock that still stands (`is_held`).
+    Read-only: a stale lock is left for `live` (or the start queue's sweep) to release."""
+    return row["takeover_pid"] is not None and is_held(row)
 
 
 def _live_worker(conn: sqlite3.Connection, wid: str) -> bool:
@@ -221,6 +257,11 @@ async def prepare(
         h, session_id=minted, resume=resumed[1] if resumed else None
     )
     resumed_from = resumed[0] if resumed else None
+    in_place = not h.interactive.fork
+    if in_place:
+        provider_id = resumed[1] if resumed else None
+    else:
+        provider_id = minted if h.interactive.session_id is not None else None
 
     def take(conn: sqlite3.Connection) -> None:
         current = conn.execute("SELECT status FROM work_items WHERE id = ?", (wid,)).fetchone()
@@ -252,6 +293,8 @@ async def prepare(
             pid=pid,
             pid_start=pid_start,
             session_id=minted,
+            provider_id=provider_id,
+            in_place=in_place,
             resumed_from=resumed_from,
             branch=branch,
             tip=tip,
@@ -264,19 +307,32 @@ async def prepare(
         )
 
     await db.write(take)
-    return Prepared(argv=argv, cwd=str(cwd), session_id=minted, resumed_from=resumed_from)
+    return Prepared(
+        argv=argv,
+        cwd=str(cwd),
+        session_id=minted,
+        resumed_from=resumed_from,
+        in_place=in_place,
+        agent=agent_name(h),
+        env={},
+    )
 
 
 async def live(db, run_dirs, work_item_id: str, harnesses: _harness.HarnessSet):
-    """The item's takeover lock when the CLI that took it is still running.
-    A lock whose pid is gone (a SIGKILLed CLI, a closed laptop) is released the
-    way the CLI would have, so it never wedges the item; None then."""
+    """The item's takeover lock while it is held (`is_held`): its CLI or its agent
+    runs, or the agent may be starting. A lock whose CLI and agent are both gone
+    (a SIGKILLed CLI, a closed laptop) is released the way the CLI would have, so
+    it never wedges the item; None then. One whose agent may be starting is never
+    swept: only the person's explicit release frees it."""
     lock = db.read(lambda c: store.takeover_lock(c, work_item_id))
     if lock is None:
         return None
-    if proc_identity.identity_ok(lock["takeover_pid"], lock["takeover_pid_start"]):
+    if is_held(lock):
         return lock
-    await release(db, run_dirs, work_item_id, harnesses)
+    try:
+        await release(db, run_dirs, work_item_id, harnesses)
+    except TakeoverRefused:  # the agent started between the read and the release
+        return lock
     return None
 
 
@@ -306,31 +362,53 @@ def _warnings(cwd: Path, lock) -> list[str]:
     return out
 
 
-def _session_recorded(h: _harness.Harness | None, session_id: str) -> bool:
-    """The takeover's session was written: a person who quit before any turn
-    left no file, and there is nothing to continue."""
-    pattern = h.interactive.session_file if h and h.interactive else None
-    if not pattern:
-        return False
-    return bool(glob.glob(os.path.expanduser(pattern.replace("{value}", session_id))))
+_AGENT_RUNNING = "the agent is still running (pid {pid}): quit it, or kill it, then release again"
+
+
+def _session_used(h: _harness.Harness | None, lock, legacy: bool) -> str | None:
+    """The provider id of the session the person used, or None when it can't be
+    told. Reads files only: this runs on the start queue's tick."""
+    if not legacy and lock["takeover_in_place"]:
+        return lock["takeover_provider_id"]  # the worker's own, known since prepare
+    interactive = h.interactive if h else None
+    lookup = LOOKUPS.get(interactive.lookup) if interactive and interactive.lookup else None
+    if lookup is None:
+        return None
+    provider = lock["takeover_session_id"] if legacy else lock["takeover_provider_id"]
+    return lookup(LookupRequest(pattern=interactive.session_file, provider_id=provider))
 
 
 async def release(db, run_dirs, work_item_id: str, harnesses: _harness.HarnessSet) -> Released:
-    """End the item's takeover: clear the lock, leave the session on the worker
-    row it forked from when it was written, and report what to check. A
-    release with no lock held is a no-op, so the CLI's own and a stale-lock
-    sweep can race."""
+    """End the item's takeover: clear the lock, leave the session the person used
+    on the worker row it came from when one was found, and report what to check.
+    Refused while the agent still runs. A release with no lock held is a no-op,
+    so the CLI's own and a stale-lock sweep can race."""
     row = db.read(
         lambda c: c.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
     )
     lock = db.read(lambda c: store.takeover_lock(c, work_item_id))
     if row is None or lock is None:
-        return Released(status=row["status"] if row else "", recorded=False, warnings=[])
-    session_id = lock["takeover_session_id"]
+        return Released(
+            status=row["status"] if row else "",
+            recorded=False,
+            warnings=[],
+            in_place=False,
+            session_id=None,
+        )
+    if agent_live(lock):
+        raise TakeoverRefused(_AGENT_RUNNING.format(pid=lock["takeover_agent_pid"]))
+    token = lock["takeover_session_id"]
     forked = lock["takeover_resumed_from"]
+    legacy = lock["takeover_in_place"] is None  # taken before the upgrade: v1's path
+    in_place = bool(lock["takeover_in_place"])
     warnings = await asyncio.to_thread(_warnings, cwd_of(db, run_dirs, row), lock)
-    recorded = False
-    if forked is not None:
+    # An in-place lock taken since the upgrade with no agent pid: the agent never
+    # started, or its pid was lost, and the session it would continue is the worker's
+    # own, so there is nothing to tell. A fork needs no pid: a spawn that failed has no
+    # session file under its fresh token, so the lookup itself says whether it ran.
+    ran = legacy or not in_place or lock["takeover_agent_pid"] is not None
+    session_id = None
+    if forked is not None and ran:
         source = db.read(
             lambda c: c.execute(
                 "SELECT harness FROM worker_sessions WHERE work_item_id = ? AND id = ?",
@@ -338,22 +416,35 @@ async def release(db, run_dirs, work_item_id: str, harnesses: _harness.HarnessSe
             ).fetchone()
         )
         h = harnesses.valid.get((source["harness"] if source else None) or _DEFAULT_HARNESS)
-        recorded = await asyncio.to_thread(_session_recorded, h, session_id)
+        session_id = await asyncio.to_thread(_session_used, h, lock, legacy)
 
     def end(conn: sqlite3.Connection) -> bool:
         held = store.takeover_lock(conn, work_item_id)
-        if held is None or held["takeover_session_id"] != session_id:
+        if held is None or held["takeover_session_id"] != token:
             return False  # released, or taken again, by someone else meanwhile
+        if agent_live(held):
+            raise TakeoverRefused(_AGENT_RUNNING.format(pid=held["takeover_agent_pid"]))
         store.clear_takeover_lock(conn, work_item_id)
-        if recorded and forked is not None:
+        if session_id is not None and forked is not None:
             store.set_cli_session_id(conn, work_item_id, forked, session_id)
         events.append(
             conn,
             work_item_id,
             WorkItemEvent.TAKEOVER_ENDED,
-            {"recorded": recorded, "warnings": warnings},
+            {
+                "recorded": session_id is not None,
+                "warnings": warnings,
+                "in_place": in_place,
+                "session_id": session_id,
+            },
         )
         return True
 
     await db.write(end)
-    return Released(status=row["status"], recorded=recorded, warnings=warnings)
+    return Released(
+        status=row["status"],
+        recorded=session_id is not None,
+        warnings=warnings,
+        in_place=in_place,
+        session_id=session_id,
+    )

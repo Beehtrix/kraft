@@ -364,7 +364,8 @@ async def pause(work_item_id: str | None = None) -> dict:
 async def takeover_begin(work_item_id: str | None, *, pid: int, pid_start: float) -> dict:
     """Take the lock a person's own agent session holds on a stopped item, for
     the process `pid` (the `kraft item takeover` CLI, never the agent). Answers
-    the command to run, `{argv, cwd, session_id, resumed_from}`. No MCP tool: a
+    the command to run, `{argv, cwd, session_id, resumed_from, in_place, agent,
+    env}`. No MCP tool: a
     takeover is a terminal's."""
     target = await context._forbid_self_action(work_item_id)
     return await transport._act(
@@ -373,9 +374,27 @@ async def takeover_begin(work_item_id: str | None, *, pid: int, pid_start: float
     )
 
 
+async def takeover_agent(
+    work_item_id: str | None,
+    *,
+    session_id: str,
+    pid: int | None = None,
+    pid_start: float | None = None,
+) -> dict:
+    """Tell the server what the takeover's CLI is doing with the agent: no `pid`, it is about
+    to start it; with one, it has. `session_id` is the begin answer's token. Answers 409 when
+    the lock is gone. No MCP tool: a takeover is a terminal's."""
+    target = await context._forbid_self_action(work_item_id)
+    body: dict = {"session_id": session_id}
+    if pid is not None:
+        body |= {"pid": pid, "pid_start_time": pid_start}
+    return await transport._act(f"/work-items/{transport.segment(target)}/takeover/agent", body)
+
+
 async def takeover_end(work_item_id: str | None = None) -> dict:
-    """End the item's takeover, whoever holds it: `{status, recorded, warnings}`.
-    Also the way out of a lock a crashed CLI left."""
+    """End the item's takeover, whoever holds it:
+    `{status, recorded, warnings, in_place, session_id}`. Also the way out of a lock a
+    crashed CLI left."""
     target = await context._forbid_self_action(work_item_id)
     answer = await transport._delete(f"/work-items/{transport.segment(target)}/takeover")
     return answer if isinstance(answer, dict) else {}

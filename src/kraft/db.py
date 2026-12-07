@@ -26,7 +26,7 @@ T = TypeVar("T")
 
 _STOP = object()
 
-SCHEMA_VERSION = 63
+SCHEMA_VERSION = 64
 
 _SCHEMA_TEMPLATE = """
 CREATE TABLE work_items (
@@ -172,6 +172,18 @@ CREATE TABLE work_items (
   takeover_branch      TEXT,
   takeover_tip         TEXT,
   takeover_started_at  TEXT,
+  -- (v64) takeover: the session the person uses, when Kraft knows it: the minted id for a
+  -- (v64) takeover: fork that names its session, the worker's own for one that continues in
+  -- (v64) takeover: place, NULL while a fork has to be looked up at release. `takeover_session_id`
+  -- (v64) takeover: stays the lock's token. in_place: 1 continues the worker's session, 0 forks,
+  -- (v64) takeover: NULL a lock from before this column (released as v1 did). agent_starting: 1
+  -- (v64) takeover: once the CLI is about to start the agent. agent_pid and its start time: the
+  -- (v64) takeover: agent's own process, which keeps the lock while it runs.
+  takeover_provider_id TEXT,
+  takeover_in_place    INTEGER,
+  takeover_agent_starting INTEGER,
+  takeover_agent_pid   INTEGER,
+  takeover_agent_pid_start REAL,
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL
 );
@@ -1508,6 +1520,15 @@ SELECT rowid, id, work_item_id, node_id, hook_point, pid, pid_start_time, log_pa
     # Whether a session ran on an ACP agent: unknown ACP spend is counted off this, so removing
     # or renaming the harness later cannot turn it into $0.
     62: ["ALTER TABLE worker_sessions ADD COLUMN acp INTEGER NOT NULL DEFAULT 0"],
+    # What a takeover on an agent that can't fork needs, and the agent's own process, so a
+    # worker can't resume a session an orphaned agent is still writing.
+    63: [
+        "ALTER TABLE work_items ADD COLUMN takeover_provider_id TEXT",
+        "ALTER TABLE work_items ADD COLUMN takeover_in_place INTEGER",
+        "ALTER TABLE work_items ADD COLUMN takeover_agent_starting INTEGER",
+        "ALTER TABLE work_items ADD COLUMN takeover_agent_pid INTEGER",
+        "ALTER TABLE work_items ADD COLUMN takeover_agent_pid_start REAL",
+    ],
 }
 
 # Two branches picking the same migration key merges as a silent last-write-wins

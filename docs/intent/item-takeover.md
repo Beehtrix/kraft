@@ -47,30 +47,78 @@ WHEN the item's task ran on a `kind: acp` harness whose entry declares
 CLI, resuming the session id Kraft's ACP client logged, outside that client
 and its permission gate, and SHALL record the new session for the next resume
 as it does for a `kind: cli` harness.
-enforced-by: tests/test_takeover.py::test_prepare_forks_an_acp_session_in_the_agents_own_cli, tests/test_takeover.py::test_release_records[acp-forked-and-written], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[acp-forks], tests/acp/test_entry.py::test_an_acp_entry_takes_an_interactive_block_for_takeover
+enforced-by: tests/test_takeover.py::test_prepare_forks_an_acp_session_in_the_agents_own_cli, tests/test_takeover_release.py::test_release_records[acp-forked-and-written], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[acp-forks], tests/acp/test_entry.py::test_an_acp_entry_takes_an_interactive_block_for_takeover
 origin: src/kraft/harness.py §Harness._from_acp
 
 ## REQ takeover-frees-a-lock-whose-cli-is-gone
 
-IF a lock's CLI process is no longer running when it is next checked, THEN the
-system SHALL release the lock before answering.
-enforced-by: tests/test_takeover.py::test_live_releases_a_stale_lock, tests/api/test_lifecycle_takeover.py::test_a_stale_lock_is_released_by_the_next_door
+IF neither a lock's CLI process nor its agent process is running when it is next
+checked, and the agent is not marked as starting, THEN the system SHALL release
+the lock before answering.
+enforced-by: tests/test_takeover_release.py::test_live_releases_a_stale_lock, tests/api/test_lifecycle_takeover.py::test_a_stale_lock_is_released_by_the_next_door, tests/test_takeover_release.py::test_lock_live[cli-and-agent-both-gone], tests/test_takeover_release.py::test_live_sweeps_a_lock_only_when_the_cli_and_the_agent_are_gone[cli-and-agent-both-gone]
 origin: src/kraft/takeover.py §live
 
 ## REQ takeover-records-the-session-only-when-it-was-written
 
-WHEN a takeover that forked a paused session ends and the session's file
-exists, the system SHALL record the new session's id on the paused session's
-row, and otherwise SHALL record nothing.
-enforced-by: tests/test_takeover.py::test_release_records[forked-and-written], tests/test_takeover.py::test_release_records[forked-but-quit-before-a-turn], tests/test_takeover.py::test_release_records[fresh]
+WHEN a takeover that resumed a paused session ends after its agent started, the
+system SHALL record the id of the session the person used on the paused
+session's row, and otherwise SHALL record nothing. A fork needs no recorded agent pid:
+its session file under the fresh token shows it ran.
+enforced-by: tests/test_takeover_release.py::test_release_records[forked-and-written], tests/test_takeover_release.py::test_release_records[forked-but-quit-before-a-turn], tests/test_takeover_release.py::test_release_records[fresh], tests/test_takeover_release.py::test_release_records[forked-agent-never-started], tests/test_takeover_release.py::test_release_records[forked-agent-pid-never-written]
 origin: src/kraft/takeover.py §release
+
+## REQ takeover-keeps-a-lock-while-the-agent-may-still-write
+
+WHILE a takeover's agent process is running, or the CLI marked it starting and
+never recorded its pid, the system SHALL keep the lock when the sweep checks it.
+enforced-by: tests/test_takeover_release.py::test_lock_live[agent-outlives-the-cli], tests/test_takeover_release.py::test_lock_live[agent-may-be-starting], tests/test_takeover_release.py::test_live_sweeps_a_lock_only_when_the_cli_and_the_agent_are_gone[agent-outlives-the-cli], tests/test_takeover_release.py::test_live_sweeps_a_lock_only_when_the_cli_and_the_agent_are_gone[agent-may-be-starting]
+origin: src/kraft/takeover.py §is_held
+
+## REQ takeover-release-refuses-while-the-agent-runs
+
+IF a takeover is released while its agent process is running, THEN the system
+SHALL refuse with 409 and keep the lock.
+enforced-by: tests/test_takeover_release.py::test_release_refuses_while_the_agent_runs, tests/api/test_lifecycle_takeover.py::test_delete_is_a_409_while_the_agent_runs
+origin: src/kraft/takeover.py §release
+
+## REQ takeover-continues-an-agent-that-cannot-fork-in-place
+
+WHEN an agent's interactive block sets fork to false and the item has a paused
+session to continue, the system SHALL start the agent on the worker's own
+session, and on release SHALL record that same provider id so the next resume
+tells the agent a person worked there.
+enforced-by: tests/test_takeover.py::test_prepare_continues_the_workers_session_in_place_when_the_agent_cannot_fork, tests/test_takeover_release.py::test_release_of_an_in_place_takeover_records_the_workers_own_session_and_the_note_fires
+origin: src/kraft/takeover.py §prepare
+
+## REQ takeover-releases-a-pre-upgrade-lock-as-v1-did
+
+WHEN a lock taken before the in-place flag existed is released, the system SHALL
+treat the lock's token as the provider id.
+enforced-by: tests/test_takeover_release.py::test_a_lock_taken_before_the_upgrade_is_released_as_v1_did
+origin: src/kraft/takeover.py §release
+
+## REQ takeover-warns-before-an-in-place-resume
+
+WHEN the CLI starts an agent that cannot fork on a resumed session, the system
+SHALL tell the person, before the agent starts, that they will continue the
+worker's own conversation.
+enforced-by: tests/cli/test_item_takeover.py::test_takeover_warns_before_it_continues_the_workers_session_in_place, tests/cli/test_item_takeover.py::test_takeover_of_an_in_place_agent_with_nothing_to_resume_does_not_warn
+origin: src/kraft/cli/item.py §_cmd_takeover
+
+## REQ takeover-schema-refuses-an-interactive-block-it-cannot-run
+
+IF an interactive block sets fork to false together with lookup or session_file,
+or leaves fork true with neither, or names a lookup that does not exist, THEN the
+system SHALL refuse the harness file.
+enforced-by: tests/test_harnesses_interactive.py::test_a_malformed_interactive_block_is_refused[no-fork-takes-no-lookup], tests/test_harnesses_interactive.py::test_a_malformed_interactive_block_is_refused[no-fork-takes-no-session-file], tests/test_harnesses_interactive.py::test_a_malformed_interactive_block_is_refused[a-fork-needs-a-lookup], tests/test_harnesses_interactive.py::test_a_malformed_interactive_block_is_refused[unknown-lookup], tests/test_harnesses_interactive.py::test_a_malformed_interactive_block_is_refused[glob-needs-its-pattern]
+origin: src/kraft/harness.py §_interactive
 
 ## REQ takeover-warns-of-what-the-next-run-would-trip-over
 
 WHEN a takeover ends, the system SHALL warn of uncommitted changes, of a HEAD
 off the item's branch, and of a branch that no longer descends from where it
 was.
-enforced-by: tests/test_takeover.py::test_release_warns[uncommitted], tests/test_takeover.py::test_release_warns[other-branch], tests/test_takeover.py::test_release_warns[rewritten]
+enforced-by: tests/test_takeover_release.py::test_release_warns[uncommitted], tests/test_takeover_release.py::test_release_warns[other-branch], tests/test_takeover_release.py::test_release_warns[rewritten]
 origin: src/kraft/takeover.py §release
 
 ## REQ takeover-holds-every-door-but-pause
@@ -98,8 +146,9 @@ origin: src/kraft/api/routes/lifecycle.py §_takeover_caller
 ## REQ takeover-child-runs-without-the-workers-identity
 
 WHEN the CLI runs the agent for a takeover, the system SHALL remove
-`KRAFT_WORK_ITEM_ID` and `KRAFT_SESSION_ID` from the agent's environment and
-SHALL release the lock when the agent cannot be started.
+`KRAFT_WORK_ITEM_ID`, `KRAFT_SESSION_ID` and `KRAFT_PERMISSION_FAIL_CLOSED` from
+the agent's environment and SHALL release the lock when the agent cannot be
+started.
 enforced-by: tests/cli/test_item_takeover.py::test_takeover_strips_worker_env_from_the_child, tests/cli/test_item_takeover.py::test_takeover_releases_when_the_child_fails
 origin: src/kraft/cli/item.py §_cmd_takeover
 

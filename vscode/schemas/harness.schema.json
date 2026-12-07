@@ -237,6 +237,23 @@
           "default": [],
           "title": "Command Resume"
         },
+        "fork": {
+          "default": true,
+          "title": "Fork",
+          "type": "boolean"
+        },
+        "lookup": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lookup"
+        },
         "resume": {
           "anyOf": [
             {

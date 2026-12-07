@@ -322,6 +322,9 @@ ADDED_COLUMNS = [
     (60, "work_items", ("measurement",), None),  # NULL: no measurement open
     (61, "work_items", ("takeover_pid", "takeover_pid_start", "takeover_started_at"), None),
     (61, "worker_sessions", ("cli_session_id",), None),  # NULL: no takeover left a session
+    (63, "work_items", ("takeover_provider_id", "takeover_in_place"), None),
+    (63, "work_items", ("takeover_agent_starting", "takeover_agent_pid"), None),
+    (63, "work_items", ("takeover_agent_pid_start",), None),
 ]
 
 

@@ -144,6 +144,7 @@ def test_a_gate_decision_with_no_gate_named_decides_the_pending_one(wired, tmp_p
         lambda wid: client.resume(work_item_id=wid),
         lambda wid: client.skip(work_item_id=wid),
         lambda wid: client.takeover_begin(wid, pid=os.getpid(), pid_start=0.0),
+        lambda wid: client.takeover_agent(wid, session_id="U"),
         lambda wid: client.takeover_end(wid),
         lambda wid: client.raise_budget(50.0, work_item_id=wid),
         lambda wid: client.submit_review("comment", work_item_id=wid),
@@ -156,6 +157,7 @@ def test_a_gate_decision_with_no_gate_named_decides_the_pending_one(wired, tmp_p
         "resume",
         "skip",
         "takeover_begin",
+        "takeover_agent",
         "takeover_end",
         "raise_budget",
         "submit_review",
@@ -186,10 +188,18 @@ def test_takeover_calls_reach_the_takeover_route(wired, tmp_path):
         wid = (await client.create_work_item("never ran", repo=str(repo)))["id"]
         with pytest.raises(client.ClientError, match="nothing has run on this step yet"):
             await client.takeover_begin(wid, pid=os.getpid(), pid_start=0.0)
+        with pytest.raises(client.ClientError, match="409"):  # nobody holds it: no lock to write on
+            await client.takeover_agent(wid, session_id="U")
         return await client.takeover_end(wid)
 
     ended = run_with_app(wired, scenario)
-    assert ended == {"status": "paused", "recorded": False, "warnings": []}
+    assert ended == {
+        "status": "paused",
+        "recorded": False,
+        "warnings": [],
+        "in_place": False,
+        "session_id": None,
+    }
 
 
 def test_retry_on_an_item_that_is_not_stopped_is_a_readable_409(wired, tmp_path):
