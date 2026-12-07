@@ -14,11 +14,11 @@ from support.base_change import (
     _upstream_moves,
     _with_handler,
 )
-from support.harness import NO_SETUP, git, v1_node
+from support.harness import NO_SETUP, commit_all, git, v1_node, write
 from support.item_walk import approve
 
 from kraft import builtins as _builtins
-from kraft import events, executor, store
+from kraft import events, executor, item_paths, store
 from kraft import policy as _policy
 from kraft.addons import load
 from kraft.templates import revision
@@ -361,6 +361,34 @@ async def test_a_conflict_the_door_resolved_is_the_retrys_one_lend(item_on, scri
 
 async def _rebase_onto(it, sha):
     git(it.worktree, "rebase", sha)
+
+
+async def test_the_final_review_names_a_conflict_the_lent_resolver_resolved(item_on, script):
+    """Kraft-1l7se: the node reruns only itself, so the gate before it stays
+    approved over what the resolver changed; the final review's brief names
+    the node and the files both the base and the branch changed."""
+    verify, review, rebase, publish = _gated()
+    final = {**_FINAL, "artifact": "review_brief"}
+    it = await item_on([verify, review, rebase, publish, final], "rebase")
+    await approve(it, "review")
+    lines = [f"line {n}\n" for n in range(10)]
+    (it.repo / "shared.txt").write_text("".join(lines))
+    commit_all(it.repo, "shared")
+    await _prepared(it)
+    (it.worktree / "shared.txt").write_text("".join(["ours\n", *lines[1:]]))
+    commit_all(it.worktree, "the item's change")
+    (it.repo / "shared.txt").write_text("".join([*lines[:9], "theirs\n"]))
+    sha = commit_all(it.repo, "the base's change")
+    script.effects = {"resolve": lambda _row: _rebase_onto(it, sha)}
+    brief = item_paths.document_name(it.id, "review_brief")
+    write(*item_paths.locate(it.run_dirs, it.id, brief), "# brief\n")
+
+    assert await _enter_with_conflict(it, "retry", resolver=_RESOLVER) == "awaiting_gate"
+
+    [resolved] = it.events("rebase_conflict_resolved")
+    assert resolved["payload"] == {"node_id": "rebase", "files": ["shared.txt"], "lent": True}
+    text = item_paths.read_document(it.run_dirs, it.id, brief)
+    assert "node `rebase`, by the library's resolver" in text and "`shared.txt`" in text
 
 
 @pytest.mark.parametrize(

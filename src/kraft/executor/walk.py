@@ -975,6 +975,23 @@ def _unfinished_rebase(worktree, branch: str) -> str | None:
     return None
 
 
+def _both_changed(worktree, old_base: str | None, new_base: str) -> list[str]:
+    """The files both the base (`old_base` to `new_base`) and the item's
+    branch (since `new_base`) changed: where a rebase conflict can be. Empty
+    when either cannot be read."""
+    if not old_base:
+        return []
+    theirs = _config.git_read(
+        Path(worktree), "diff", "--name-only", old_base, new_base, expected_failure=True
+    )
+    ours = _config.git_read(
+        Path(worktree), "diff", "--name-only", new_base, "HEAD", expected_failure=True
+    )
+    if theirs is None or ours is None:
+        return []
+    return sorted(set(theirs.splitlines()) & set(ours.splitlines()))
+
+
 def _member_conflict(excs) -> _builtins.RebaseConflict | None:
     """A workspace member's raised rebase conflict among `excs`, or None."""
     return next((e for e in excs if isinstance(e, _builtins.RebaseConflict) and e.member), None)
@@ -1166,7 +1183,19 @@ async def _resolve_conflict(
             is not None
         )
         if moved and new_base != old_base:
-            await db.write(lambda c: store.set_base_ref(c, work_item_id, new_base))
+            # Recorded for the final review, which names every resolution
+            # since a person last approved it (Kraft-1l7se).
+            resolved = {
+                "node_id": node.id,
+                "files": _both_changed(worktree, old_base, new_base),
+                "lent": _lent(node),
+            }
+
+            def record(c):
+                store.set_base_ref(c, work_item_id, new_base)
+                events.append(c, work_item_id, ChainEvent.REBASE_CONFLICT_RESOLVED, resolved)
+
+            await db.write(record)
             return CONFLICT_RESOLVED
         reason = (
             f"the conflict handler in node {node.id} finished without rebasing onto "

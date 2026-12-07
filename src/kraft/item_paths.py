@@ -52,6 +52,7 @@ import errno
 import logging
 import os
 import re
+import secrets
 import stat
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -250,6 +251,44 @@ def document(run_dirs, wid: str, kind: str, *, worktree: Path | None = None) -> 
         if _regular_size(*locate(run_dirs, wid, name, worktree=worktree)) is not None:
             return name
     return None
+
+
+def replace_document(run_dirs, wid: str, name: str, text: str) -> bool:
+    """Write `text` as the item's document `name`, in place of what is there,
+    and say whether it did. Only a name under the item's own `items/<id>/`:
+    one in a worktree is a worker's. The new text goes to a fresh file made
+    with `O_CREAT | O_EXCL | O_NOFOLLOW` in its folder, opened without
+    following a link, and is renamed over the name, which replaces a link a
+    worker planted there rather than writing through it. The fresh file's
+    name is random: a worker who could guess it could plant it first and
+    keep the document from being written."""
+    root, rel = locate(run_dirs, wid, name)
+    if root != item_dir(run_dirs, wid):
+        return False
+    parts = PurePosixPath(rel).parts
+    leaf = _component(parts[-1], "file name")
+    tmp = f".{leaf}.kraft-{secrets.token_hex(8)}"
+    try:
+        dir_fd = open_dir_no_symlinks(root, parts[:-1])
+    except OSError:
+        return False
+    try:
+        fd = os.open(
+            tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=dir_fd
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            os.rename(tmp, leaf, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp, dir_fd=dir_fd)
+            raise
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(dir_fd)
 
 
 def read_document(

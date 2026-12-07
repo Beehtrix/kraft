@@ -103,6 +103,7 @@
           "post_merge_ci_moved",
           "rate_limit_hit",
           "read_only_violated",
+          "rebase_conflict_resolved",
           "remote_docs_conflict",
           "remote_machine_disconnected",
           "remote_machine_reconnected",
