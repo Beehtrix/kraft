@@ -951,6 +951,16 @@ starting anything. A stop the door itself already made stands.
 enforced-by: tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[exits-within-the-wait], tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[still-exiting], tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[not-stopped], tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[an-escalations-cleanup], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[approve-exits-after-the-stop], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[approve-still-exiting], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[retry-exits-after-the-stop], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[retry-still-exiting], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[retry-over-a-strangers-turn-still-exiting], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[approve], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[reject], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[retry], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[resume], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[skip], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[escalate]
 origin: src/kraft/api/deps.py §refuse_while_a_stopped_session_exits
 
+## REQ an-adopted-session-a-person-stopped-is-killed
+
+WHEN a person stops a local session a restart adopted and its process is
+still running after the interrupt has had time to take effect, the system
+SHALL terminate it as it terminates a session it launched, rather than leave
+it running in the item's worktree until it ends by itself. A remote session
+SHALL be left to deliver its result.
+enforced-by: tests/worker/test_reattach_stopped.py::test_an_adopted_session_a_person_stopped_is_killed_if_it_ignores_the_interrupt[local], tests/worker/test_reattach_stopped.py::test_an_adopted_session_a_person_stopped_is_killed_if_it_ignores_the_interrupt[remote-left-to-deliver]
+origin: src/kraft/worker/reattach.py §_adopt
+
 ## REQ an-adopted-escalations-retry-is-the-items-own-walk
 
 WHEN an escalation turn a restart adopted ends having asked to retry its

@@ -631,6 +631,7 @@ async def _adopt(
     idle_s = idle_minutes * 60 if row["harness"] is not None and idle_minutes else None
     last_size = 0
     active_at = caps.monotonic()
+    stopped = False
     while _pid_alive(pid):
         if deadline is not None and caps.monotonic() >= deadline:
             await _stop_at_cap(db, row, pid, hit)
@@ -639,6 +640,15 @@ async def _adopt(
         if time.monotonic() < next_progress:
             continue
         next_progress = time.monotonic() + progress_s
+        # A person's stop SIGINTs it (`interrupt_group`). Still here a tick after the stop was
+        # seen, past the flush `run_task` allows, it gets the kill below, as a launched one does.
+        # Not a remote one: its pid is the stand-in, which lives on until the result is
+        # delivered, and a kill would cut that short.
+        if stopped:
+            break
+        stopped = not row["runner"] and SessionStatus.PAUSED == db.read(
+            lambda c: store.session_status(c, session_id, work_item_id=work_item_id)
+        )
         if idle_s is not None:
             try:
                 size = os.stat(log_path).st_size

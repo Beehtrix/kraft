@@ -1,13 +1,18 @@
-"""`reattach.reap_stopped`: at startup, the process groups of in-place
-sessions a stopped server never finished killing. A sibling of
-test_reattach.py, which is at its line budget."""
+"""Stopped sessions whose processes are left running: at startup, the
+process groups of in-place sessions a stopped server never finished killing
+(`reattach.reap_stopped`), and an adopted session a person stopped that
+ignores the interrupt. A sibling of test_reattach.py, which is at its line
+budget."""
 
 from __future__ import annotations
 
+import asyncio
 import subprocess
 
 import psutil
+import pytest
 from support.harness import IN_PLACE, v1_named_chain
+from support.reattach import IMPLEMENT, _child
 
 from kraft import store
 from kraft.worker import reattach
@@ -52,3 +57,33 @@ async def test_start_up_stops_what_a_pause_left_running_and_nothing_else(
         for child in (left, long_ago, reused, follower, worktree):
             child.kill()
             child.wait()
+
+
+@pytest.mark.parametrize("runner", [None, "m1"], ids=["local", "remote-left-to-deliver"])
+async def test_an_adopted_session_a_person_stopped_is_killed_if_it_ignores_the_interrupt(
+    item, database, runner
+):
+    """A door's stop writes the row paused and SIGINTs the group. A launched
+    session then gets `run_task`'s SIGTERM and SIGKILL; an adopted one gets
+    the same from `_adopt`, or one that ignores SIGINT keeps the worktree, and
+    every door waiting for its exit, until it ends by itself. Not a remote
+    one: its pid is the stand-in, alive until the result is delivered."""
+    with _child(["sh", "-c", "trap '' INT; sleep 60"]) as (proc, pst):
+        await item.session("s1", IMPLEMENT, running=(proc.pid, pst))
+        await database.write(
+            lambda c: c.execute("UPDATE worker_sessions SET runner = ? WHERE id = 's1'", (runner,))
+        )
+        adopt = asyncio.create_task(
+            reattach._adopt(
+                database, "s1", proc.pid, work_item_id="w1", poll_s=0.01, progress_s=0.05
+            )
+        )
+        await database.write(lambda c: store.pause_work_item(c, "w1", ["s1"]))
+        reattach.interrupt_group(proc.pid, started=pst)
+        if runner:
+            await asyncio.sleep(0.5)
+            assert not adopt.done() and proc.poll() is None
+            proc.kill()
+        await asyncio.wait_for(adopt, 15)
+        assert proc.poll() is not None
+    assert item.sessions()[0]["status"] == "paused"
