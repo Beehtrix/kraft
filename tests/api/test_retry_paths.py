@@ -279,14 +279,19 @@ def test_a_refresh_conflict_at_the_door_is_handed_to_the_walk(client, repo, monk
     `on_conflict` handler or stops
     (tests/executor/test_door_conflict.py::test_a_conflict_at_the_door_goes_to_the_nodes_handler).
     The walk's launch carries the shipped library's `resolve_rebase_conflict`,
-    resolved for the item, for a retry at a node that declares no handler."""
+    resolved for the item, for a retry at a node that declares no handler.
+    Neither rebases a workspace member: only a forced retry does (Kraft-ite53)."""
     import kraft.builtins as builtins_mod
     from kraft import executor
 
     async def conflicts(*args, **kwargs):
         raise builtins_mod.RebaseConflict("rebase failed for x")
 
-    seen = {}
+    seen, members = {}, []
+
+    async def rebase_members(*args, **kwargs):
+        members.append(kwargs)
+        return []
 
     async def fake(db, *args, **kwargs):
         wid = kwargs["work_item_id"]
@@ -301,6 +306,7 @@ def test_a_refresh_conflict_at_the_door_is_handed_to_the_walk(client, repo, monk
         return "completed"
 
     monkeypatch.setattr(builtins_mod, "refresh_worktree_base", conflicts)
+    monkeypatch.setattr(builtins_mod, "_rebase_members", rebase_members)
     monkeypatch.setattr(executor, "retry" if door == "retry" else "run", fake)
     wid = _stopped_at(client, repo, "verification")
     if door == "resume":
@@ -311,6 +317,7 @@ def test_a_refresh_conflict_at_the_door_is_handed_to_the_walk(client, repo, monk
     assert client.post(f"/api/work-items/{wid}/{door}", json={}).status_code == 200
     _wait_for(lambda: "conflict" in seen)
     assert seen["conflict"] == "rebase failed for x"
+    assert members == []
     [task] = seen["resolver"].tasks
     assert task.id == "resolve"
 
@@ -397,8 +404,10 @@ def test_a_retry_of_a_conflict_stop_rebases_the_pushed_branch(
             return _MOVED
         raise builtins_mod.RebaseConflict("rebase failed for x")
 
-    async def rebase_members(*args, force=False, hold_for=None, **kwargs):
-        members.append({"force": force, "hold_for": hold_for})
+    async def rebase_members(_db, _wid, root, branch, base, remaining, *, force, hold_for):
+        # The item's folder and branch, and the root's base.
+        seen = {"root": root, "branch": branch, "base": base}
+        members.append({"force": force, "hold_for": hold_for, **seen})
         if outcome == "member":
             raise member
         return []
@@ -427,10 +436,12 @@ def test_a_retry_of_a_conflict_stop_rebases_the_pushed_branch(
         assert walked["conflict"] is member and roots == []
     else:
         assert walked["conflict"] == ("rebase failed for x" if outcome == "conflict" else None)
-    restarts = node_id == "merge_request_feedback"
-    forced = {"force": True, "hold_for": node_id if restarts else None}
-    assert members == ([forced] if outcome else [])
     [_fork], row = _forks(client, wid)
+    restarts = node_id == "merge_request_feedback"
+    folder = Path(row["repo"]) if in_place else db.parent / "worktrees" / wid
+    forced = {"force": True, "hold_for": node_id if restarts else None, "root": folder}
+    forced |= {"branch": store.branch_for(row), "base": "main"}
+    assert members == ([forced] if outcome else [])
     assert row["base_ref"] == (_MOVED if outcome == "moved" else None)
     holds = [
         e["payload"]
