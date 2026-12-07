@@ -270,16 +270,18 @@ async def _exit_from_file(
     status = await fail_abandoned_jobs(
         db, session_id, log_path, status, reader, work_item_id=work_item_id
     )
-    if run_dirs is not None:
-        # A writer that ended across a restart: its outputs are kept (or its
-        # failure recorded) as `run_task` would have, from the cap and names the
-        # session launched under (`kraft.outputs.read_decl`), never today's.
-        files = item_paths.session_files(run_dirs, work_item_id, session_id)
-        status = await capture_outputs(db, run_dirs, work_item_id, session_id, files, status)
     paused = (
         await db.write(lambda c: store.session_status(c, session_id, work_item_id=work_item_id))
         == SessionStatus.PAUSED
     )
+    if run_dirs is not None and not paused:
+        # A writer that ended across a restart: its outputs are kept (or its
+        # failure recorded) as `run_task` would have, from the cap and names the
+        # session launched under (`kraft.outputs.read_decl`), never today's. Not
+        # one a person stopped: `run_task` returns `paused` before it captures,
+        # and a skip has cleared what it wrote.
+        files = item_paths.session_files(run_dirs, work_item_id, session_id)
+        status = await capture_outputs(db, run_dirs, work_item_id, session_id, files, status)
     if not paused:
         await note_cut_off_subagents(log_path, reader)
     await db.write(

@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import pytest
 from support.harness import own_files, v1_node, v1_task
+from support.reattach import _child
 
-from kraft import item_paths, outputs
+from kraft import item_paths, outputs, store
 from kraft.worker import reattach
 
 WRITER = "w.main.t"
@@ -77,3 +78,23 @@ async def test_a_capture_made_before_the_crash_is_not_made_again(item_on, run_di
 
     assert [r["status"] for r in it.sessions("w")] == ["done"]
     assert (item_paths.snapshot_dir(run_dirs, it.id, WRITER) / "a.txt").read_text() == "kept"
+
+
+async def test_a_writer_a_person_stopped_keeps_nothing(item_on, run_dirs):
+    """As `run_task` returns `paused` before it captures: the stop (a skip
+    clears what the writer wrote) stands, and no later reader sees it, however
+    the adopted process then ends."""
+    it = await item_on([v1_node("w", tasks=[v1_task("t", outputs={"files": ["a.txt"]})])])
+    files = own_files(run_dirs, "s1", it.id)
+    out = outputs.declare(files, outputs.Decl(WRITER, ("a.txt",), (), 1 << 20))
+    (out / "a.txt").write_text("written before the stop")
+    (run_dirs.results / "s1.json").write_text('{"status": "done"}')
+    with _child(["sleep", "0.3"]) as (proc, started):
+        await it.session("s1", WRITER, running=(proc.pid, started))
+        await it.database.write(lambda c: store.pause_work_item(c, it.id, ["s1"]))
+        await reattach._adopt(
+            it.database, "s1", proc.pid, work_item_id=it.id, run_dirs=run_dirs, poll_s=0.01
+        )
+
+    assert [r["status"] for r in it.sessions("w")] == ["paused"]
+    assert not (item_paths.snapshot_dir(run_dirs, it.id, WRITER) / "a.txt").exists()

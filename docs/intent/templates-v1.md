@@ -959,6 +959,13 @@ SHALL stay the retry's, and the skip SHALL NOT stop it.
 enforced-by: tests/api/test_skip.py::test_a_skip_cancelled_as_a_retry_takes_the_item_leaves_it_the_retrys[node], tests/api/test_skip.py::test_a_skip_cancelled_as_a_retry_takes_the_item_leaves_it_the_retrys[task]
 origin: src/kraft/api/routes/lifecycle.py §skip_work_item
 
+## REQ an-adopted-writer-a-person-stopped-keeps-no-outputs
+
+WHEN a person stops a writer session a restart adopted, the system SHALL NOT
+keep that writer's outputs for later readers, however its process then ends.
+enforced-by: tests/worker/test_reattach_outputs.py::test_a_writer_a_person_stopped_keeps_nothing
+origin: src/kraft/worker/reattach.py §_exit_from_file
+
 ## REQ an-adopted-session-a-person-stopped-is-killed
 
 WHEN a person stops a local session a restart adopted and its process is
