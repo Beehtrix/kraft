@@ -1157,6 +1157,16 @@ async def _resolve_conflict(
         )
         if refused is not None:
             return refused
+    # The item's work before the handler, which its rebase must keep
+    # (Kraft-0w6hn), and where it forks from the base it is rebased onto.
+    old_tip = _config.git_read(
+        Path(worktree), "rev-parse", f"refs/heads/{store.branch_for(row)}", expected_failure=True
+    )
+    fork = (
+        old_tip
+        and new_base
+        and _config.git_read(Path(worktree), "merge-base", old_tip, new_base, expected_failure=True)
+    )
     note = prompts.rebase_resolve_note(
         worktree,
         store.branch_for(row),
@@ -1208,7 +1218,14 @@ async def _resolve_conflict(
             )
             is not None
         )
-        if moved and new_base != old_base:
+        if moved and (lost := _lost_commits(Path(worktree), fork, old_tip, new_base)):
+            # A handler that reset the branch onto the base, or dropped a
+            # commit, rebased nothing: the item's work is gone.
+            reason = (
+                f"the conflict handler in node {node.id} rebased onto {new_base} without the "
+                f"item's commits {_listed(lost)}: {detail}"
+            )
+        elif moved and new_base != old_base:
             # Recorded for the final review, which names every resolution
             # since a person last approved it (Kraft-1l7se).
             resolved = {
@@ -1223,10 +1240,11 @@ async def _resolve_conflict(
 
             await db.write(record)
             return CONFLICT_RESOLVED
-        reason = (
-            f"the conflict handler in node {node.id} finished without rebasing onto "
-            f"{new_base or 'the upstream tip'}: {detail}"
-        )
+        else:
+            reason = (
+                f"the conflict handler in node {node.id} finished without rebasing onto "
+                f"{new_base or 'the upstream tip'}: {detail}"
+            )
         kind = StopKind.CONFLICT
     elif (question := dispatch.needs_context_question(db, work_item_id, node, round)) is not None:
         # The handler judged that what landed upstream changes what this item
@@ -1269,38 +1287,37 @@ def _member_note(member: _builtins.RebaseConflict, sub: Path, branch: str, base:
 _IDENTITY = "%an%x1f%ae%x1f%at%x1f%B%x1e"
 
 
-def _lost_commits(sub: Path, old_base, old_tip, new_base) -> list[str]:
-    """The subjects of the item's commits `old_base..old_tip` in member `sub`
-    that its HEAD no longer has (Kraft-uf9ul): no commit reachable from HEAD
-    with the same patch (`git cherry`, which also clears a commit the new base
-    already carried), and none in `new_base..HEAD` with the same author, date
-    and message that touches the same files, as a rebase that resolved a
-    conflict in it leaves it. A handler that reset the member to its base
-    keeps none, nor one that recommitted a message without its changes. One
-    that git cannot compare keeps none either: unknown is never kept."""
-    unknown = ["(Kraft could not read the member's commits)"]
+def _lost_commits(repo: Path, old_base, old_tip, new_base) -> list[str]:
+    """The subjects of the item's commits `old_base..old_tip` in `repo`, the
+    root's worktree or a workspace member's checkout, that its HEAD no longer
+    has (Kraft-uf9ul, Kraft-0w6hn): no commit reachable from HEAD with the
+    same patch (`git cherry`, which also clears a commit the new base already
+    carried), and none in `new_base..HEAD` with the same author, date and
+    message that touches the same files, as a rebase that resolved a conflict
+    in it leaves it. A handler that reset the branch to its base keeps none,
+    nor one that recommitted a message without its changes. One that git
+    cannot compare keeps none either: unknown is never kept."""
+    unknown = ["(Kraft could not read the item's commits)"]
     if not (old_base and old_tip and new_base):
         return unknown
-    if _config.git_read(sub, "rev-parse", "HEAD", expected_failure=True) == new_base:
-        return [old_tip]
-    cherry = _config.git_read(sub, "cherry", "HEAD", old_tip, old_base, expected_failure=True)
-    since = _config.git_read(sub, "rev-list", f"{new_base}..HEAD", expected_failure=True)
+    cherry = _config.git_read(repo, "cherry", "HEAD", old_tip, old_base, expected_failure=True)
+    since = _config.git_read(repo, "rev-list", f"{new_base}..HEAD", expected_failure=True)
     if cherry is None or since is None:
         return unknown
-    have = {_kept_as(sub, sha) for sha in since.split()}
+    have = {_kept_as(repo, sha) for sha in since.split()}
     lost = []
     for sha in (ln[2:] for ln in cherry.splitlines() if ln.startswith("+ ")):
-        if _kept_as(sub, sha) not in have:
-            lost.append(_config.git_read(sub, "log", "-1", "--format=%h %s", sha))
+        if _kept_as(repo, sha) not in have:
+            lost.append(_config.git_read(repo, "log", "-1", "--format=%h %s", sha))
     return lost
 
 
-def _kept_as(sub: Path, sha: str) -> tuple[str, frozenset[str]]:
-    """Commit `sha`'s identity and the files it touches: a resolved conflict
-    changes its patch but neither of these."""
-    ident = _config.git_read(sub, "log", "-1", f"--format={_IDENTITY}", sha)
+def _kept_as(repo: Path, sha: str) -> tuple[str, frozenset[str]]:
+    """Commit `sha`'s identity and the files it touches in `repo`: a resolved
+    conflict changes its patch but neither of these."""
+    ident = _config.git_read(repo, "log", "-1", f"--format={_IDENTITY}", sha)
     files = _config.git_read(
-        sub, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", sha
+        repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", sha
     )
     return ident.strip().removesuffix("\x1e").strip(), frozenset(filter(None, files.split("\0")))
 

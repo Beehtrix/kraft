@@ -389,6 +389,11 @@ async def test_a_conflict_handler_s_concerns_do_not_stop_its_resolved_rebase(ite
 _UNFINISHED = (
     "the conflict handler in node rebase reported success but left the rebase unfinished: "
 )
+_LOST = "the conflict handler in node rebase rebased onto "
+#: The item's two commits, made before the handler runs, and the ones each
+#: handler that rebases them away loses (Kraft-0w6hn).
+_ITEMS = ["the item's first", "the item's second"]
+_DROPS = {"reset-to-the-base": _ITEMS, "a-commit-dropped": _ITEMS[1:]}
 
 
 @pytest.mark.parametrize(
@@ -442,6 +447,9 @@ _UNFINISHED = (
             "conflict",
             {"resolved": [], "unresolved": []},
         ),
+        # Kraft-0w6hn: on the base, on the branch, but the item's work gone.
+        ("done", "reset-to-the-base", _LOST, "conflict", {"resolved": [], "unresolved": []}),
+        ("done", "a-commit-dropped", _LOST, "conflict", {"resolved": [], "unresolved": []}),
     ],
     ids=[
         "did-not-rebase",
@@ -451,6 +459,8 @@ _UNFINISHED = (
         "head-left-detached",
         "rebase-state-left",
         "in-place-rebase-left-paused",
+        "the-branch-reset-to-its-base",
+        "an-item-commit-dropped",
     ],
 )
 async def test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human(
@@ -472,6 +482,9 @@ async def test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human(
     if leaves == "one-file-staged":
         _unmerge(it.worktree, "file_a.txt", "ours a", "theirs a")
         _unmerge(it.worktree, "file_b.txt", "ours b", "theirs b")
+    for n, subject in enumerate(_ITEMS if leaves in _DROPS else []):
+        write(it.worktree, f"item_{n}.txt", f"{subject}\n")
+        commit_all(it.worktree, subject)
     script.plan = {"sync": ["conflict"], "resolve": [ending]}
     landed = []
 
@@ -491,6 +504,10 @@ async def test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human(
             assert done.returncode != 0, "the rebase was meant to stop on its conflict"
         elif leaves == "head-detached-on-the-base":
             git(it.worktree, "checkout", "-q", "--detach", landed[0])
+        elif leaves in _DROPS:
+            git(it.worktree, "rebase", "-q", landed[0])
+            dropped = len(_DROPS[leaves])
+            git(it.worktree, "reset", "-q", "--hard", f"HEAD~{dropped}")
         else:
             git(it.worktree, "rebase", "-q", landed[0])
             gitdir = git(it.worktree, "rev-parse", "--absolute-git-dir").strip()
@@ -507,6 +524,8 @@ async def test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human(
         # in the person's own checkout.
         forced = f"git checkout -f {store.branch_for(it.row())}" in payload["reason"]
         assert forced != in_place, payload["reason"]
+    for subject in _ITEMS if leaves in _DROPS else []:
+        assert (subject in payload["reason"]) == (subject in _DROPS[leaves]), payload["reason"]
     assert not it.events("base_change_restart")
     assert it.row()["stop_kind"] == kind
     if facts is None:
