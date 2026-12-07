@@ -7,13 +7,11 @@ import json
 import shlex
 
 import pytest
-from support.harness import entry_of, v1_node
+from support.harness import NO_SETUP, v1_node
 
 from kraft import executor
 from kraft import policy as _policy
 from kraft.executor import dispatch, prompts, walk
-
-NO_SETUP = entry_of({"setup_command": ""})
 
 
 def _sub(task_id, **fields):

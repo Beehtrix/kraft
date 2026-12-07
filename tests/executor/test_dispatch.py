@@ -15,8 +15,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from support.dispatch import NO_SETUP, _agent, _dispatch_each_node, _dispatch_one, _exec, _one_task
+from support.dispatch import _agent, _dispatch_each_node, _dispatch_one, _exec, _one_task, _walk
 from support.harness import (
+    NO_SETUP_LAUNCH,
     entry_of,
     fake_docker_bin,
     fake_harness_home,
@@ -24,7 +25,6 @@ from support.harness import (
     v1_chain,
     v1_item,
     v1_resolved,
-    v1_walk,
     write_harness_profiles,
 )
 from support.never_signal import NEVER_SIGNAL, NEVER_SIGNAL_TEXT
@@ -42,11 +42,6 @@ def _implementer_prompt(fake_agent) -> str:
     """The shipped implementer's own `prompt:`, which a V1 agent instruction
     leads with -- read from the chain rather than restated here."""
     return fake_agent.quick_task.nodes[0].steps[0].tasks[0].task.prompt
-
-
-def _walk(tmp_path, repo, chain, **kwargs):
-    """File `chain` (node list or `ResolvedChain`) on `repo` and walk it once."""
-    return v1_walk(tmp_path, v1_chain(chain, repo=repo), repo=repo, **kwargs)
 
 
 def _attach(repo, kind, text="# doc\n"):
@@ -465,7 +460,7 @@ async def test_each_task_kind_reaches_its_own_adapter(item_on, tmp_path, monkeyp
         ({"id": "t", "kind": "forge", "target": "mr.open_draft"}, None),
     ):
         it = await item_on(_one_task(raw), wid=raw["kind"])
-        launch = replace(NO_SETUP, repo_entry=entry_of(entry or {"setup_command": ""}))
+        launch = replace(NO_SETUP_LAUNCH, repo_entry=entry_of(entry or {"setup_command": ""}))
         launch = replace(launch, forges=lambda: ("live", "unreadable"))
         assert await _dispatch_one(it, launch) == "done", raw
 
@@ -512,7 +507,7 @@ async def test_an_agent_task_contract_precedes_its_skill_and_steering(
 
     status = await _dispatch_one(
         it,
-        replace(NO_SETUP, skills_dir=skills),
+        replace(NO_SETUP_LAUNCH, skills_dir=skills),
     )
 
     assert status == "done"
@@ -681,7 +676,7 @@ async def _dispatch_seeded(
         run_dirs,
         work_item_id="w1",
         start_index=start,
-        launch=NO_SETUP,
+        launch=NO_SETUP_LAUNCH,
     )
     sessions = database.read(
         lambda c: c.execute("SELECT * FROM worker_sessions ORDER BY created_at").fetchall()
@@ -804,7 +799,7 @@ async def test_no_seeded_agent_task_carries_the_never_signal_rule_by_default(
 
     templates = _seeded(tmp_path, monkeypatch)
     launched = _capture_launches(monkeypatch)
-    launch = NO_SETUP
+    launch = NO_SETUP_LAUNCH
     argv: dict[str, str] = {}
     for n, chain_id in enumerate(TemplateLibrary.from_yaml_dir(templates).chain_ids):
         chain = _materialize(templates, chain_id, repo)

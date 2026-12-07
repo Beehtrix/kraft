@@ -7,8 +7,8 @@ import shlex
 import subprocess
 
 import pytest
-from support.harness import IN_PLACE, commit_all, git, v1_node, write
-from support.item_walk import NO_SETUP, approve, walk_once
+from support.harness import IN_PLACE, NO_SETUP, commit_all, git, v1_node, write
+from support.item_walk import approve, walk_once
 from support.workspace import (
     PUBLISH,
     only_the_root_has_an_identity,

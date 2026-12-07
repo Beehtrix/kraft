@@ -5,15 +5,14 @@ line budget."""
 from __future__ import annotations
 
 import pytest
-from support.harness import entry_of
+from support.harness import NO_SETUP, entry_of
 from support.item_walk import approve
 
 from kraft import executor, store
 from kraft.adapters import forge as _forge
 from kraft.executor import gates
 
-NO_SETUP = entry_of({"setup_command": ""})
-#: The same, on a forge: a V1 forge task runs on `backend: auto`, which reads
+#: `NO_SETUP`, on a forge: a V1 forge task runs on `backend: auto`, which reads
 #: the forge off the repo entry. Without one the task fails in-process on the
 #: missing forge before the patched `resolve` is ever asked for a backend.
 FORGE_REPO = entry_of({"setup_command": "", "forge": "github"})

@@ -10,13 +10,8 @@ from adapters.forge.nodes import back_half
 from kraft import builtins as _builtins
 from kraft import store
 from kraft.adapters import forge
-from support.harness import entry_of, git, make_repo_with_submodule
+from support.harness import NO_SETUP, git, make_repo_with_submodule
 from support.workspace import workspace_target
-
-#: A repo that needs no preparation, on a forge. A V1 forge task always runs on
-#: `backend: auto`, which reads the forge off the repo entry.
-NO_SETUP = entry_of({"setup_command": ""})
-
 
 RED = [(forge.FailedJob("test", "failed", "script_failure"),)]
 

@@ -17,8 +17,16 @@ from support.executor_gates import (
     _resolved,
     _review,
     _reviewed,
+    _walk,
 )
-from support.harness import entry_of, fake_harness_home, v1_chain, v1_resolved, v1_walk
+from support.harness import (
+    NO_SETUP_LAUNCH,
+    entry_of,
+    fake_harness_home,
+    v1_chain,
+    v1_resolved,
+    v1_walk,
+)
 
 from kraft import events, executor, item_paths, store
 from kraft import policy as _policy
@@ -29,8 +37,6 @@ from kraft.executor import resuming
 from kraft.executor.context import LaunchContext
 from kraft.templates.models import MaterializedChain
 
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
-
 
 def _spec_gate(**gate_extra):
     """spec (exec) -> spec_approval (gate) -> implementation (exec)."""
@@ -39,12 +45,6 @@ def _spec_gate(**gate_extra):
         {"id": "spec_approval", "kind": "gate", "artifact": "spec", **gate_extra},
         _exec("implementation", "build"),
     ]
-
-
-def _walk(it, **kwargs):
-    return executor.run_once(
-        it.database, it.run_dirs, work_item_id=it.id, launch=NO_SETUP, **kwargs
-    )
 
 
 def _fake_state(it):
@@ -61,7 +61,7 @@ def _evt(t, **payload):
     return {"type": t, "payload": payload, "created_at": "2026-09-12T00:00:00+00:00"}
 
 
-def _launch_review(it, node=None, launch=NO_SETUP):
+def _launch_review(it, node=None, launch=NO_SETUP_LAUNCH):
     return gates_module.gate_review.review(
         it.database,
         it.run_dirs,
@@ -273,7 +273,7 @@ async def test_a_walk_re_entered_at_an_approved_gate_passes_over_it(item_on):
 
 def _resume(it):
     return resuming.resume_once(
-        it.database, it.run_dirs, work_item_id=it.id, adopted={}, launch=NO_SETUP
+        it.database, it.run_dirs, work_item_id=it.id, adopted={}, launch=NO_SETUP_LAUNCH
     )
 
 
@@ -797,7 +797,7 @@ async def test_a_fixed_verdict_re_enters_the_execution_node_before_the_gate(item
     for wid in verdicts:
         it = await item_on(nodes, wid=wid, auto_gate=True)
         await _requested(it, "plan_approval")
-        await _review(it, policy=_cap(5), launch=NO_SETUP)
+        await _review(it, policy=_cap(5), launch=NO_SETUP_LAUNCH)
 
     # index 1 == `plan`, the execution node immediately before the gate. index 0
     # == `spec`, which is what the gate's own `reject_to` names. The two verdicts

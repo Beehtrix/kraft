@@ -3,7 +3,7 @@
 import json
 
 from support import worktree as wtree
-from support.harness import commit_all, git, write
+from support.harness import NO_SETUP, commit_all, git, write
 
 from kraft import builtins as kraft_builtins
 
@@ -42,7 +42,7 @@ def _child_worktree(database, run_dirs, repo):
         run_dirs,
         repo=str(repo),
         work_item_id="c1",
-        repo_entry=wtree.NO_SETUP,
+        repo_entry=NO_SETUP,
         attachments=json.loads(row["attachments"]),
     )
 
@@ -90,7 +90,7 @@ async def test_a_child_with_nothing_to_copy_records_the_fork_commit_as_its_docs_
     )
 
     await kraft_builtins.ensure_worktree(
-        database, run_dirs, repo=str(repo), work_item_id="c1", repo_entry=wtree.NO_SETUP
+        database, run_dirs, repo=str(repo), work_item_id="c1", repo_entry=NO_SETUP
     )
 
     row = database.read(

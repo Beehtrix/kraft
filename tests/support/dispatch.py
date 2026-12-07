@@ -2,10 +2,7 @@
 test files that import them."""
 
 from kraft.executor import dispatch
-from kraft.executor.context import LaunchContext
-from support.harness import entry_of
-
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
+from support.harness import NO_SETUP_LAUNCH, v1_chain, v1_walk
 
 
 def _agent(task_id="implement", **fields):
@@ -31,7 +28,7 @@ async def _dispatch_each_node(it, *, launch=None, **kwargs):
         )
 
 
-async def _dispatch_one(it, launch=NO_SETUP):
+async def _dispatch_one(it, launch=NO_SETUP_LAUNCH):
     node = it.chain.chain.nodes[0]
     return await dispatch.dispatch_node(
         it.database, it.run_dirs, node.steps[0].tasks[0], node, it.row(), it.repo, launch=launch
@@ -40,3 +37,8 @@ async def _dispatch_one(it, launch=NO_SETUP):
 
 def _one_task(raw, node_id="verify", step_id="checks"):
     return [{"id": node_id, "kind": "exec", "steps": [{"id": step_id, "tasks": [raw]}]}]
+
+
+def _walk(tmp_path, repo, chain, **kwargs):
+    """File `chain` (node list or `ResolvedChain`) on `repo` and walk it once."""
+    return v1_walk(tmp_path, v1_chain(chain, repo=repo), repo=repo, **kwargs)

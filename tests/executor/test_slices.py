@@ -7,7 +7,7 @@ import json
 
 import pytest
 from support.frozen import v1_frozen
-from support.harness import commit_all, entry_of, git, write
+from support.harness import NO_SETUP_LAUNCH, commit_all, entry_of, git, write
 from support.workspace import workspace_target
 
 from kraft import executor, store
@@ -15,8 +15,6 @@ from kraft.executor import gates as gates_module
 from kraft.executor import slices
 from kraft.executor.context import LaunchContext
 from kraft.templates.environment import WorkItemTarget
-
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 PLAN = """# Plan
 
@@ -84,7 +82,7 @@ def _walk(it, **kw):
         it.database,
         it.run_dirs,
         work_item_id=it.id,
-        launch=NO_SETUP,
+        launch=NO_SETUP_LAUNCH,
         policy=kw.pop("policy", None),
         **kw,
     )

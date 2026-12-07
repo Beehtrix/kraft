@@ -6,14 +6,10 @@ from __future__ import annotations
 import dataclasses
 
 from kraft import escalate, events
-from kraft.executor.context import LaunchContext
-from support.harness import entry_of, v1_node
-
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
-
+from support.harness import NO_SETUP_LAUNCH, entry_of, v1_node
 
 TESTED = dataclasses.replace(
-    NO_SETUP, repo_entry=entry_of({"setup_command": "", "test_command": "true"})
+    NO_SETUP_LAUNCH, repo_entry=entry_of({"setup_command": "", "test_command": "true"})
 )
 
 
@@ -67,7 +63,12 @@ async def _requested(it):
 
 async def _escalate(it, auto):
     return await escalate.dispatch(
-        it.database, it.run_dirs, work_item_id=it.id, message="help", launch=NO_SETUP, auto=auto
+        it.database,
+        it.run_dirs,
+        work_item_id=it.id,
+        message="help",
+        launch=NO_SETUP_LAUNCH,
+        auto=auto,
     )
 
 

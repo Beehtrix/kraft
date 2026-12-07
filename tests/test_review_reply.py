@@ -12,6 +12,7 @@ import pytest
 from support.addons import drop_store, install_release, pinned_chain
 from support.harness import (
     IN_PLACE,
+    NO_SETUP_LAUNCH,
     entry_of,
     git,
     seed_v1_library,
@@ -24,8 +25,6 @@ from kraft import executor, inplace, item_paths, review_reply, reviewed_head, st
 
 _FAKE_AGENT = Path(__file__).parent / "support" / "fake_agent.py"
 FAKE_AGENT_COMMAND = f"{sys.executable} {_FAKE_AGENT}"
-
-LAUNCH = executor.LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 
 def _seed(tmp_path, monkeypatch):
@@ -66,7 +65,7 @@ async def test_the_reply_agent_runs_under_the_gate_told_to_change_nothing(
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "replied"
@@ -120,7 +119,7 @@ async def test_a_review_reply_restores_the_pinned_store(
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "replied"
@@ -163,7 +162,7 @@ async def test_nothing_unanswered_launches_nothing(item_on, run_dirs, tmp_path, 
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "nothing_to_answer"
@@ -193,7 +192,7 @@ async def test_a_crashing_reply_agent_leaves_the_thread_unanswered_not_escalated
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "failed"
@@ -218,7 +217,7 @@ async def test_a_write_to_the_worktree_is_recorded_not_escalated(
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "wrote"
@@ -250,7 +249,7 @@ async def test_a_failure_before_the_launch_is_recorded_not_escalated(
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "failed"
@@ -279,7 +278,7 @@ async def test_an_item_model_stored_before_model_ids_were_checked_never_reaches_
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "failed"
@@ -316,7 +315,7 @@ async def test_the_comment_reviews_summary_reaches_the_reply_agent(
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert "Mostly fine; one question." in prompts.read_text()
@@ -339,7 +338,7 @@ async def test_no_reply_agent_starts_without_its_checkout(
             work_item_id=it.id,
             gate=GATE,
             nodes=it.chain.chain.nodes,
-            launch=LAUNCH,
+            launch=NO_SETUP_LAUNCH,
         )
 
     assert it.sessions() == []
@@ -397,7 +396,7 @@ async def test_an_in_place_reply_never_touches_the_persons_checkout(
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "wrote"
@@ -425,7 +424,7 @@ async def test_a_reply_agent_whose_copy_fails_records_a_failure(
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "failed"
@@ -459,7 +458,7 @@ async def test_an_in_place_reply_agent_that_writes_nothing_did_not_write(
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "replied"
@@ -489,7 +488,7 @@ async def test_the_reply_agent_runs_where_the_item_places_its_node(
         work_item_id=it.id,
         gate=GATE,
         nodes=it.chain.chain.nodes,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert [kw["runner"] for kw in seen] == ["gpu"]

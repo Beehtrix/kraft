@@ -5,10 +5,10 @@ are in `test_reply_round.py`."""
 import json
 
 import pytest
+from support.harness import NO_SETUP_LAUNCH
 from support.measurement import _NEEDS_CONTEXT_NODE
 from support.walk_early import (  # noqa: F401 -- the walk's own rig, and its judge fixture
     CLEAN,
-    LAUNCH,
     REAL,
     RED,
     _cycles,
@@ -294,7 +294,7 @@ async def test_a_reply_round_record_keeps_the_earlier_triage_findings_as_unmeasu
         it.row(),
         it.repo,
         policy=_policy.Policy(loops={}, default=_policy.Cap(9, 3600)),
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
         start_step=1,
     )
 

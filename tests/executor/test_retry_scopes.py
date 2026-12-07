@@ -5,7 +5,7 @@ controls and run forks")."""
 from __future__ import annotations
 
 import pytest
-from support.harness import entry_of
+from support.harness import NO_SETUP_LAUNCH
 
 from kraft import executor, store
 from kraft.executor import dispatch
@@ -26,7 +26,6 @@ CHAIN = """
 - {id: b, kind: exec, tasks: [{id: w, kind: subprocess, command: "true"}]}
 """
 
-LAUNCH = executor.LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 REST = ["a.second.z", "b.main.w"]
 
 
@@ -60,7 +59,7 @@ async def _retry(it, path):
         work_item_id=it.id,
         target=ChainPath.parse(chain, path) if path else None,
         by_person=True,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
 

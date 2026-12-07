@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from support.harness import entry_of
+from support.harness import NO_SETUP_LAUNCH
 
 from kraft import executor, store
 from kraft.executor import dispatch
@@ -24,8 +24,6 @@ CHAIN = """
       tasks: [{id: c, kind: subprocess, command: "true"}]
 - {id: after, kind: exec, tasks: [{id: d, kind: subprocess, command: "true"}]}
 """
-
-LAUNCH = executor.LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 
 @pytest.fixture
@@ -61,7 +59,7 @@ async def test_skip_task_does_not_skip_sibling(item_on, database, run_dirs, held
     started, release = held
     it = await item_on(CHAIN, worktree=True)
     walk = asyncio.create_task(
-        executor.run_once(database, run_dirs, work_item_id=it.id, launch=LAUNCH)
+        executor.run_once(database, run_dirs, work_item_id=it.id, launch=NO_SETUP_LAUNCH)
     )
     await _both_running(started)
 
@@ -85,7 +83,7 @@ async def test_a_skipped_step_is_not_dispatched_when_the_walk_reaches_it(
     it = await item_on(CHAIN, worktree=True)
     await database.write(lambda c: store.skip_scope(c, it.id, "n.then", None))
     walk = asyncio.create_task(
-        executor.run_once(database, run_dirs, work_item_id=it.id, launch=LAUNCH)
+        executor.run_once(database, run_dirs, work_item_id=it.id, launch=NO_SETUP_LAUNCH)
     )
     await _both_running(started)
     for path in ("n.pair.a", "n.pair.b"):

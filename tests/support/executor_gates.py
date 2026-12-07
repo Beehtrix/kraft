@@ -1,9 +1,10 @@
 """Helpers from `tests/executor/test_gates.py`, shared with the
 test files that import them."""
 
-from kraft import events
+from kraft import events, executor
 from kraft import policy as _policy
 from kraft.executor import gates as gates_module
+from support.harness import NO_SETUP_LAUNCH
 
 
 def _no_review(monkeypatch, why):
@@ -57,3 +58,9 @@ def _review(it, **kwargs):
 
 async def _resolved(value):
     return value
+
+
+def _walk(it, **kwargs):
+    return executor.run_once(
+        it.database, it.run_dirs, work_item_id=it.id, launch=NO_SETUP_LAUNCH, **kwargs
+    )

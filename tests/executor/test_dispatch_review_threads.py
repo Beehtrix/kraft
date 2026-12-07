@@ -5,7 +5,8 @@ the line budget."""
 from __future__ import annotations
 
 import pytest
-from support.harness import entry_of, v1_chain, v1_walk
+from support.dispatch import _walk
+from support.harness import entry_of
 
 from kraft import store
 from kraft.executor import dispatch
@@ -24,11 +25,6 @@ async def _publish(database, wid="w1"):
         )
     )
     return tid
-
-
-def _walk(tmp_path, repo, chain, **kwargs):
-    """File `chain` (node list or `ResolvedChain`) on `repo` and walk it once."""
-    return v1_walk(tmp_path, v1_chain(chain, repo=repo), repo=repo, **kwargs)
 
 
 async def test_the_implementer_prompt_carries_a_mid_run_thread(tmp_path, repo, fake_agent):

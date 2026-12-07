@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import yaml
-from support.harness import commit_all, entry_of, v1_named_chain, v1_node, v1_task, write
+from support.harness import NO_SETUP, commit_all, entry_of, v1_named_chain, v1_node, v1_task, write
 
 from kraft import events, executor, item_paths, store
 from kraft.adapters import forge as _forge
@@ -21,8 +21,6 @@ from kraft.executor import dispatch, prompts
 from kraft.executor.reply_round import ReplyRound
 from kraft.templates.environment import WorkItemTarget
 from kraft.templates.models import AgentInput
-
-NO_SETUP = entry_of({"setup_command": ""})
 
 
 def _node(**agent_fields):

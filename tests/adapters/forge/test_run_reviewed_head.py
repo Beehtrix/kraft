@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from support.addons import with_origin
 from support.forge_run_merge_queue import _on_branch, _open
-from support.harness import commit_all, entry_of, git, write
+from support.harness import NO_SETUP, commit_all, entry_of, git, write
 from support.workspace import only_the_root_has_an_identity, publishable_item, run_forge_task
 
 from kraft import builtins as _builtins
@@ -23,7 +23,6 @@ from kraft.executor.context import LANDED_UNREVIEWED, UNREVIEWED_HEAD
 from .nodes import back_half, forge_node
 
 ON_A_FORGE = entry_of({"setup_command": "", "forge": "github"})
-NO_SETUP = entry_of({"setup_command": ""})
 
 #: `merge`'s `on_merge_rejected`, rewinding to `open_mr`, before the final gate.
 REJECTED = {

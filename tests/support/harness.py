@@ -14,6 +14,7 @@ from typing import Any
 
 import yaml
 
+from kraft.executor.context import LaunchContext
 from support import fast_yaml
 from support.chain_builders import (  # re-exported: the v1_* family, and IN_PLACE
     IN_PLACE,  # noqa: F401
@@ -56,6 +57,10 @@ def entry_of(fields: dict) -> Any:
 
     return RepoEntry.model_validate({"path": "/repo", **fields})
 
+
+#: A repo that deliberately needs no preparation: its `setup_command` is "", not unset.
+NO_SETUP = entry_of({"setup_command": ""})
+NO_SETUP_LAUNCH = LaunchContext(repo_entry=NO_SETUP)
 
 #: Commits are made at a fixed time so that building the same tree twice gives
 #: the same SHA. A commit hash covers its own timestamp at one-second
@@ -737,7 +742,6 @@ async def v1_walk(
     from kraft import db as _db
     from kraft import events as _events
     from kraft import executor
-    from kraft.executor.context import LaunchContext
     from kraft.paths import RunDirs
 
     rd = run_dirs or RunDirs(tmp_path / "run").ensure()
@@ -754,10 +758,8 @@ async def v1_walk(
             steer=steer,
             start_index=start_index,
             start_step=start_step,
-            # `setup_command: ""` is the repo declaring it needs no preparation;
-            # a repo entry without one refuses to cut a worktree at all.
             launch=LaunchContext(
-                repo_entry=entry_of({"setup_command": ""}) if repo_entry is None else repo_entry,
+                repo_entry=NO_SETUP if repo_entry is None else repo_entry,
                 item_repo_id=item_repo_id,
             ),
         )

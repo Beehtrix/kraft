@@ -6,10 +6,9 @@ import json
 
 import pytest
 from support.executor_escalation import _taken_over
-from support.harness import git
+from support.harness import NO_SETUP, git
 from support.item_walk import (
     MERGE_POLICY,
-    NO_SETUP,
     approve,
     commits_a_fix,
     merge_chain,

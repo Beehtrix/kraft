@@ -11,11 +11,7 @@ import pytest
 from kraft import builtins as kraft_builtins
 from kraft import store
 from kraft.config import git_read
-from support.harness import commit_all, entry_of
-
-#: A repo that deliberately needs no preparation. Most of these tests are about
-#: git and attachments, not environments.
-NO_SETUP = entry_of({"setup_command": ""})
+from support.harness import NO_SETUP, commit_all
 
 
 async def prepare(database, rd, repo, *, repo_entry=None, attachments=None, work_item_id="w1"):

@@ -7,14 +7,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from support.harness import entry_of, v1_node, v1_task
+from support.executor_gates import _walk
+from support.harness import NO_SETUP_LAUNCH, v1_node, v1_task
+from support.revision import _run
 
-from kraft import executor, store
+from kraft import store
 from kraft.api.routes import gates as gates_route
-from kraft.executor.context import LaunchContext
 from kraft.templates.library import TemplateLibrary
 
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 GATE = "revision_approval"
 
 LIBRARY = TemplateLibrary.from_mappings(
@@ -25,14 +25,6 @@ LIBRARY = TemplateLibrary.from_mappings(
     (),
     library_path=Path("library.yaml"),
 )
-
-
-def _run(id: str) -> dict:
-    return {
-        "id": id,
-        "kind": "exec",
-        "tasks": [{"id": "run", "kind": "subprocess", "command": "true"}],
-    }
 
 
 def _chain(tmp_path: Path, change: dict) -> list[dict]:
@@ -59,12 +51,6 @@ PROPOSAL = {
         {"after": "build", "node": {"id": "checked", "extends": "extra_check"}, "evidence": "plan"}
     ],
 }
-
-
-def _walk(it, **kwargs):
-    return executor.run_once(
-        it.database, it.run_dirs, work_item_id=it.id, launch=NO_SETUP, **kwargs
-    )
 
 
 def _state(it, library=LIBRARY):
@@ -251,7 +237,7 @@ async def test_a_resume_after_an_approved_revision_runs_the_revised_chain(item_o
     await _approve(it)
 
     await resuming.resume_once(
-        it.database, it.run_dirs, work_item_id=it.id, adopted={}, launch=NO_SETUP
+        it.database, it.run_dirs, work_item_id=it.id, adopted={}, launch=NO_SETUP_LAUNCH
     )
 
     assert _completed(it) == ["revise", GATE, "build", "checked"]

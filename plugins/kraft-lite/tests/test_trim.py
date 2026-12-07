@@ -1,7 +1,8 @@
 """`trim`: the nodes an attachment makes redundant dropped, as Kraft's
 `ResolvedChain.trim_for_attachments` drops them, and every pointer a kept node
 holds into a dropped one cleared or moved. The chains are built under
-`tmp_path`, as in `test_chains.py`, whose library and helpers they reuse."""
+`tmp_path`, as in `test_chains.py`, from the library and helpers the two
+share (`support/chains.py`)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import pytest
 
 import kl_chains
 
-from .test_chains import DEFAULT_IDS, LIBRARY, write_library
+from .support.chains import DEFAULT_IDS, LIBRARY, write_library
 
 #: A chain whose gate on the plan sends a rejection back to the spec's author.
 CROSSED = """\

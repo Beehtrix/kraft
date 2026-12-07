@@ -8,12 +8,10 @@ import shlex
 from types import SimpleNamespace
 
 import pytest
-from support.harness import entry_of, v1_node, v1_task
+from support.harness import NO_SETUP, v1_node, v1_task
 
 from kraft import executor
 from kraft.executor import prompts, stops
-
-NO_SETUP = entry_of({"setup_command": ""})
 
 
 def _walk(it):

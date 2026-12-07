@@ -15,12 +15,11 @@ import dataclasses
 from pathlib import Path
 
 import pytest
-from support.harness import entry_of
+from support.harness import NO_SETUP_LAUNCH, entry_of
 from support.policy_enforcement import (
     _BUILTIN,
     _OTHER,
     _SANDBOX,
-    NO_SETUP,
     TESTED,
     _agent,
     _escalate,
@@ -38,7 +37,7 @@ from kraft.executor.context import BUDGET, CONFIG_ERROR
 from kraft.templates.models import MaterializedChain, ResolvedChain
 
 
-async def _dispatch(it, launch=NO_SETUP):
+async def _dispatch(it, launch=NO_SETUP_LAUNCH):
     node = it.chain.chain.nodes[0]
     return await dispatch.dispatch_node(
         it.database, it.run_dirs, node.steps[0].tasks[0], node, it.row(), it.repo, launch=launch
@@ -75,7 +74,7 @@ async def test_a_live_repository_deny_list_still_applies_on_top_of_the_frozen_on
     come from the live entry."""
     it = await item_on(_node(_agent(), policy={"deny_tools": ["WebFetch"]}))
     launch = dataclasses.replace(
-        NO_SETUP, repo_entry=entry_of({"setup_command": "", "deny_tools": ["Bash"]})
+        NO_SETUP_LAUNCH, repo_entry=entry_of({"setup_command": "", "deny_tools": ["Bash"]})
     )
 
     assert await _dispatch(it, launch) == "done"
@@ -112,7 +111,7 @@ async def test_a_policy_sandbox_wraps_the_task_and_the_repository_cannot_turn_it
         | ({"sandbox": repo_sandbox} if repo_sandbox is not None else {})
     )
 
-    await _dispatch(it, dataclasses.replace(NO_SETUP, repo_entry=entry))
+    await _dispatch(it, dataclasses.replace(NO_SETUP_LAUNCH, repo_entry=entry))
 
     assert seen["sandbox"] == _SANDBOX
 
@@ -264,7 +263,7 @@ async def test_the_fix_loop_counts_under_the_bounds_its_node_policy_resolves(ite
         it.row(),
         it.repo,
         policy=_policy.Policy(loops={}, default=_policy.Cap(9, 3600)),
-        launch=NO_SETUP,
+        launch=NO_SETUP_LAUNCH,
     )
 
     counter = it.database.read(lambda c: store.read_counter(c, it.id, "implementation.fix_loop"))
@@ -296,7 +295,7 @@ async def test_an_items_own_node_cap_binds_that_nodes_fix_loop(item_on, script):
         stale,
         it.repo,
         policy=_policy.Policy(loops={}, default=_policy.Cap(9, 3600)),
-        launch=NO_SETUP,
+        launch=NO_SETUP_LAUNCH,
     )
 
     counter = it.database.read(lambda c: store.read_counter(c, it.id, "implementation.fix_loop"))
@@ -312,7 +311,13 @@ async def test_a_node_entered_after_a_policy_change_launches_under_it(item_on, f
     await _set_item_policy(it, allowed_tools=["Read"])
 
     await walk.walk_node(
-        it.database, it.run_dirs, it.id, it.chain.chain.nodes[0], stale, it.repo, launch=NO_SETUP
+        it.database,
+        it.run_dirs,
+        it.id,
+        it.chain.chain.nodes[0],
+        stale,
+        it.repo,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert _flag(fake_agent.argv()[0], "--allowedTools") == ["Read"]
@@ -340,7 +345,7 @@ async def test_a_gate_reviewer_launches_under_its_gates_policy(item_on, fake_age
         work_item_id=it.id,
         gate="spec_approval",
         node=it.chain.chain.nodes[1],
-        launch=NO_SETUP,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert seen["allowed_tools"] == ("Read",)
@@ -416,7 +421,7 @@ async def test_every_launch_carries_its_policys_grants(item_on, fake_agent, monk
             work_item_id=it.id,
             gate="spec_approval",
             node=it.chain.chain.nodes[1],
-            launch=NO_SETUP,
+            launch=NO_SETUP_LAUNCH,
         )
     elif launch == "escalation":
         await _escalate(await item_on(_node(_agent(), policy=grants), "implementation"), auto=False)
@@ -487,7 +492,7 @@ async def test_a_gate_reviewer_on_a_harness_its_policy_disallows_never_launches(
             work_item_id=it.id,
             gate="spec_approval",
             node=it.chain.chain.nodes[1],
-            launch=NO_SETUP,
+            launch=NO_SETUP_LAUNCH,
         )
     assert seen == {}
 
@@ -512,7 +517,7 @@ async def test_a_recovery_and_a_judge_launch_under_their_own_scopes_policy(
     the handler's narrowing reaches its argv, not the node's allowlist."""
     it = await item_on(_fixing_node(where), "implementation")
     node = it.chain.chain.nodes[0]
-    common = dict(launch=NO_SETUP, budget=_policy.NO_BUDGET)
+    common = dict(launch=NO_SETUP_LAUNCH, budget=_policy.NO_BUDGET)
     if where == "repair":
         await dispatch.run_recovery(
             it.database,
@@ -614,7 +619,7 @@ async def test_a_gate_reviewer_runs_in_a_sandbox_another_node_set(item_on, fake_
         work_item_id=it.id,
         gate="spec_approval",
         node=it.chain.chain.nodes[1],
-        launch=NO_SETUP,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert seen["sandbox"] == _SANDBOX
@@ -661,7 +666,7 @@ async def test_an_item_filed_with_two_sandboxes_stops_rather_than_pick_one(item_
     monkeypatch.undo()
 
     with pytest.raises(RuntimeError, match="different sandboxes"):
-        dispatch.item_sandbox(it.row(), NO_SETUP)
+        dispatch.item_sandbox(it.row(), NO_SETUP_LAUNCH)
 
 
 async def test_a_work_items_own_sandbox_wraps_the_whole_item(item_on):

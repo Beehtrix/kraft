@@ -1,10 +1,6 @@
-from support.harness import commit_all, entry_of, git, make_repo, v1_named_chain
+from support.harness import NO_SETUP, commit_all, entry_of, git, make_repo, v1_named_chain
 
 from kraft import executor, policy, store
-
-#: A repo that deliberately needs no preparation. Most tests here are about
-#: resuming a chain, not environments.
-NO_SETUP = entry_of({"setup_command": ""})
 
 
 def _quick_task(tmp_path):

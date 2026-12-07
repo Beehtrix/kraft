@@ -75,7 +75,8 @@ async def test_a_task_whose_sandbox_cannot_be_resolved_stops_as_its_own_session(
 async def test_a_gate_review_whose_sandbox_cannot_be_resolved_stops_as_its_own_session(
     item_on, monkeypatch, fake_agent
 ):
-    from support.policy_enforcement import _OTHER, _SANDBOX, NO_SETUP, _requested, _reviewed_gate
+    from support.harness import NO_SETUP_LAUNCH
+    from support.policy_enforcement import _OTHER, _SANDBOX, _requested, _reviewed_gate
 
     chain = _reviewed_gate({"sandbox": _OTHER})
     chain[0]["tasks"][0]["policy"] = {"sandbox": _SANDBOX}
@@ -90,7 +91,7 @@ async def test_a_gate_review_whose_sandbox_cannot_be_resolved_stops_as_its_own_s
         work_item_id=it.id,
         gate="spec_approval",
         node=gate,
-        launch=NO_SETUP,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert (verdict, launched) == ("undecided", [])
@@ -139,7 +140,8 @@ async def test_a_gate_review_whose_steering_cannot_be_resolved_ends_undecided_no
     `resolve_agent_task` used to reach `deps.guard`'s generic catch instead of
     this clean `("undecided", note)`, and left `gate_auto_review_started`
     dangling with no terminal event for `_gate_review_attempts` to count."""
-    from support.policy_enforcement import NO_SETUP, _requested, _reviewed_gate
+    from support.harness import NO_SETUP_LAUNCH
+    from support.policy_enforcement import _requested, _reviewed_gate
 
     it = await item_on(_reviewed_gate({}), auto_gate=True)
     launched = _never_launches(monkeypatch)
@@ -153,7 +155,7 @@ async def test_a_gate_review_whose_steering_cannot_be_resolved_ends_undecided_no
         work_item_id=it.id,
         gate="spec_approval",
         node=gate,
-        launch=NO_SETUP,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert (verdict, launched) == ("undecided", [])
@@ -185,7 +187,8 @@ async def test_a_gate_review_in_a_sandbox_without_network_stops_as_its_own_sessi
 ):
     """The adapter's refusal of a sandbox with no `network:` reaches the gate
     as the reviewer's own config-error session, not a crash in the gate loop."""
-    from support.policy_enforcement import NO_SETUP, _requested, _reviewed_gate
+    from support.harness import NO_SETUP_LAUNCH
+    from support.policy_enforcement import _requested, _reviewed_gate
 
     bare = {"kind": "docker", "image": "x"}
     it = await item_on(_reviewed_gate({"sandbox": bare}), auto_gate=True)
@@ -200,7 +203,7 @@ async def test_a_gate_review_in_a_sandbox_without_network_stops_as_its_own_sessi
         work_item_id=it.id,
         gate="spec_approval",
         node=gate,
-        launch=NO_SETUP,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert (verdict, launched) == ("undecided", [])

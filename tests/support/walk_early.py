@@ -8,11 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from kraft import executor
 from kraft import policy as _policy
 from kraft.executor import dispatch, walk
 from support.chain_builders import v1_node, v1_task
-from support.harness import entry_of
+from support.harness import NO_SETUP_LAUNCH
 
 REVIEWER = Path(__file__).resolve().parents[1] / "support" / "fake_reviewer.py"
 
@@ -31,9 +30,6 @@ REAL = frozenset({"bots", "triage", "ci", "fix"})
 
 
 POLICY = _policy.Policy(loops={}, default=_policy.Cap(9, 3600))
-
-
-LAUNCH = executor.LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 
 class Judge:
@@ -101,7 +97,7 @@ async def _walk(it, start_step=0):
         it.row(),
         it.repo,
         policy=POLICY,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
         start_step=start_step,
     )
 

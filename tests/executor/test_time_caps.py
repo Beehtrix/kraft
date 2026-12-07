@@ -17,9 +17,9 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from support.harness import entry_of, v1_node
+from support.harness import NO_SETUP_LAUNCH, v1_node
 
-from kraft import analytics, caps, executor, store
+from kraft import analytics, caps, store
 from kraft import policy as _policy
 from kraft.adapters import subprocess as _subprocess
 from kraft.executor import gates, walk
@@ -29,7 +29,6 @@ from kraft.templates.models import Chain, ResolvedChain
 from kraft.vocab import LimitEvent
 from kraft.worker.backends import docker as docker_backend
 
-LAUNCH = executor.LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 POLICY = _policy.Policy(loops={}, default=_policy.Cap(9, 3600))
 FIELDS = ("time_cap_minutes", "total_time_cap_minutes")
 WHAT = {"time_cap_minutes": "time cap", "total_time_cap_minutes": "total time cap"}
@@ -75,7 +74,7 @@ def _walk(it):
         it.row(),
         it.repo,
         policy=POLICY,
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
 
@@ -221,7 +220,7 @@ async def test_a_cap_stop_spends_no_attempt_and_is_not_escalated(item_on, monkey
         it.run_dirs,
         work_item_id=it.id,
         policy=_policy.Policy(loops={}, default=_policy.Cap(1, 1), auto_escalate_delay_s=0),
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
     assert status == "needs_human" and dispatched == []
 

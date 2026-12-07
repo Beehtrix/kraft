@@ -14,8 +14,6 @@ from kraft.adapters import forge
 from kraft.executor.context import LaunchContext
 from kraft.templates.models import AgentInput, Chain
 
-NO_SETUP = entry_of({"setup_command": ""})
-
 
 def _forge(id, target):
     return {"id": id, "kind": "exec", "tasks": [{"id": id, "kind": "forge", "target": target}]}

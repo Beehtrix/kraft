@@ -10,14 +10,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from support.harness import entry_of
+from support.harness import NO_SETUP_LAUNCH
 
 from kraft import builtins as _builtins
 from kraft import ids
 from kraft.executor import dispatch
-from kraft.executor.context import LaunchContext
 
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 _BUILTIN = {"id": "scopes", "kind": "builtin", "ref": "kraft.verify_changed_test_scopes"}
 _FORGE = {"id": "sync", "kind": "forge", "target": "mr.sync"}
 
@@ -57,7 +55,7 @@ async def test_a_task_that_raises_leaves_its_session_and_the_reason(
             node,
             it.row(),
             it.repo,
-            launch=NO_SETUP,
+            launch=NO_SETUP_LAUNCH,
         )
 
     [row] = it.sessions("implementation")
@@ -85,7 +83,7 @@ async def test_a_raise_during_a_resumed_wait_closes_that_wait_s_row(item_on, mon
             node,
             it.row(),
             it.repo,
-            launch=NO_SETUP,
+            launch=NO_SETUP_LAUNCH,
         )
 
     [row] = it.sessions("implementation")
@@ -113,7 +111,7 @@ async def test_a_raise_leaves_a_session_that_already_finished_as_it_ended(item_o
             node,
             it.row(),
             it.repo,
-            launch=NO_SETUP,
+            launch=NO_SETUP_LAUNCH,
         )
 
     [row] = it.sessions("implementation")

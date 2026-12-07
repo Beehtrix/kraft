@@ -38,6 +38,7 @@ from support.harness import (
     write_agent_profiles,
     write_own_result,
 )
+from support.revision import _run
 
 from kraft import events, executor, gate_review, store
 from kraft.adapters import agent as agent_mod
@@ -68,14 +69,6 @@ REVISION_LAUNCH = LaunchContext(
 )
 
 REVIEWER = {"id": "reviewer", "kind": "agent", "harness": "fake", "prompt": "review it"}
-
-
-def _run(id: str) -> dict:
-    return {
-        "id": id,
-        "kind": "exec",
-        "tasks": [{"id": "run", "kind": "subprocess", "command": "true"}],
-    }
 
 
 def _artifact_body(change: dict) -> str:

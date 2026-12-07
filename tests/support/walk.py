@@ -5,14 +5,9 @@ import shlex
 
 from kraft import executor, store
 from kraft import policy as _policy
-from support.harness import entry_of
+from support.harness import NO_SETUP, entry_of
 
-#: A repo that deliberately needs no preparation. Most walk tests are about
-#: chain walking, not environments.
-NO_SETUP = entry_of({"setup_command": ""})
-
-
-#: The same, on a forge: a V1 forge task runs on `backend: auto`, which reads
+#: `NO_SETUP`, on a forge: a V1 forge task runs on `backend: auto`, which reads
 #: the forge off the repo entry. Without one the task fails in-process on the
 #: missing forge before the patched `resolve` is ever asked for a backend.
 FORGE_REPO = entry_of({"setup_command": "", "forge": "github"})

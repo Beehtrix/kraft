@@ -10,16 +10,13 @@ import sys
 from pathlib import Path
 
 import pytest
-from support.harness import entry_of, v1_node
+from support.harness import NO_SETUP_LAUNCH, entry_of, v1_node
 
 from kraft import events, executor, rate_limit_retry, store
 from kraft import policy as _policy
 from kraft.adapters import forge
 from kraft.executor import dispatch, gates, prompts
 from kraft.vocab import ForgeEvent
-
-NO_SETUP = entry_of({"setup_command": ""})
-LAUNCH = executor.LaunchContext(repo_entry=NO_SETUP)
 
 
 def _sub(task_id):
@@ -49,7 +46,7 @@ def _walk(it, policy=None):
         it.run_dirs,
         work_item_id=it.id,
         policy=policy or _policy_(),
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
 
@@ -148,7 +145,7 @@ async def test_the_generic_auto_escalation_does_not_follow_a_declared_one(
         it.run_dirs,
         work_item_id=it.id,
         policy=_policy.Policy(loops={}, default=_policy.Cap(1, 1), auto_escalate_delay_s=0),
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "needs_human"
@@ -352,7 +349,7 @@ async def _generic(it, monkeypatch):
         it.run_dirs,
         work_item_id=it.id,
         policy=_policy.Policy(loops={}, default=_policy.Cap(1, 1), auto_escalate_delay_s=0),
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
     assert status == "needs_human"
     return dispatched

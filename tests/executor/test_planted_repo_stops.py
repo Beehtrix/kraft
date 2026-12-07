@@ -18,13 +18,12 @@ import os
 from pathlib import Path
 
 import pytest
-from support.harness import ALLOW_FILE, entry_of, git
+from support.harness import ALLOW_FILE, NO_SETUP_LAUNCH, entry_of, git
 
 from kraft import store
 from kraft.executor import dispatch, walk
 from kraft.executor.context import CONFIG_ERROR, LaunchContext
 
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 #: With `network:`: a claude-shaped agent is refused a sandbox without one.
 _SANDBOX = {
     "kind": "docker",
@@ -74,7 +73,13 @@ def _launches(monkeypatch, during=None) -> list:
 async def _dispatch(it):
     node = it.chain.chain.nodes[0]
     return await dispatch.dispatch_node(
-        it.database, it.run_dirs, node.steps[0].tasks[0], node, it.row(), it.repo, launch=NO_SETUP
+        it.database,
+        it.run_dirs,
+        node.steps[0].tasks[0],
+        node,
+        it.row(),
+        it.repo,
+        launch=NO_SETUP_LAUNCH,
     )
 
 
@@ -189,7 +194,7 @@ async def test_the_diagnosis_bundle_reads_no_status_while_a_sandboxed_session_ru
     await _co_task_live(it)
 
     bundle = await walk._diagnosis_bundle(
-        it.database, it.id, it.chain.chain.nodes[0], it.repo, NO_SETUP
+        it.database, it.id, it.chain.chain.nodes[0], it.repo, NO_SETUP_LAUNCH
     )
 
     if sandboxed:

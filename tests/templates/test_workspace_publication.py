@@ -10,7 +10,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from support.harness import commit_all, entry_of, git
+from support.harness import commit_all, git
 from support.workspace import (
     PUBLISH,
     ROOT_EMAIL,
@@ -26,9 +26,6 @@ from kraft import events, store
 from kraft.adapters import forge
 from kraft.adapters.forge.git import CliUnavailable
 from kraft.templates.models import DEFAULT_WAIT
-
-NO_SETUP = entry_of({"setup_command": ""})
-
 
 # ── publication order ──
 

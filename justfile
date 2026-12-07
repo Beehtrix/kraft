@@ -407,8 +407,7 @@ refresh-prices:
 # Check the test suite against docs/testing.md's mechanical rules: e2e markers
 # name a CLI, no unit test reaches a real bd, agent or forge CLI, the per-file line
 # budget, every test has an expectation, no helper body is copied across test
-# files, no test file imports from another. Both testpaths, kraft-lite's included
-# (the last rule is tests/ only).
+# files, no test file imports from another. Both testpaths, kraft-lite's included.
 [doc("Check the test suite against docs/testing.md's mechanical rules")]
 check-tests:
     uv run python dev/check_tests.py

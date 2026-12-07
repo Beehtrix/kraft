@@ -8,11 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-
-def section(body: str, number: int) -> str:
-    """One numbered `## N.` section of a skill, whitespace flattened; 0 is the whole skill."""
-    return " ".join((body.split(f"## {number}.")[1].split("\n## ")[0] if number else body).split())
-
+from .support.skill_wording import section
 
 #: (skill, section) -> row id -> needle. A needle may be a tuple: every part must be there.
 SAYS = {

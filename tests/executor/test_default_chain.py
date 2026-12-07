@@ -11,7 +11,7 @@ which a test library seeded for the fake agent turns into a subprocess.
 from pathlib import Path
 
 import pytest
-from support.harness import entry_of
+from support.harness import NO_SETUP
 from support.item_walk import approve, commits_a_fix, merge_drops, walk_once
 
 from kraft import db, events, executor, item_paths, store
@@ -22,7 +22,6 @@ from kraft.templates.models import BuiltinTask
 from kraft.vocab import ChainEvent
 
 SEEDED = Path(__file__).resolve().parents[2] / "config"
-NO_SETUP = entry_of({"setup_command": ""})
 POLICY = _policy.Policy(loops={}, default=_policy.Cap(3, 3600))
 
 

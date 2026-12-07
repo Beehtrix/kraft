@@ -14,21 +14,24 @@ open, no restart on `merge_request_feedback`) is
 tests/executor/test_default_chain.py's."""
 
 import pytest
-from support.harness import commit_all, entry_of, git
+from support.harness import NO_SETUP_LAUNCH, commit_all, entry_of, git
 
 from kraft import builtins as kraft_builtins
 from kraft import store
 from kraft.config import git_read
 from kraft.executor import dispatch
-from kraft.executor.context import LaunchContext
-
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 
 async def _dispatch_one(it):
     node = it.chain.chain.nodes[0]
     return await dispatch.dispatch_node(
-        it.database, it.run_dirs, node.steps[0].tasks[0], node, it.row(), it.repo, launch=NO_SETUP
+        it.database,
+        it.run_dirs,
+        node.steps[0].tasks[0],
+        node,
+        it.row(),
+        it.repo,
+        launch=NO_SETUP_LAUNCH,
     )
 
 
@@ -66,7 +69,13 @@ async def test_a_pushed_branch_is_not_force_rewritten_on_re_entry(item_on, run_d
 
     node = it.chain.chain.nodes[0]
     status = await dispatch.dispatch_node(
-        it.database, it.run_dirs, node.steps[0].tasks[0], node, it.row(), worktree, launch=NO_SETUP
+        it.database,
+        it.run_dirs,
+        node.steps[0].tasks[0],
+        node,
+        it.row(),
+        worktree,
+        launch=NO_SETUP_LAUNCH,
     )
 
     assert status == "done"

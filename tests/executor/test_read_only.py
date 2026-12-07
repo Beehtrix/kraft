@@ -15,16 +15,15 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from support.harness import entry_of, git, seed_v1_library, v1_node, write
+from support.harness import NO_SETUP_LAUNCH, git, seed_v1_library, v1_node, write
 from support.workspace import workspace_item
 
 from kraft import store
 from kraft.executor import dispatch, read_only, walk
-from kraft.executor.context import READ_ONLY_VIOLATED, LaunchContext
+from kraft.executor.context import READ_ONLY_VIOLATED
 from kraft.templates import models as tm
 from kraft.templates.environment import WorkItemTarget
 
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 _IN_PLACE = WorkItemTarget.for_repository("sample", in_place=True)
 
 
@@ -53,7 +52,7 @@ def _sub(task_id: str) -> dict:
 async def _walk(it) -> str:
     node = it.chain.chain.nodes[0]
     return await walk.walk_node(
-        it.database, it.run_dirs, it.id, node, it.row(), it.repo, launch=NO_SETUP
+        it.database, it.run_dirs, it.id, node, it.row(), it.repo, launch=NO_SETUP_LAUNCH
     )
 
 
@@ -129,10 +128,13 @@ async def test_an_in_place_folder_compared_fully_sees_an_uncommitted_write(item_
     comparison: a copy of the branch is Kraft's, never a person's."""
     it = await item_on([v1_node()], target=_IN_PLACE)
     git(it.repo, "branch", store.branch_for(it.row()))
-    before = read_only.snapshot(it.database, it.row(), NO_SETUP, it.repo, full=full)
+    before = read_only.snapshot(it.database, it.row(), NO_SETUP_LAUNCH, it.repo, full=full)
     write(it.repo, "calc.py", "edited\n")
 
-    assert read_only.changed(it.database, it.row(), NO_SETUP, it.repo, before, full=full) == files
+    assert (
+        read_only.changed(it.database, it.row(), NO_SETUP_LAUNCH, it.repo, before, full=full)
+        == files
+    )
 
 
 def _commits_the_persons_file(cwd: Path) -> None:
@@ -280,7 +282,7 @@ async def test_a_read_only_step_over_workspace_members_names_the_member_file(
     _launches(monkeypatch, lambda cwd: (cwd / "repos" / "pkg" / "new.txt").write_text("x\n"))
 
     verdict, failed, _ = await dispatch.measure_node(
-        database, run_dirs, row["id"], node, row, worktree, launch=NO_SETUP
+        database, run_dirs, row["id"], node, row, worktree, launch=NO_SETUP_LAUNCH
     )
 
     assert (verdict, [t.path for t in failed]) == (READ_ONLY_VIOLATED, ["build.check.t"])

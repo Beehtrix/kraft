@@ -7,7 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from support.gates_feedback import NO_SETUP, _published_thread
+from support.executor_gates import _walk
+from support.gates_feedback import _published_thread
 from support.harness import fake_harness_home
 
 from kraft import executor, store
@@ -23,12 +24,6 @@ def _exec(node_id, task_id="run"):
         "kind": "exec",
         "tasks": [{"id": task_id, "kind": "subprocess", "command": "true"}],
     }
-
-
-def _walk(it, **kwargs):
-    return executor.run_once(
-        it.database, it.run_dirs, work_item_id=it.id, launch=NO_SETUP, **kwargs
-    )
 
 
 def _cap(attempts):

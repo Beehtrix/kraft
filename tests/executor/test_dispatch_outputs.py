@@ -7,14 +7,13 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from support.harness import entry_of, git, v1_node, v1_task
+from support.harness import NO_SETUP, entry_of, git, v1_node, v1_task
 
 from kraft import executor, item_paths, outputs
 from kraft.adapters import forge
 from kraft.adapters import subprocess as _subprocess
 from kraft.executor import dispatch, prompts
 
-NO_SETUP = entry_of({"setup_command": ""})
 DECLARED = {"files": ["a.txt"], "variables": ["K"]}
 #: What a writer does: record where it was told to write, then leave its outputs.
 WRITE = (

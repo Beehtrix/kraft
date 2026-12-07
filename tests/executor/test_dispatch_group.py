@@ -3,15 +3,13 @@ local worker (one slot) are both in group `grp`."""
 
 import pytest
 from support.chain_builders import v1_node, v1_task
-from support.harness import entry_of, v1_chain
+from support.harness import NO_SETUP_LAUNCH, entry_of, v1_chain
 from support.remote import TOKEN, make_rig
 
 from kraft import executor, store
 from kraft.executor.context import LaunchContext
 from kraft.remote import local_link, registry
 from kraft.remote import runs as runs_mod
-
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 
 def _workers(*, local: bool = True):
@@ -38,7 +36,7 @@ async def grp(tmp_path, database, run_dirs, item_on):
     await r.hub.close()
 
 
-async def _walk(it, database, run_dirs, launch=NO_SETUP):
+async def _walk(it, database, run_dirs, launch=NO_SETUP_LAUNCH):
     return await executor.run_once(database, run_dirs, work_item_id=it.id, launch=launch)
 
 

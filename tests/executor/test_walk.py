@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from support.fake_beads import ON_FAKE_AND_REAL_BD
 from support.harness import (
+    NO_SETUP,
     commit_all,
     entry_of,
     fake_harness_home,
@@ -19,7 +20,6 @@ from support.harness import (
 )
 from support.walk import (
     FORGE_REPO,
-    NO_SETUP,
     _agent,
     _counter,
     _exec,

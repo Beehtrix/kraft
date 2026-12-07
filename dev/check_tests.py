@@ -67,10 +67,10 @@ Six checks, over both testpaths (`tests/` and `plugins/kraft-lite/tests/`):
       not); a ceiling more than DUPLICATE_HELPER_STALE_MARGIN above the real
       count is stale. Rule (c) is satisfied by splitting a file; this is
       what makes a split safe.
-  (f) no file under `tests/` imports from a test module or a conftest: a
-      helper two files share lives in `tests/support/` (or, for a fixture, a
-      `conftest.py` nothing imports). The kraft-lite plugin's tests are
-      outside this rule.
+  (f) no test file imports from a test module or a conftest: a helper two
+      files share lives in a `support/` package (`tests/support/`, or the
+      kraft-lite plugin's own), or, for a fixture, a `conftest.py` nothing
+      imports.
 
 A file this script cannot parse is a failure, not a skip: a checker that
 reads a parse error as "nothing to check here" is the exact bug this
@@ -190,7 +190,7 @@ EXPECTATION_ALLOWLIST: set[str] = {
 #: and the message names every copy so the new one is easy to find. A ceiling
 #: that sits more than its margin above the real count is stale: tighten it.
 #: Re-seed with `just shape-report --print-helper-ceiling`; hand-edit only to tighten.
-DUPLICATE_HELPER_CEILING = {"groups": 70, "copies": 161}
+DUPLICATE_HELPER_CEILING = {"groups": 66, "copies": 153}
 DUPLICATE_HELPER_STALE_MARGIN = {"groups": 1, "copies": 2}
 
 
@@ -771,9 +771,15 @@ def check_expectation_allowlist_is_current(all_test_ids: set[str]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def _support_of(relpath: str) -> Path:
+    """Where a file at `relpath` shares helpers: its own testpath's `support/`
+    (the kraft-lite plugin's tests import nothing from Kraft's)."""
+    return (PLUGIN_TESTS if Path(relpath).is_relative_to(PLUGIN_TESTS) else TESTS) / "support"
+
+
 def _in_support(relpath: str) -> bool:
-    """A file under `tests/support/`, where the shared helpers live."""
-    return Path(relpath).is_relative_to(TESTS / "support")
+    """A file in a `support/` package, where the shared helpers live."""
+    return Path(relpath).is_relative_to(_support_of(relpath))
 
 
 def _module_constants(module: ast.Module) -> dict[str, list[ast.expr]]:
@@ -858,8 +864,9 @@ class _Helper(NamedTuple):
 class HelperGroup(NamedTuple):
     #: `<most common name>#<sha1[:8]>`, from `helper_key`.
     key: str
-    #: every definition with this body: a `tests/support` one first when the
-    #: group has one (the original the rest duplicate), then path order.
+    #: every definition with this body: support ones first, then Kraft's
+    #: tree before the plugin's, in path order (`original` picks which
+    #: support one the rest duplicate).
     copies: list[_Helper]
 
     @property
@@ -872,8 +879,14 @@ class HelperGroup(NamedTuple):
 
     @property
     def original(self) -> _Helper | None:
-        """The `tests/support` function the other copies should import, if any."""
-        return self.copies[0] if self.copies[0].in_support else None
+        """The support function the other copies should import: one in the
+        tree of the first copy outside support, as neither test tree can
+        import the other's `support/`. Copies in both trees get Kraft's."""
+        home = next((_support_of(h.relpath) for h in self.copies if not h.in_support), None)
+        return next(
+            (h for h in self.copies if h.in_support and home in (None, _support_of(h.relpath))),
+            None,
+        )
 
 
 def helper_groups(trees: Mapping[str, ast.Module]) -> dict[str, HelperGroup]:
@@ -893,7 +906,17 @@ def helper_groups(trees: Mapping[str, ast.Module]) -> dict[str, HelperGroup]:
     return {
         fingerprint: HelperGroup(
             helper_key(most_common_name(h.name for h in found), fingerprint),
-            sorted(found, key=lambda h: (not h.in_support, h.relpath, h.lineno)),
+            # Kraft's tree before the plugin's: a group spanning both keeps
+            # naming `tests/support`, which Kraft's copies can import.
+            sorted(
+                found,
+                key=lambda h: (
+                    not h.in_support,
+                    Path(h.relpath).is_relative_to(PLUGIN_TESTS),
+                    h.relpath,
+                    h.lineno,
+                ),
+            ),
         )
         for fingerprint, found in by_fingerprint.items()
     }
@@ -923,12 +946,14 @@ def duplicate_helper_totals(counts: dict[str, int]) -> dict[str, int]:
 
 def _group_line(group: HelperGroup) -> str:
     """`_git (3 copies): tests/a.py:12, tests/b.py:40 -- <what to do>`, listing
-    every copy but a `tests/support` original, which the advice names."""
+    every copy but the support original, which the advice names."""
     if original := group.original:
-        listed = group.copies[1:]
+        listed = [h for h in group.copies if h is not original]
         fix = f"use {original.dotted} ({original.relpath}:{original.lineno})"
     else:
-        listed, fix = group.copies, "move it into tests/support/ and import it"
+        first = next(h for h in group.copies if not h.in_support)
+        listed = group.copies
+        fix = f"move it into {_support_of(first.relpath).as_posix()}/ and import it"
     where = ", ".join(f"{h.relpath}:{h.lineno}" for h in listed)
     return f"{group.name} ({len(group.copies)} copies): {where} -- {fix}"
 
@@ -969,7 +994,7 @@ def check_duplicate_helper_ceiling_is_current(counts: dict[str, int]) -> list[st
 
 
 # ---------------------------------------------------------------------------
-# (f) no file under tests/ imports from another test file
+# (f) no test file imports from another test file
 # ---------------------------------------------------------------------------
 
 
@@ -982,8 +1007,6 @@ def check_no_import_from_a_test_module(tree: ast.Module, relpath: str) -> list[s
     """`from .test_x import y`, `from worker.test_x import y`, `from worker
     import test_x`, `from .conftest import y` and `import test_x` each make a
     test module a support module nothing marks as shared."""
-    if not relpath.startswith(f"{TESTS.as_posix()}/"):
-        return []
     out = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
@@ -995,7 +1018,8 @@ def check_no_import_from_a_test_module(tree: ast.Module, relpath: str) -> list[s
         hit = next((name for name in named if _is_test_module(name)), None)
         if hit:
             out.append(
-                f"{relpath}:{node.lineno}: imports test-named `{hit}`; share through tests/support/"
+                f"{relpath}:{node.lineno}: imports test-named `{hit}`; "
+                f"share through {_support_of(relpath).as_posix()}/"
             )
     return out
 

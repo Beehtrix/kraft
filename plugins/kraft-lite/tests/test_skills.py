@@ -15,7 +15,7 @@ import kl_bindings
 import kl_chains
 import kl_shape
 
-from .test_skill_wording import section
+from .support.skill_wording import section
 
 PLUGIN = Path(__file__).resolve().parents[1]
 

@@ -4,18 +4,15 @@ import asyncio
 
 import pytest
 from support.chain_builders import v1_node, v1_task
-from support.harness import entry_of, v1_chain
+from support.harness import NO_SETUP_LAUNCH, v1_chain
 
 from kraft import executor, store
 from kraft.executor import dispatch
-from kraft.executor.context import LaunchContext
 from kraft.remote import local_link
-
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 
 async def _walk(it, database, run_dirs):
-    return await executor.run_once(database, run_dirs, work_item_id=it.id, launch=NO_SETUP)
+    return await executor.run_once(database, run_dirs, work_item_id=it.id, launch=NO_SETUP_LAUNCH)
 
 
 async def test_a_step_on_an_offline_machine_parks_the_item_and_runs_when_it_returns(

@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from support.dispatch import NO_SETUP
+from support.harness import NO_SETUP_LAUNCH
 
 from kraft import events
 from kraft.adapters.forge.replies import owed
@@ -61,7 +61,7 @@ async def _handed(it, monkeypatch, task=(0, 0), *seeded):
             node,
             it.row(),
             it.repo,
-            launch=NO_SETUP,
+            launch=NO_SETUP_LAUNCH,
         )
         == "done"
     )

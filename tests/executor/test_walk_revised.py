@@ -7,13 +7,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from support.harness import entry_of, v1_chain
+from support.harness import NO_SETUP, v1_chain
 
 from kraft import executor, store
 from kraft.templates import revision
 from kraft.templates.library import TemplateLibrary
 
-NO_SETUP = entry_of({"setup_command": ""})
 LIBRARY = TemplateLibrary.from_mappings(
     {"tasks": {"later": {"kind": "agent", "harness": "fake", "prompt": "Do it."}}},
     (),

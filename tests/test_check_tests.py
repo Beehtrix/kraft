@@ -519,6 +519,35 @@ class TestDuplicateHelpers:
         support = _parsed({"tests/support/harness.py": in_support} if in_support else {})
         assert _group_lines(ct, trees, support) == [line]
 
+    _CHAINS = "plugins/kraft-lite/tests/support/chains.py"
+    _USE_CHAINS = f"-- use support.chains.commit_all ({_CHAINS}:1)"
+
+    # Neither test tree can import the other's support package; copies in
+    # both trees get Kraft's advice.
+    @pytest.mark.parametrize(
+        ("extra", "fix"),
+        [
+            ([_CHAINS], _USE_CHAINS),
+            ([], "-- move it into plugins/kraft-lite/tests/support/ and import it"),
+            ([_CHAINS, "tests/support/harness.py"], _USE_CHAINS),
+            ([_CHAINS, "tests/test_c.py"], "-- move it into tests/support/ and import it"),
+        ],
+        ids=["plugin-support", "plugin-no-support", "both-supports", "copies-in-both-trees"],
+    )
+    def test_plugin_copies_are_told_their_own_trees_support_package(self, ct, extra, fix):
+        files = {f"plugins/kraft-lite/tests/test_{x}.py": self._PRIVATE for x in "ab"}
+        files |= {p: self._PUBLIC if "/support/" in p else self._PRIVATE for p in extra}
+        (line,) = _group_lines(ct, _parsed(files))
+        assert line.endswith(fix)
+        assert all(line.count(f"{p}:") == 1 for p in files)  # listed, or named as the original
+
+    def test_a_group_only_in_support_names_its_first_copy(self, ct):
+        support = _parsed({f"tests/support/{m}.py": self._PUBLIC for m in ("api", "harness")})
+        assert _group_lines(ct, {}, support) == [
+            "commit_all (2 copies): tests/support/harness.py:1 "
+            "-- use support.api.commit_all (tests/support/api.py:1)"
+        ]
+
     def test_a_genuinely_different_helper_with_the_same_name_is_not_flagged(self, ct):
         other = _GIT.replace("check=True", "check=False")
         trees = _parsed(
@@ -618,7 +647,7 @@ class TestDuplicateHelpers:
         out = capsys.readouterr().out
         assert "duplicated helper groups across test files: 1, over the ceiling of 0" in out
         assert (
-            "_commit (3 copies): plugins/kraft-lite/tests/test_p.py:1, tests/test_a.py:1 "
+            "_commit (3 copies): tests/test_a.py:1, plugins/kraft-lite/tests/test_p.py:1 "
             "-- use support.harness.commit_all (tests/support/harness.py:1)"
         ) in out
         assert 'DUPLICATE_HELPER_CEILING["copies"] = 9 sits 6 above the real 3' in out
@@ -664,13 +693,16 @@ class TestNoImportFromATestModule:
             pytest.param(
                 "from .test_trim import _t\n",
                 "plugins/kraft-lite/tests/test_a.py",
-                False,
+                True,
                 id="plugin-tests",
             ),
         ],
     )
     def test_an_import_from_a_test_module_is_flagged(self, ct, source, relpath, flagged):
-        assert bool(ct.check_no_import_from_a_test_module(_tree(source), relpath)) is flagged
+        found = ct.check_no_import_from_a_test_module(_tree(source), relpath)
+        assert bool(found) is flagged
+        home = "plugins/kraft-lite/tests" if relpath.startswith("plugins/") else "tests"
+        assert all(v.endswith(f"share through {home}/support/") for v in found)
 
 
 class TestParseFailureIsAFailure:

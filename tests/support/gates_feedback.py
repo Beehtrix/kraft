@@ -4,10 +4,6 @@ test files that import them."""
 from __future__ import annotations
 
 from kraft import store
-from kraft.executor.context import LaunchContext
-from support.harness import entry_of
-
-NO_SETUP = LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 
 async def _published_thread(it, *, gate, label, body="fix this"):

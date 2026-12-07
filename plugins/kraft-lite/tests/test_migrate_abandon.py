@@ -9,7 +9,7 @@ import pytest
 import kl
 import kl_migrate
 
-from .test_migrate import TEMPLATE, legacy_run, snapshot, stored
+from .support.migrate import TEMPLATE, legacy_run, snapshot, stored
 
 
 @pytest.mark.parametrize(

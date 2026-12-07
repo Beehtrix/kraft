@@ -5,6 +5,7 @@ import pytest
 from support import worktree as wtree
 from support.builtin_tasks import _item_behind_main, _plant_head
 from support.harness import (
+    NO_SETUP,
     commit_all,
     entry_of,
     git,
@@ -308,7 +309,7 @@ async def test_ensure_worktree_branch_is_a_title_slug(database, run_dirs, repo):
         run_dirs,
         repo=str(repo),
         work_item_id="b63d95be41884b6e83a423c114a97ce3",
-        repo_entry=wtree.NO_SETUP,
+        repo_entry=NO_SETUP,
     )
     expected = "kraft/readable-merge-records-branch-slugs-gfm-tables-b63d95be"
     assert git_read(wt, "rev-parse", "--abbrev-ref", "HEAD") == expected
@@ -535,7 +536,7 @@ async def test_the_worktree_and_the_forge_agree_on_the_branch(
         ),
         bd_cwd=str(tracker),
     )
-    launch = executor.LaunchContext(repo_entry=wtree.NO_SETUP)
+    launch = executor.LaunchContext(repo_entry=NO_SETUP)
     # one node, no gate: the chain completes and closes its own bead in
     # `tracker`, which is why intake and run are handed the same one
     await executor.run(

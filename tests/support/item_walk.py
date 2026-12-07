@@ -9,10 +9,7 @@ from __future__ import annotations
 from kraft import events, executor, store
 from kraft import policy as _policy
 from kraft.vocab import ForgeEvent
-from support.harness import commit_all, entry_of, git, v1_node, v1_task, write
-
-#: The repo declaring it needs no preparation: without one no worktree is cut.
-NO_SETUP = entry_of({"setup_command": ""})
+from support.harness import NO_SETUP, commit_all, git, v1_node, v1_task, write
 
 #: `merge_chain`'s merge task, and an `on_merge_rejected` for its merge node.
 MERGE_TASK = v1_task("merge", kind="forge", target="mr.merge")

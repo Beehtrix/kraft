@@ -9,9 +9,10 @@ import shlex
 from pathlib import Path
 
 import pytest
-from support.forge_run_chain import NO_SETUP, RED, _multi_repo_item, _run_task, _with_origin
+from support.forge_run_chain import RED, _multi_repo_item, _run_task, _with_origin
 from support.harness import (
     ALLOW_FILE,
+    NO_SETUP,
     commit_all,
     connect_repo,
     entry_of,

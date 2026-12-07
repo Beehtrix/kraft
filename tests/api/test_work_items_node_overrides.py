@@ -11,22 +11,13 @@ from pathlib import Path
 
 import pytest
 from support.api import _paused, assert_refusal_hides_the_override
+from support.api_board_stop import _run
 from support.harness import v1_chain
 
 from kraft import overrides, store
 
 WID = "w1"
 AGENT = {"id": "implement", "kind": "agent", "harness": "fake", "prompt": "Do it."}
-
-
-def _run(fn) -> None:
-    conn = sqlite3.connect(Path(os.environ["KRAFT_RUN_DIR"]) / "orchestrator.db")
-    conn.row_factory = sqlite3.Row
-    try:
-        fn(conn)
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def _stopped_on_a_stored_model(repo, node_overrides: dict, *, status="needs_human") -> None:

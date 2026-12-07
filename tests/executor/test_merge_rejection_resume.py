@@ -7,11 +7,10 @@ commit, before a gate saw it."""
 import inspect
 
 import pytest
-from support.harness import v1_node, v1_task
+from support.harness import NO_SETUP, v1_node, v1_task
 from support.item_walk import (
     MERGE_POLICY,
     MERGE_TASK,
-    NO_SETUP,
     approve,
     commits_a_fix,
     merge_chain,

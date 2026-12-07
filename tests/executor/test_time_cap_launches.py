@@ -10,9 +10,9 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from support.harness import entry_of, v1_task_at
+from support.harness import NO_SETUP_LAUNCH, v1_task_at
 
-from kraft import caps, escalate, events, executor, gate_review, store
+from kraft import caps, escalate, events, gate_review, store
 from kraft.adapters import agent as agent_mod
 from kraft.adapters import subprocess as _subprocess
 from kraft.policy import InstancePolicy, InstancePolicyInput
@@ -20,8 +20,6 @@ from kraft.templates.environment import WorkItemTarget
 from kraft.templates.models import Chain, ResolvedChain
 from kraft.vocab import LimitEvent
 from kraft.worker import reattach
-
-LAUNCH = executor.LaunchContext(repo_entry=entry_of({"setup_command": ""}))
 
 
 def _agent(task_id: str, **fields) -> dict:
@@ -147,7 +145,7 @@ async def _review(it):
         work_item_id=it.id,
         gate="review",
         node=it.chain.chain.nodes[1],
-        launch=LAUNCH,
+        launch=NO_SETUP_LAUNCH,
     )
 
 
@@ -194,7 +192,12 @@ async def test_only_an_automatic_escalation_turn_runs_under_its_nodes_time_cap(
     seen = _capture(monkeypatch)
 
     await escalate.dispatch(
-        it.database, it.run_dirs, work_item_id=it.id, message="help", launch=LAUNCH, auto=auto
+        it.database,
+        it.run_dirs,
+        work_item_id=it.id,
+        message="help",
+        launch=NO_SETUP_LAUNCH,
+        auto=auto,
     )
 
     assert (seen["time_cap"] is not None) is capped

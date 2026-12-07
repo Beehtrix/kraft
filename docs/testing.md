@@ -131,8 +131,9 @@ fixture refuses to answer a `param == "bd"` request against the fake).
 - **One file, one concern.** Split a file when it passes the line budget
   (below) or mixes concerns. Its name says what it covers. A helper both
   halves need moves to `tests/support/` (a fixture may go to their
-  directory's `conftest.py` instead): a file under `tests/` never imports
-  from another test file, and `just check-tests` enforces it.
+  directory's `conftest.py` instead; the kraft-lite plugin's tests have a
+  `support/` of their own): no test file imports from another, and
+  `just check-tests` enforces it.
 - **A fixture in `tests/support/` that a test file imports and takes by
   name is defined as `fixture_<name>`,** registered with
   `@pytest.fixture(name="<name>")`. A test file imports it with
@@ -373,10 +374,10 @@ shape rules that don't, over both testpaths, `tests/` and
   sits more than a small margin above the real count fails until it's
   tightened (`just shape-report --print-helper-ceiling` prints the real
   numbers).
-- **(f)** no file under `tests/` imports from a test module or a
-  `conftest.py`, at module level or inside a function: what two files share
-  lives in `tests/support/` (or, for a fixture, a `conftest.py` nothing
-  imports). The kraft-lite plugin's tests are outside this rule.
+- **(f)** no test file imports from a test module or a `conftest.py`, at
+  module level or inside a function: what two files share lives in a
+  `support/` package (`tests/support/`, or the kraft-lite plugin's own), or,
+  for a fixture, a `conftest.py` nothing imports.
 
 A parse failure in the checker is a failure, not a skip: a checker that
 can't read a file must not read as "passing" (this is the same bug class

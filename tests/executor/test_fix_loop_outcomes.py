@@ -9,14 +9,13 @@ import shlex
 import sys
 
 import pytest
-from support.harness import entry_of, git, v1_node
+from support.harness import NO_SETUP, git, v1_node
 
 from kraft import events, executor, store
 from kraft import policy as _policy
 from kraft.executor import prompts, walk
 from kraft.vocab import ForgeEvent, GateEvent
 
-NO_SETUP = entry_of({"setup_command": ""})
 KEY = "build.fix_loop"
 
 

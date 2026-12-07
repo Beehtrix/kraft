@@ -11,14 +11,13 @@ from pathlib import Path
 
 import pytest
 from support import worktree as wtree
-from support.harness import commit_all, entry_of, make_repo, v1_chain, v1_task
+from support.harness import NO_SETUP, commit_all, entry_of, make_repo, v1_chain, v1_task
 from support.workspace import repositories, workspace_item
 
 from kraft.executor import dispatch
 from kraft.executor.context import LaunchContext
 from kraft.policy import InstancePolicy, InstancePolicyInput, SandboxPolicy
 
-NO_SETUP = entry_of({"setup_command": ""})
 _SANDBOX = SandboxPolicy(kind="docker", image="kraft/member:1")
 
 

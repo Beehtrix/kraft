@@ -6,7 +6,8 @@ from __future__ import annotations
 import pytest
 from support.executor_escalation import _taken_over
 from support.executor_gates import _no_review, _requested, _review, _reviewed
-from support.gates_feedback import NO_SETUP, _published_thread
+from support.gates_feedback import _published_thread
+from support.harness import NO_SETUP_LAUNCH
 
 from kraft import store
 from kraft.executor import gates as gates_module
@@ -63,7 +64,9 @@ async def test_a_follow_up_runs_what_the_walk_runs_where_it_stopped(
     monkeypatch.setattr(gates_module, "review_gates", then("review"))
     monkeypatch.setattr(gates_module, "auto_escalate_stuck", then("escalate"))
 
-    await gates_module.follow_up(it.database, it.run_dirs, work_item_id=it.id, launch=NO_SETUP)
+    await gates_module.follow_up(
+        it.database, it.run_dirs, work_item_id=it.id, launch=NO_SETUP_LAUNCH
+    )
 
     assert seen == calls
 
@@ -78,7 +81,7 @@ async def test_a_gate_review_stands_aside_while_its_follow_up_waits(item_on):
     )
 
     status = await gates_module.review_gates(
-        "awaiting_gate", it.database, it.run_dirs, work_item_id=it.id, launch=NO_SETUP
+        "awaiting_gate", it.database, it.run_dirs, work_item_id=it.id, launch=NO_SETUP_LAUNCH
     )
 
     assert status == "queued"
