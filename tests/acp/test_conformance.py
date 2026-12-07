@@ -336,7 +336,9 @@ def test_cancelling_the_probe_kills_the_client_and_the_agent(monkeypatch):
     def alive(pid):
         try:
             os.killpg(pid, 0)  # a group lives while any member, the agent included, does
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
+            # macOS answers EPERM, not ESRCH, for a group left holding only zombies or a pid
+            # another user's group has since taken: either way our group is gone.
             return False
         return True
 

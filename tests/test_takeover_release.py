@@ -3,9 +3,8 @@ and warns of."""
 
 from __future__ import annotations
 
-import os
-import time
-from datetime import datetime, timedelta, timezone
+import json
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from support.harness import git, write
@@ -18,9 +17,11 @@ from support.takeover import (
     _item,
     _lock,
     _log_acp_session,
+    _log_codex_thread,
     _log_init,
     _on_harness,
     _prepare,
+    fixture_utc_plus_three,  # noqa: F401 -- the `utc_plus_three` fixture
 )
 
 from kraft import harness, store, takeover
@@ -154,6 +155,131 @@ async def test_release_records(
         "in_place": False,
         "session_id": prepared.session_id if recorded else None,
     }
+
+
+def _fork_rollout(home, worktree, *, sid, forked_from="X", at):
+    """A rollout `codex fork` wrote, first line `session_meta`. `at` is its stamp.
+
+    The stamp is written to millisecond precision, so callers pass a moment just after
+    the lock (`_after_lock`): inside the lookup's window, never rounded below the lock."""
+    stamp = at.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    day = at.astimezone().strftime("%Y/%m/%d")
+    meta = {"id": sid, "timestamp": stamp, "cwd": str(worktree), "forked_from_id": forked_from}
+    line = json.dumps({"type": "session_meta", "payload": meta})
+    write(home, f".codex/sessions/{day}/rollout-{sid}.jsonl", line + "\n")
+
+
+def _after_lock(it):
+    """A moment inside the window: 2 ms after the lock `prepare` took."""
+    return datetime.fromisoformat(_lock(it)["takeover_started_at"]) + timedelta(milliseconds=2)
+
+
+@pytest.mark.parametrize(
+    ("forks", "recorded", "note"),
+    [
+        pytest.param(["F1"], "F1", None, id="one-fork-found"),
+        pytest.param([], None, "as soon as it opens", id="closed-before-codex-wrote-a-file"),
+        pytest.param(["F1", "F2"], None, "more than one", id="two-forks"),
+    ],
+)
+async def test_release_records_the_codex_fork_its_rollout_names(
+    item_on, tmp_path, monkeypatch, forks, recorded, note
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    it = await _item(item_on)
+    await _on_harness(it, "codex")
+    _log_codex_thread(it, "s0", "X")  # the log only: cli_session_id stays NULL, as for any worker
+    assert it.sessions()[0]["cli_session_id"] is None
+    await _prepare(it)
+    await _agent(it, pid_of=dead_pid())  # the agent ran and has exited
+    for sid in forks:
+        _fork_rollout(tmp_path / "home", it.worktree, sid=sid, at=_after_lock(it))
+
+    released = await takeover.release(it.database, it.run_dirs, it.id, HARNESSES)
+
+    assert (released.recorded, released.session_id, released.in_place) == (
+        recorded is not None,
+        recorded,
+        False,
+    )
+    assert it.sessions()[0]["cli_session_id"] == recorded
+    assert (note is None) == (released.warnings == [])
+    assert note is None or note in released.warnings[0]
+    assert it.events("takeover_ended")[0]["payload"]["session_id"] == recorded
+    assert _lock(it) is None
+
+
+@pytest.mark.parametrize(
+    "starting",
+    [
+        pytest.param(True, id="spawn-failed-after-the-starting-marker"),
+        pytest.param(False, id="cli-never-got-as-far-as-the-marker"),
+    ],
+)
+async def test_release_of_a_codex_takeover_whose_agent_never_started_says_so(
+    item_on, tmp_path, monkeypatch, starting
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    it = await _item(item_on)
+    await _on_harness(it, "codex")
+    _log_codex_thread(it, "s0", "X")
+    await _prepare(it)
+    if starting:
+        await _agent(it)  # the marker, but no pid: the spawn failed
+    assert _lock(it)["takeover_agent_pid"] is None
+
+    released = await takeover.release(it.database, it.run_dirs, it.id, HARNESSES)
+
+    assert (released.recorded, released.session_id) == (False, None)
+    assert len(released.warnings) == 1
+    assert "did not start" in released.warnings[0]
+    assert "as soon as it opens" not in released.warnings[0]
+
+
+async def _released_codex_fork(it, home):
+    """Take over a Codex item whose worker session is X, find fork F1, and release."""
+    await _on_harness(it, "codex")
+    _log_codex_thread(it, "s0", "X")
+    await _prepare(it)
+    await _agent(it, pid_of=dead_pid())
+    _fork_rollout(home, it.worktree, sid="F1", at=_after_lock(it))
+    return await takeover.release(it.database, it.run_dirs, it.id, HARNESSES)
+
+
+async def test_a_resume_after_a_codex_takeover_continues_the_fork(item_on, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    it = await _item(item_on)
+    await _released_codex_fork(it, home)
+
+    row = it.row()
+    node = takeover._find_node(store.materialized_chain_of(row).chain.nodes, "work")
+    _, tasks = takeover._latest_agent_session(it.database, row, node)
+    resumed = dispatch._resumable_session(
+        it.database, it.id, node, tasks[TASK], harness.load(None).valid["codex"]
+    )
+
+    assert (resumed.session_id, resumed.provider_id, resumed.taken_over) == ("s0", "F1", True)
+
+
+async def test_a_second_codex_takeover_forks_the_first_fork_and_finds_the_second(
+    item_on, tmp_path, monkeypatch
+):
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    it = await _item(item_on)
+    first = await _released_codex_fork(it, home)
+    assert first.session_id == "F1"
+
+    prepared = await _prepare(it)
+    await _agent(it, pid_of=dead_pid())
+    # The first takeover's rollout (forked from X) stays on disk and must not match.
+    _fork_rollout(home, it.worktree, sid="F2", forked_from="F1", at=_after_lock(it))
+    released = await takeover.release(it.database, it.run_dirs, it.id, HARNESSES)
+
+    assert prepared.argv == ["codex", "fork", "F1"]
+    assert released.session_id == "F2"
+    assert it.sessions()[0]["cli_session_id"] == "F2"
 
 
 async def test_release_of_an_in_place_takeover_records_the_workers_own_session_and_the_note_fires(
@@ -307,20 +433,6 @@ async def test_release_of_a_clean_return_warns_of_nothing(item_on):
     released = await takeover.release(it.database, it.run_dirs, it.id, HARNESSES)
 
     assert released.warnings == []
-
-
-@pytest.fixture
-def utc_plus_three():
-    """The machine's local zone pinned to UTC+3, so a UTC time reads differently."""
-    old = os.environ.get("TZ")
-    os.environ["TZ"] = "Etc/GMT-3"  # POSIX: the sign is inverted
-    time.tzset()
-    yield
-    if old is None:
-        del os.environ["TZ"]
-    else:
-        os.environ["TZ"] = old
-    time.tzset()
 
 
 NOW = datetime(2026, 11, 27, 18, 0, tzinfo=timezone(timedelta(hours=3)))

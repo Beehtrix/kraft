@@ -1,6 +1,6 @@
 # Intent: item takeover
 
-`kraft item takeover` lets a person open a stopped item's Claude Code session
+`kraft item takeover` lets a person open a stopped item's agent session
 on their own terminal, in the item's worktree, and hand the item back when they
 exit. A takeover is a lock on the item's row held by the CLI's own process; it
 inserts no worker session, and it never changes the item's status.
@@ -35,9 +35,9 @@ origin: src/kraft/takeover.py §prepare
 ## REQ takeover-forks-the-paused-session
 
 WHEN the item's task has a paused session to continue, the system SHALL start
-the person's session as a fork of it under an id Kraft minted, and otherwise
-SHALL start a fresh session under that id.
-enforced-by: tests/test_takeover.py::test_prepare_forks_the_paused_session, tests/test_takeover.py::test_prepare_starts_fresh_when_nothing_is_resumable, tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[forks], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[fresh]
+the person's session as a fork of it (under an id Kraft minted, for an agent that
+takes one), and otherwise SHALL start a fresh session.
+enforced-by: tests/test_takeover.py::test_prepare_forks_the_paused_session, tests/test_takeover.py::test_prepare_starts_fresh_when_nothing_is_resumable, tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[forks], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[fresh], tests/test_harnesses_interactive.py::test_interactive_argv_for_codex[forks], tests/test_harnesses_interactive.py::test_interactive_argv_for_codex[fresh], tests/test_takeover.py::test_prepare_forks_a_codex_session_and_names_no_session_id
 origin: src/kraft/takeover.py §prepare
 
 ## REQ takeover-opens-an-acp-session-in-the-agents-own-cli
@@ -66,6 +66,16 @@ session's row, and otherwise SHALL record nothing. A fork needs no recorded agen
 its session file under the fresh token shows it ran.
 enforced-by: tests/test_takeover_release.py::test_release_records[forked-and-written], tests/test_takeover_release.py::test_release_records[forked-but-quit-before-a-turn], tests/test_takeover_release.py::test_release_records[fresh], tests/test_takeover_release.py::test_release_records[forked-agent-never-started], tests/test_takeover_release.py::test_release_records[forked-agent-pid-never-written]
 origin: src/kraft/takeover.py §release
+
+## REQ takeover-records-a-codex-fork-only-when-exactly-one-rollout-matches
+
+WHEN a takeover that forked a Codex session ends after its agent started, the
+system SHALL record the session of the one rollout whose `forked_from_id` is the
+forked session, whose `cwd` is the item's worktree and whose start lies between
+the lock and the release, and otherwise SHALL record nothing and warn why (that the
+agent did not start when it never did, that it wrote no session when it ran, which Codex does as soon as the fork opens, or what the lookup lacked to match on).
+enforced-by: tests/test_takeover_lookup.py::test_codex_rollout[one-match], tests/test_takeover_lookup.py::test_codex_rollout[no-rollout], tests/test_takeover_lookup.py::test_codex_rollout[agent-never-started], tests/test_takeover_lookup.py::test_codex_rollout[two-matches], tests/test_takeover_lookup.py::test_codex_rollout[before-the-window], tests/test_takeover_lookup.py::test_codex_rollout[after-the-window], tests/test_takeover_lookup.py::test_codex_rollout[no-forked-from-id], tests/test_takeover_lookup.py::test_codex_rollout[forked-from-another-session], tests/test_takeover_lookup.py::test_codex_rollout[another-folder], tests/test_takeover_lookup.py::test_codex_rollout[empty-cwd-is-not-the-servers-folder], tests/test_takeover_lookup.py::test_codex_rollout_says_what_it_lacks_to_match_on[no-source-id], tests/test_takeover_lookup.py::test_codex_rollout_says_what_it_lacks_to_match_on[no-cwd], tests/test_takeover_lookup.py::test_codex_rollout_says_what_it_lacks_to_match_on[no-since], tests/test_takeover_lookup.py::test_codex_rollout_says_what_it_lacks_to_match_on[no-until], tests/test_takeover_release.py::test_release_records_the_codex_fork_its_rollout_names[one-fork-found], tests/test_takeover_release.py::test_release_records_the_codex_fork_its_rollout_names[closed-before-codex-wrote-a-file], tests/test_takeover_release.py::test_release_records_the_codex_fork_its_rollout_names[two-forks], tests/test_takeover_release.py::test_release_of_a_codex_takeover_whose_agent_never_started_says_so[spawn-failed-after-the-starting-marker], tests/test_takeover_release.py::test_release_of_a_codex_takeover_whose_agent_never_started_says_so[cli-never-got-as-far-as-the-marker], tests/test_takeover_release.py::test_a_resume_after_a_codex_takeover_continues_the_fork, tests/test_takeover_release.py::test_a_second_codex_takeover_forks_the_first_fork_and_finds_the_second, tests/test_takeover_codex.py::test_real_codex_fork_is_found_by_its_rollout
+origin: src/kraft/takeover_lookup.py §codex_rollout
 
 ## REQ takeover-keeps-a-lock-while-the-agent-may-still-write
 

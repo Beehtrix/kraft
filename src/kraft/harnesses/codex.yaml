@@ -42,6 +42,16 @@ command: [codex, exec]
 # which a trailing-flag model cannot express, so resume gets its own prefix.
 command_resume: [codex, exec, resume, "{value}"]
 
+# Kraft-8hzry: how a person runs codex themselves, for `kraft item takeover`.
+# `codex fork X` opens a copy of the worker's session and leaves the worker's own
+# rollout alone; codex names the copy itself, so release finds it by its rollout
+# (`takeover_lookup.codex_rollout`: forked_from_id, cwd, time window). No headless
+# flag goes in: the person is the policy. Checked with codex-cli 0.174.0.
+interactive:
+  command: [codex]
+  resume: { cli: ["fork", "{value}"] }
+  lookup: codex_rollout
+
 capabilities:
   context:         { channel: system_prompt, cli: ["-c", "developer_instructions={value}"] }
   structured_log:  { cli: ["--json"] }

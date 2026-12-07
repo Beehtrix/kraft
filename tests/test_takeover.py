@@ -17,6 +17,7 @@ from support.takeover import (
     _item,
     _lock,
     _log_acp_session,
+    _log_codex_thread,
     _log_init,
     _on_harness,
     _prepare,
@@ -366,6 +367,20 @@ async def test_the_agents_marker_and_pid_land_only_on_the_lock_that_took_them(it
 
     await db.write(lambda c: store.set_cli_session_id(c, it.id, "s0", "U"))
     assert it.sessions()[0]["cli_session_id"] == "U"
+
+
+async def test_prepare_forks_a_codex_session_and_names_no_session_id(item_on):
+    it = await _item(item_on)
+    await _on_harness(it, "codex")
+    _log_codex_thread(it, "s0", "X")
+
+    prepared = await _prepare(it)
+
+    assert prepared.argv == ["codex", "fork", "X"]
+    assert (prepared.in_place, prepared.agent, prepared.resumed_from) == (False, "Codex", "s0")
+    lock = _lock(it)
+    assert lock["takeover_provider_id"] is None  # Codex picks its own id; release finds it
+    assert lock["takeover_in_place"] == 0
 
 
 async def test_prepare_forks_the_paused_session(item_on):

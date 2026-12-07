@@ -6,9 +6,11 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import time
 from pathlib import Path
 
 import psutil
+import pytest
 
 from kraft import executor, harness, store, takeover
 from kraft.acp import log as acp_log
@@ -38,10 +40,31 @@ async def _item(item_on, *, status="paused", chain=CHAIN, session="paused", work
     return it
 
 
+@pytest.fixture(name="utc_plus_three")
+def fixture_utc_plus_three():
+    """The machine's local zone pinned to UTC+3, so a UTC time reads differently."""
+    old = os.environ.get("TZ")
+    os.environ["TZ"] = "Etc/GMT-3"  # POSIX: the sign is inverted
+    time.tzset()
+    yield
+    if old is None:
+        del os.environ["TZ"]
+    else:
+        os.environ["TZ"] = old
+    time.tzset()
+
+
 def _log_init(it, sid, provider_id):
     log = it.run_dirs.logs / f"{sid}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text(json.dumps({"type": "system", "subtype": "init", "session_id": provider_id}))
+
+
+def _log_codex_thread(it, sid, provider_id):
+    """A `codex exec --json` log whose `thread.started` names the thread `codex fork` takes."""
+    log = it.run_dirs.logs / f"{sid}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(json.dumps({"type": "thread.started", "thread_id": provider_id}) + "\n")
 
 
 def _log_acp_session(it, sid, provider_id):

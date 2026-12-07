@@ -33,6 +33,20 @@ def test_interactive_argv_for_claude(name, resume, expected):
     assert not {"-p", "--permission-prompt-tool", "--append-system-prompt"} & set(argv)
 
 
+@pytest.mark.parametrize(
+    ("resume", "expected"),
+    [
+        pytest.param("X", ["codex", "fork", "X"], id="forks"),
+        pytest.param(None, ["codex"], id="fresh"),
+    ],
+)
+def test_interactive_argv_for_codex(resume, expected):
+    h = harness.load(None).valid["codex"]
+    argv = harness.build_interactive_argv(h, session_id="U", resume=resume)
+    assert argv == expected  # no `exec`, no approval flag, no hook `-c`: the person is the policy
+    assert (h.interactive.fork, h.interactive.lookup) == (True, "codex_rollout")
+
+
 def test_interactive_argv_refuses_a_harness_without_the_block():
     h = harness.load(None).valid["gemini"]
     with pytest.raises(harness.HarnessError, match="gemini yet: its harness file declares no"):
