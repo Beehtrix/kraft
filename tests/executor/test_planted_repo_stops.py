@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 
 import pytest
+from support.dispatch import _dispatch_one
 from support.harness import ALLOW_FILE, NO_SETUP_LAUNCH, entry_of, git
 
 from kraft import store
@@ -70,19 +71,6 @@ def _launches(monkeypatch, during=None) -> list:
     return launched
 
 
-async def _dispatch(it):
-    node = it.chain.chain.nodes[0]
-    return await dispatch.dispatch_node(
-        it.database,
-        it.run_dirs,
-        node.steps[0].tasks[0],
-        node,
-        it.row(),
-        it.repo,
-        launch=NO_SETUP_LAUNCH,
-    )
-
-
 async def _co_task_live(it):
     """Another task of the item, its session still running."""
     await it.session("co", "implementation.main.co", running=(os.getpid(), 0.0))
@@ -111,7 +99,7 @@ async def test_a_planted_repository_stops_the_next_task_before_it_launches(
     launched = _launches(monkeypatch)
     _nested(it.repo, "vendor/x")
 
-    status = await _dispatch(it)
+    status = await _dispatch_one(it)
 
     if sandboxed:
         assert (status, launched) == (CONFIG_ERROR, [])
@@ -131,7 +119,7 @@ async def test_the_review_package_is_not_read_while_a_sandboxed_co_task_runs(
     launched = _launches(monkeypatch)
     await _co_task_live(it)
 
-    status = await _dispatch(it)
+    status = await _dispatch_one(it)
 
     if sandboxed:
         assert (status, launched) == (CONFIG_ERROR, [])
@@ -171,7 +159,7 @@ async def test_the_straggler_sweep_leaves_a_sandboxed_worktree_alone(
     if hazard == "live-co-task":
         await _co_task_live(it)
 
-    assert await _dispatch(it) == "done"
+    assert await _dispatch_one(it) == "done"
 
     errors = [e["payload"]["error"] for e in it.events("sweep_failed")]
     committed = "left.txt" in git(it.repo, "ls-files").splitlines()

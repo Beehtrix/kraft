@@ -210,16 +210,18 @@ def test_densest_modules_rank_by_tests_per_100_code_lines(report, tmp_path):
 
 
 def test_print_helper_ceiling_prints_rule_e_numbers_over_both_testpaths(report, tree, capsys):
-    # a second duplicated group, so the two numbers differ, and a copy of it in the
-    # plugin's testpath: out of the shape report's numbers, in rule (e)'s
+    # a second duplicated group, so the two numbers differ, and two copies of it in
+    # the plugin's testpath, a group of their own: out of the shape report's
+    # numbers, in rule (e)'s
     row = "def _row():\n    return 1\n"
     for name in ("test_a", "test_b", "test_c"):
         write(tree, f"tests/{name}_rows.py", row)
-    write(tree, "plugins/kraft-lite/tests/test_p_rows.py", row)
+    for name in ("test_p", "test_q"):
+        write(tree, f"plugins/kraft-lite/tests/{name}_rows.py", row)
     helpers = report.measure(tree)["duplicated_helpers"]
     assert (helpers["names"], helpers["copies"]) == (2, 5)
     assert report.main(["--root", str(tree), "--print-helper-ceiling"]) == 0
-    assert capsys.readouterr().out == 'DUPLICATE_HELPER_CEILING = {"groups": 2, "copies": 6}\n'
+    assert capsys.readouterr().out == 'DUPLICATE_HELPER_CEILING = {"groups": 3, "copies": 7}\n'
 
 
 def test_a_file_that_does_not_parse_fails_the_report(report, tree, capsys):

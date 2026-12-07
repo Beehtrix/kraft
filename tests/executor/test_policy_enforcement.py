@@ -15,6 +15,7 @@ import dataclasses
 from pathlib import Path
 
 import pytest
+from support.dispatch import _dispatch_one
 from support.harness import NO_SETUP_LAUNCH, entry_of
 from support.policy_enforcement import (
     _BUILTIN,
@@ -37,13 +38,6 @@ from kraft.executor.context import BUDGET, CONFIG_ERROR
 from kraft.templates.models import MaterializedChain, ResolvedChain
 
 
-async def _dispatch(it, launch=NO_SETUP_LAUNCH):
-    node = it.chain.chain.nodes[0]
-    return await dispatch.dispatch_node(
-        it.database, it.run_dirs, node.steps[0].tasks[0], node, it.row(), it.repo, launch=launch
-    )
-
-
 def _flag(argv: list[str], flag: str) -> list[str]:
     return argv[argv.index(flag) + 1].split(",") if flag in argv else []
 
@@ -59,7 +53,7 @@ async def test_a_tasks_resolved_tool_policy_reaches_its_launch(item_on, fake_age
         )
     )
 
-    assert await _dispatch(it) == "done"
+    assert await _dispatch_one(it) == "done"
 
     argv = fake_agent.argv()[0]
     assert _flag(argv, "--allowedTools") == ["Read"]
@@ -77,7 +71,7 @@ async def test_a_live_repository_deny_list_still_applies_on_top_of_the_frozen_on
         NO_SETUP_LAUNCH, repo_entry=entry_of({"setup_command": "", "deny_tools": ["Bash"]})
     )
 
-    assert await _dispatch(it, launch) == "done"
+    assert await _dispatch_one(it, launch) == "done"
 
     assert {"WebFetch", "Bash"} <= set(_flag(fake_agent.argv()[0], "--disallowed-tools"))
 
@@ -111,7 +105,7 @@ async def test_a_policy_sandbox_wraps_the_task_and_the_repository_cannot_turn_it
         | ({"sandbox": repo_sandbox} if repo_sandbox is not None else {})
     )
 
-    await _dispatch(it, dataclasses.replace(NO_SETUP_LAUNCH, repo_entry=entry))
+    await _dispatch_one(it, dataclasses.replace(NO_SETUP_LAUNCH, repo_entry=entry))
 
     assert seen["sandbox"] == _SANDBOX
 
@@ -128,7 +122,7 @@ async def test_a_harness_its_policy_disallows_never_launches(item_on, fake_agent
     )
     it = await item_on(narrowed)
 
-    assert await _dispatch(it) == CONFIG_ERROR
+    assert await _dispatch_one(it) == CONFIG_ERROR
 
     assert fake_agent.argv() == []
     (session,) = it.sessions("implementation")
@@ -148,7 +142,7 @@ async def test_a_rule_frozen_into_a_snapshot_stops_its_launch_naming_the_field(
     source = (await item_on(_node(_agent()), wid="source")).chain
     it = await item_on(MaterializedChain.from_json(with_a_frozen_rule(source.to_json(), field)))
 
-    assert await _dispatch(it) == CONFIG_ERROR
+    assert await _dispatch_one(it) == CONFIG_ERROR
 
     assert fake_agent.argv() == []
     (session,) = it.sessions("implementation")
@@ -187,7 +181,7 @@ async def test_token_budget_refuses_the_next_agent_launch(item_on, fake_agent, s
     it = await item_on(_node(_agent(), policy={"token_budget": 100}))
     await _spend(it, spent - 40, 40)
 
-    status = await _dispatch(it)
+    status = await _dispatch_one(it)
 
     assert bool(fake_agent.argv()) is launched
     assert status == ("done" if launched else BUDGET)
@@ -426,7 +420,7 @@ async def test_every_launch_carries_its_policys_grants(item_on, fake_agent, monk
     elif launch == "escalation":
         await _escalate(await item_on(_node(_agent(), policy=grants), "implementation"), auto=False)
     else:
-        await _dispatch(await item_on(_node(_agent(), policy=grants)))
+        await _dispatch_one(await item_on(_node(_agent(), policy=grants)))
     # An escalation turn also holds policy.yaml's escalation_grants.
     extra = _policy.DEFAULT_ESCALATION_GRANTS if launch == "escalation" else ()
     assert set(seen["grants"]) == {"git-push", *extra}

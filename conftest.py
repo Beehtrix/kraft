@@ -1,5 +1,5 @@
-"""Repo-root pytest configuration: it reaches both testpaths (`tests/` and
-`plugins/kraft-lite/tests/`), so what has to hold for every test lives here.
+"""Repo-root pytest configuration: it reaches every testpath (`tests/` and
+each plugin's own), so what has to hold for every test lives here.
 Everything else stays in tests/conftest.py."""
 
 import os
@@ -8,6 +8,10 @@ import zlib
 from fnmatch import fnmatch
 
 import pytest
+
+# pytest rewrites asserts only in test files and conftests: without this, an
+# assert in a tests/support helper fails as a bare AssertionError, no values.
+pytest.register_assert_rewrite("support")
 
 
 def _shard() -> tuple[int, int] | None:

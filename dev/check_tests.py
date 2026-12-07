@@ -5,7 +5,7 @@ is something an AST walk can decide without running anything. What actually
 proves a test pins something -- the mutate-and-watch-it-fail procedure --
 needs a human or an agent, and stays out of this script on purpose.
 
-Six checks, over both testpaths (`tests/` and `plugins/kraft-lite/tests/`):
+Six checks, over every pyproject testpath (`tests/` and each plugin's own):
 
   (a) every `pytest.mark.e2e` names at least one CLI. The runtime version of
       this lives in `tests/conftest.py`'s `pytest_collection_modifyitems`;
@@ -55,10 +55,11 @@ Six checks, over both testpaths (`tests/` and `plugins/kraft-lite/tests/`):
       `match=`, an assert in the branch an `if <constant>` rules out, and
       one only inside a nested function the test never names.
   (e) no helper body is copied across test files: module-level functions
-      not named `test_*`, in two or more files, with the same
-      `helper_fingerprint` (the body once its docstring, annotations and
+      not named `test_*`, in two or more files of one testpath, with the
+      same `helper_fingerprint` (the body once its docstring, annotations and
       keyword order are gone, plus the value of every module-level constant
-      it names). `helper_groups` is the one grouping, which
+      it names). No testpath imports another's `support/`, so a copy in
+      another testpath is not one. `helper_groups` is the one grouping, which
       `dev/test_shape_report.py` reads too. The copies that existed when the
       rule landed are held by DUPLICATE_HELPER_CEILING, two numbers that may
       shrink, never grow: how many such groups, and how many copies they
@@ -69,7 +70,7 @@ Six checks, over both testpaths (`tests/` and `plugins/kraft-lite/tests/`):
       what makes a split safe.
   (f) no test file imports from a test module or a conftest: a helper two
       files share lives in a `support/` package (`tests/support/`, or the
-      kraft-lite plugin's own), or, for a fixture, a `conftest.py` nothing
+      plugin's own), or, for a fixture, a `conftest.py` nothing
       imports.
 
 A file this script cannot parse is a failure, not a skip: a checker that
@@ -88,15 +89,24 @@ import copy
 import hashlib
 import re
 import shlex
+import tomllib
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
 ROOT = Path(__file__).parent.parent
-#: The two testpaths (pyproject `testpaths`), relative to a repo root.
 TESTS = Path("tests")
-PLUGIN_TESTS = Path("plugins") / "kraft-lite" / "tests"
+#: Every testpath, relative to a repo root: pyproject's own list, so a plugin
+#: whose tests pytest runs is never one this script skips.
+TESTPATHS = tuple(
+    map(
+        Path,
+        tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"][
+            "testpaths"
+        ],
+    )
+)
 
 LINE_BUDGET = 800
 
@@ -190,13 +200,13 @@ EXPECTATION_ALLOWLIST: set[str] = {
 #: and the message names every copy so the new one is easy to find. A ceiling
 #: that sits more than its margin above the real count is stale: tighten it.
 #: Re-seed with `just shape-report --print-helper-ceiling`; hand-edit only to tighten.
-DUPLICATE_HELPER_CEILING = {"groups": 66, "copies": 153}
+DUPLICATE_HELPER_CEILING = {"groups": 60, "copies": 140}
 DUPLICATE_HELPER_STALE_MARGIN = {"groups": 1, "copies": 2}
 
 
 def _test_files(root: Path = ROOT) -> list[Path]:
-    """Both testpaths under `root`: `tests/` and the kraft-lite plugin's own."""
-    return sorted([*(root / TESTS).rglob("*.py"), *(root / PLUGIN_TESTS).rglob("*.py")])
+    """Every `.py` under `root`'s TESTPATHS."""
+    return sorted(path for testpath in TESTPATHS for path in (root / testpath).rglob("*.py"))
 
 
 def trees_and_support(
@@ -771,10 +781,15 @@ def check_expectation_allowlist_is_current(all_test_ids: set[str]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def _testpath_of(relpath: str) -> Path:
+    """The testpath a file at `relpath` sits in; `tests/` for one outside them all."""
+    return next((tp for tp in TESTPATHS if Path(relpath).is_relative_to(tp)), TESTS)
+
+
 def _support_of(relpath: str) -> Path:
     """Where a file at `relpath` shares helpers: its own testpath's `support/`
-    (the kraft-lite plugin's tests import nothing from Kraft's)."""
-    return (PLUGIN_TESTS if Path(relpath).is_relative_to(PLUGIN_TESTS) else TESTS) / "support"
+    (no testpath's tests import another's)."""
+    return _testpath_of(relpath) / "support"
 
 
 def _in_support(relpath: str) -> bool:
@@ -864,9 +879,8 @@ class _Helper(NamedTuple):
 class HelperGroup(NamedTuple):
     #: `<most common name>#<sha1[:8]>`, from `helper_key`.
     key: str
-    #: every definition with this body: support ones first, then Kraft's
-    #: tree before the plugin's, in path order (`original` picks which
-    #: support one the rest duplicate).
+    #: every definition with this body in one testpath: support ones first,
+    #: then in path order (`original` is the support one the rest duplicate).
     copies: list[_Helper]
 
     @property
@@ -879,44 +893,33 @@ class HelperGroup(NamedTuple):
 
     @property
     def original(self) -> _Helper | None:
-        """The support function the other copies should import: one in the
-        tree of the first copy outside support, as neither test tree can
-        import the other's `support/`. Copies in both trees get Kraft's."""
-        home = next((_support_of(h.relpath) for h in self.copies if not h.in_support), None)
-        return next(
-            (h for h in self.copies if h.in_support and home in (None, _support_of(h.relpath))),
-            None,
-        )
+        """The support function the other copies should import, if any."""
+        return next((h for h in self.copies if h.in_support), None)
 
 
 def helper_groups(trees: Mapping[str, ast.Module]) -> dict[str, HelperGroup]:
     """Every module-level non-`test_*` function in `trees` (relpath -> module),
-    grouped by `helper_fingerprint` and keyed by that fingerprint, one-file
-    groups included: the one grouping both rule (e) and
-    `dev/test_shape_report.py` read."""
+    grouped by `helper_fingerprint` within each testpath and keyed by that
+    fingerprint (a plugin's prefixed with its testpath), one-file groups
+    included: the one grouping both rule (e) and `dev/test_shape_report.py`
+    read. No testpath imports another's `support/`, so a body copied across
+    testpaths is two groups, each a duplicate only if its own is."""
     by_fingerprint: dict[str, list[_Helper]] = defaultdict(list)
     for relpath, tree in trees.items():
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not (
                 node.name.startswith("test_")
             ):
-                by_fingerprint[helper_fingerprint(node, tree)].append(
+                fingerprint = helper_fingerprint(node, tree)
+                if (testpath := _testpath_of(relpath)) != TESTS:
+                    fingerprint = f"{testpath.as_posix()}\n{fingerprint}"
+                by_fingerprint[fingerprint].append(
                     _Helper(relpath, node.lineno, node.name, _in_support(relpath))
                 )
     return {
         fingerprint: HelperGroup(
             helper_key(most_common_name(h.name for h in found), fingerprint),
-            # Kraft's tree before the plugin's: a group spanning both keeps
-            # naming `tests/support`, which Kraft's copies can import.
-            sorted(
-                found,
-                key=lambda h: (
-                    not h.in_support,
-                    Path(h.relpath).is_relative_to(PLUGIN_TESTS),
-                    h.relpath,
-                    h.lineno,
-                ),
-            ),
+            sorted(found, key=lambda h: (not h.in_support, h.relpath, h.lineno)),
         )
         for fingerprint, found in by_fingerprint.items()
     }

@@ -7,9 +7,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from support.harness import NO_SETUP, v1_chain
+from support.harness import v1_chain
+from support.walk import _walk
 
-from kraft import executor, store
+from kraft import store
 from kraft.templates import revision
 from kraft.templates.library import TemplateLibrary
 
@@ -26,15 +27,6 @@ def _agent(task_id):
 
 def _exec(node_id, *tasks):
     return {"id": node_id, "kind": "exec", "tasks": [_agent(t) for t in tasks]}
-
-
-def _walk(it):
-    return executor.run_once(
-        it.database,
-        it.run_dirs,
-        work_item_id=it.id,
-        launch=executor.LaunchContext(repo_entry=NO_SETUP),
-    )
 
 
 async def _write_chain(it, nodes):

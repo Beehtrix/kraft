@@ -14,11 +14,18 @@ import zlib
 from pathlib import Path
 
 import pytest
+from support import api as api_support
 
 pytest_plugins = ("pytester",)
 
 _ROOT = Path(__file__).resolve().parents[1]
 _INI = tomllib.loads((_ROOT / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]
+
+
+def test_a_support_helpers_assert_is_rewritten():
+    """A helper moved out of a test module into `support/` keeps pytest's
+    assert messages: the repo-root conftest registers the package for rewriting."""
+    assert type(api_support.__loader__).__name__ == "AssertionRewritingHook"
 
 
 def test_a_forgotten_await_fails_the_test(pytester):

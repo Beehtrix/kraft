@@ -522,24 +522,23 @@ class TestDuplicateHelpers:
     _CHAINS = "plugins/kraft-lite/tests/support/chains.py"
     _USE_CHAINS = f"-- use support.chains.commit_all ({_CHAINS}:1)"
 
-    # Neither test tree can import the other's support package; copies in
-    # both trees get Kraft's advice.
+    # No testpath imports another's support package: a copy in another is never listed.
     @pytest.mark.parametrize(
         ("extra", "fix"),
         [
             ([_CHAINS], _USE_CHAINS),
             ([], "-- move it into plugins/kraft-lite/tests/support/ and import it"),
             ([_CHAINS, "tests/support/harness.py"], _USE_CHAINS),
-            ([_CHAINS, "tests/test_c.py"], "-- move it into tests/support/ and import it"),
+            ([_CHAINS, "tests/test_c.py", "plugins/herdr/tests/test_c.py"], _USE_CHAINS),
         ],
-        ids=["plugin-support", "plugin-no-support", "both-supports", "copies-in-both-trees"],
+        ids=["plugin-support", "plugin-no-support", "both-supports", "copies-in-other-trees"],
     )
     def test_plugin_copies_are_told_their_own_trees_support_package(self, ct, extra, fix):
         files = {f"plugins/kraft-lite/tests/test_{x}.py": self._PRIVATE for x in "ab"}
         files |= {p: self._PUBLIC if "/support/" in p else self._PRIVATE for p in extra}
         (line,) = _group_lines(ct, _parsed(files))
         assert line.endswith(fix)
-        assert all(line.count(f"{p}:") == 1 for p in files)  # listed, or named as the original
+        assert all(line.count(f"{p}:") == p.startswith("plugins/kraft-lite/") for p in files)
 
     def test_a_group_only_in_support_names_its_first_copy(self, ct):
         support = _parsed({f"tests/support/{m}.py": self._PUBLIC for m in ("api", "harness")})
@@ -635,23 +634,26 @@ class TestDuplicateHelpers:
         public = "def commit_all(repo):\n    return run(repo, 'commit', '-am', 'files')\n"
         copy = public.replace("commit_all", "_commit") + "\n\ndef test_c():\n    assert _commit\n"
         write(tmp_path, "tests/support/harness.py", public)
-        write(tmp_path, "tests/test_a.py", copy)
-        write(tmp_path, f"{ct.PLUGIN_TESTS.as_posix()}/test_p.py", copy)
+        for name in ("tests/test_a", *(f"plugins/kraft-lite/tests/test_{x}" for x in "pq")):
+            write(tmp_path, f"{name}.py", copy)
         monkeypatch.setattr(ct, "ROOT", tmp_path)
         monkeypatch.setattr(ct, "LINE_BUDGET_ALLOWLIST", {})
         monkeypatch.setattr(ct, "EXPECTATION_ALLOWLIST", set())
         monkeypatch.setattr(ct, "REAL_CLI_ALLOWLIST", {})
-        # one group over a ceiling of none, and a copies ceiling left far above its 3
-        monkeypatch.setattr(ct, "DUPLICATE_HELPER_CEILING", {"groups": 0, "copies": 9})
+        monkeypatch.setattr(ct, "DUPLICATE_HELPER_CEILING", {"groups": 1, "copies": 9})
         assert ct.main() == 1
         out = capsys.readouterr().out
-        assert "duplicated helper groups across test files: 1, over the ceiling of 0" in out
+        assert "duplicated helper groups across test files: 2, over the ceiling of 1" in out
         assert (
-            "_commit (3 copies): tests/test_a.py:1, plugins/kraft-lite/tests/test_p.py:1 "
-            "-- use support.harness.commit_all (tests/support/harness.py:1)"
+            "\n_commit (2 copies): tests/test_a.py:1 "
+            "-- use support.harness.commit_all (tests/support/harness.py:1)\n"
         ) in out
-        assert 'DUPLICATE_HELPER_CEILING["copies"] = 9 sits 6 above the real 3' in out
-        assert "\n3 violation(s)" in out
+        assert (
+            "\n_commit (2 copies): plugins/kraft-lite/tests/test_p.py:1, plugins/kraft-lite/"
+            "tests/test_q.py:1 -- move it into plugins/kraft-lite/tests/support/ and import it\n"
+        ) in out
+        assert 'DUPLICATE_HELPER_CEILING["copies"] = 9 sits 5 above the real 4' in out
+        assert "\n4 violation(s)" in out
 
 
 class TestNoImportFromATestModule:
@@ -696,12 +698,13 @@ class TestNoImportFromATestModule:
                 True,
                 id="plugin-tests",
             ),
+            pytest.param("import test_m\n", "plugins/herdr/tests/test_a.py", True, id="herdr"),
         ],
     )
     def test_an_import_from_a_test_module_is_flagged(self, ct, source, relpath, flagged):
         found = ct.check_no_import_from_a_test_module(_tree(source), relpath)
         assert bool(found) is flagged
-        home = "plugins/kraft-lite/tests" if relpath.startswith("plugins/") else "tests"
+        home = "/".join(relpath.split("/")[:3]) if relpath.startswith("plugins/") else "tests"
         assert all(v.endswith(f"share through {home}/support/") for v in found)
 
 
@@ -770,12 +773,12 @@ class TestUnreadableFileIsAFailure:
             path.chmod(0o644)
 
 
+@pytest.mark.parametrize("testpath", ["plugins/kraft-lite/tests", "plugins/herdr/tests"])
 class TestPluginTestsAreChecked:
-    """`plugins/kraft-lite/tests` is the second testpath, held to the same
-    rules as `tests/`."""
+    """Each plugin's testpath in pyproject is held to the same rules as `tests/`."""
 
-    def _tree_with(self, ct, tmp_path, monkeypatch, body: str) -> None:
-        plugin = tmp_path / ct.PLUGIN_TESTS
+    def _tree_with(self, ct, tmp_path, monkeypatch, testpath, body: str) -> None:
+        plugin = tmp_path / testpath
         plugin.mkdir(parents=True)
         (plugin / "test_lite.py").write_text(body)
         (tmp_path / "tests").mkdir()
@@ -785,13 +788,13 @@ class TestPluginTestsAreChecked:
         monkeypatch.setattr(ct, "LINE_BUDGET_ALLOWLIST", {})
         monkeypatch.setattr(ct, "DUPLICATE_HELPER_CEILING", dict(_ZERO))
 
-    def test_a_bad_plugin_test_fails_the_check(self, ct, tmp_path, monkeypatch, capsys):
-        self._tree_with(ct, tmp_path, monkeypatch, "def test_x():\n    1 + 1\n")
+    def test_a_bad_plugin_test_fails_the_check(self, ct, tmp_path, monkeypatch, capsys, testpath):
+        self._tree_with(ct, tmp_path, monkeypatch, testpath, "def test_x():\n    1 + 1\n")
         assert ct.main() == 1
-        assert "plugins/kraft-lite/tests/test_lite.py:1: test_x has no assert" in (
-            capsys.readouterr().out
-        )
+        assert f"{testpath}/test_lite.py:1: test_x has no assert" in (capsys.readouterr().out)
 
-    def test_a_good_plugin_test_passes_it(self, ct, tmp_path, monkeypatch):
-        self._tree_with(ct, tmp_path, monkeypatch, "def test_x():\n    assert 1 + 1 == 2\n")
+    def test_a_good_plugin_test_passes_it(self, ct, tmp_path, monkeypatch, testpath):
+        self._tree_with(
+            ct, tmp_path, monkeypatch, testpath, "def test_x():\n    assert 1 + 1 == 2\n"
+        )
         assert ct.main() == 0

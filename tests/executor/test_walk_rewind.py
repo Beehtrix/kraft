@@ -5,40 +5,12 @@ line budget."""
 from __future__ import annotations
 
 import pytest
-from support.harness import NO_SETUP, entry_of
 from support.item_walk import approve
+from support.walk import FORGE_REPO, _agent, _exec, _forge_task, _walk
 
 from kraft import executor, store
 from kraft.adapters import forge as _forge
 from kraft.executor import gates
-
-#: `NO_SETUP`, on a forge: a V1 forge task runs on `backend: auto`, which reads
-#: the forge off the repo entry. Without one the task fails in-process on the
-#: missing forge before the patched `resolve` is ever asked for a backend.
-FORGE_REPO = entry_of({"setup_command": "", "forge": "github"})
-
-
-def _agent(task_id="implement", **fields):
-    return {"id": task_id, "kind": "agent", "harness": "fake", "prompt": "Do it.", **fields}
-
-
-def _forge_task(task_id, target):
-    return {"id": task_id, "kind": "forge", "target": target}
-
-
-def _exec(node_id, *tasks, **fields):
-    return {"id": node_id, "kind": "exec", "tasks": list(tasks), **fields}
-
-
-def _walk(it, *, repo_entry=NO_SETUP, **kwargs):
-    """`run_once` over the item: one walk of its chain from `start_index`."""
-    return executor.run_once(
-        it.database,
-        it.run_dirs,
-        work_item_id=it.id,
-        launch=executor.LaunchContext(repo_entry=repo_entry),
-        **kwargs,
-    )
 
 
 async def test_a_pending_rewind_takes_effect_when_the_node_completes(item_on, script):

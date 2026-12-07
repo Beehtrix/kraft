@@ -8,19 +8,10 @@ import shlex
 from types import SimpleNamespace
 
 import pytest
-from support.harness import NO_SETUP, v1_node, v1_task
+from support.harness import v1_node, v1_task
+from support.walk import _walk
 
-from kraft import executor
 from kraft.executor import prompts, stops
-
-
-def _walk(it):
-    return executor.run_once(
-        it.database,
-        it.run_dirs,
-        work_item_id=it.id,
-        launch=executor.LaunchContext(repo_entry=NO_SETUP),
-    )
 
 
 def _failing_repair(result: object) -> dict:

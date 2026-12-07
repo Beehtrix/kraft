@@ -327,8 +327,8 @@ when `NEW` doesn't collect.
 `dev/check_tests.py`, run in CI's `lint` job, next to
 `dev/check_docs_coverage.py`. It checks what can be checked statically:
 not "did you prove a mutation," which needs a human or an agent, but the
-shape rules that don't, over both testpaths, `tests/` and
-`plugins/kraft-lite/tests/`:
+shape rules that don't, over every testpath pyproject lists: `tests/` and
+each plugin's own (`plugins/kraft-lite/tests/`, `plugins/herdr/tests/`):
 
 - **(a)** every `pytest.mark.e2e` names at least one CLI.
 - **(b)** no test file outside the e2e tier launches a real `bd`, agent CLI
@@ -364,7 +364,8 @@ shape rules that don't, over both testpaths, `tests/` and
   function in `tests/support/` (underscore or not), fails the check, naming
   both and, for a `tests/support` match, what to import. "The same body"
   ignores the docstring, annotations and keyword order, but not the values of
-  the module constants the body names. Rule (c) is satisfied by splitting a
+  the module constants the body names. Each testpath is checked on its own,
+  as none imports another's `support/`. Rule (c) is satisfied by splitting a
   file; this is what makes a split safe, since a split that copies its helpers
   into every half has only moved the bulk. The copies that existed when the
   rule landed are held by `DUPLICATE_HELPER_CEILING`, two numbers that may
@@ -376,7 +377,7 @@ shape rules that don't, over both testpaths, `tests/` and
   numbers).
 - **(f)** no test file imports from a test module or a `conftest.py`, at
   module level or inside a function: what two files share lives in a
-  `support/` package (`tests/support/`, or the kraft-lite plugin's own), or,
+  `support/` package (`tests/support/`, or the plugin's own), or,
   for a fixture, a `conftest.py` nothing imports.
 
 A parse failure in the checker is a failure, not a skip: a checker that

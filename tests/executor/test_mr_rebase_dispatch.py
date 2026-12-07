@@ -14,25 +14,13 @@ open, no restart on `merge_request_feedback`) is
 tests/executor/test_default_chain.py's."""
 
 import pytest
+from support.dispatch import _dispatch_one
 from support.harness import NO_SETUP_LAUNCH, commit_all, entry_of, git
 
 from kraft import builtins as kraft_builtins
 from kraft import store
 from kraft.config import git_read
 from kraft.executor import dispatch
-
-
-async def _dispatch_one(it):
-    node = it.chain.chain.nodes[0]
-    return await dispatch.dispatch_node(
-        it.database,
-        it.run_dirs,
-        node.steps[0].tasks[0],
-        node,
-        it.row(),
-        it.repo,
-        launch=NO_SETUP_LAUNCH,
-    )
 
 
 def _rebase_chain():
