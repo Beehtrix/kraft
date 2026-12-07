@@ -645,6 +645,7 @@ async def test_a_workspace_members_conflict_goes_to_the_nodes_handler(
     )
 
     status = "completed" if stop is None else "needs_human"
+    # A gate's wait reads `needs_human`, like a stop: `ended` says which.
     assert (ended, it.status()) == ("awaiting_gate" if after else status, status)
     assert script.calls == calls
     lent = "on_base_changed" not in fields

@@ -175,11 +175,16 @@ _Added in next_
 
 A retry first rebases the item onto its base branch. Once the draft merge request is open, it does so only when a rebase conflict stopped the item and the conflict could go to `resolve_rebase_conflict` as below, and the next push rewrites the merge request's branch. If that rebase is clean, the node's `on_base_changed` span still runs again.
 
-On a workspace item, that rebase does each changed member repository first,
-onto the member's own base branch, and points the root at it, as before the
-draft opens. A member's conflict goes to the agent as a member's: see
-[Builtin task keys](#builtin-task-keys). Any other retry, and a resume, leaves a
-pushed member as it is.
+On a workspace item, the retry of a conflict stop that rebases the pushed
+branch does each changed member repository first, onto the member's own base
+branch, and points the root at it, as before the draft opens. A member's
+conflict goes to the agent as a member's: see
+[Builtin task keys](#builtin-task-keys).
+
+The root isn't rebased on that retry:
+once the agent resolves the member, the node runs again without it, and the
+root waits for a later retry. Any other retry, and a resume, leaves every
+member as it is.
 
 When that rebase conflicts and the node the retry starts at has no `on_conflict` of its own, Kraft hands the conflict to `resolve_rebase_conflict`: your library's, else `kraft-default`'s. A retry is you choosing to go on, so the conflict doesn't stop for you first.
 

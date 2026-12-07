@@ -1637,8 +1637,10 @@ branch, pushed or not, onto the member's own base, under the same stop and
 time cap, and commit the root's pointer to it before the root's own rebase
 (Kraft-ite53); a member's move SHALL be held for the retried node as the
 root's is, and a member's conflict SHALL reach the walk naming the member
-(`a-workspace-members-conflict-goes-to-the-nodes-handler`). An unforced
-retry or a resume SHALL NOT rebase a member.
+(`a-workspace-members-conflict-goes-to-the-nodes-handler`) before the
+root's own rebase runs: that retry then forces no rebase of the root, which
+waits for a later forced retry. An unforced retry or a resume SHALL NOT
+rebase a member.
 Readers of a session's task path (the permission gate, an adopted session's caps, the straggler sweep
 after a re-adoption) SHALL find the resolver's tasks under the node's and the
 item's policy, and no other path the snapshot does not hold SHALL be taken for
