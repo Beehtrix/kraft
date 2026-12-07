@@ -29,6 +29,13 @@ _FORK = ["claude", "--resume", "X", "--fork-session", "--session-id", "U"]
         pytest.param("pi-acp", None, ["pi", "--session-id", "U"], id="pi-acp-fresh"),
         # OpenCode's interactive command has no fork: the person continues the session itself.
         pytest.param("opencode-acp", "X", ["opencode", "--session", "X"], id="opencode-acp"),
+        # goose's ACP session id is its own; its `--fork` names the copy itself, so it continues.
+        pytest.param(
+            "goose-acp",
+            "X",
+            ["goose", "session", "--resume", "--session-id", "X"],
+            id="goose-acp",
+        ),
         pytest.param("cursor", "X", ["agent", "--resume", "X"], id="cursor-continues-the-chat"),
         pytest.param("cursor", None, ["agent"], id="cursor-fresh"),
     ],

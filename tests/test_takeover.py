@@ -459,6 +459,13 @@ AGY_LOG = {"type": "init", "conversation_id": "X"}  # antigravity-stream-json
         ),
         # OpenCode's ACP session id is its own `ses_...` id (measured on opencode 2.4.5).
         pytest.param("opencode-acp", "acp-log", ["opencode", "--session", "X"], id="opencode-acp"),
+        # goose's ACP session id is its own (measured on goose 1.62.0).
+        pytest.param(
+            "goose-acp",
+            "acp-log",
+            ["goose", "session", "--resume", "--session-id", "X"],
+            id="goose-acp",
+        ),
     ],
 )
 async def test_prepare_continues_the_workers_session_in_place_when_the_agent_cannot_fork(

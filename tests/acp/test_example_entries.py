@@ -75,6 +75,34 @@ def test_the_pi_entry_never_asks_so_any_tool_policy_refuses(limits, refused):
 
 
 @pytest.mark.parametrize(
+    ("limits", "refused"),
+    [
+        ({}, False),
+        ({"deny_tools": ["Bash"]}, True),
+        ({"allowed_tools": ["Read", "Write", "Edit", "Bash"]}, True),
+    ],
+    ids=["no-limit", "deny-list", "allowlist"],
+)
+def test_the_goose_entry_names_no_tool_so_any_tool_policy_refuses(limits, refused):
+    h = load("goose-acp")
+    assert (h.kind, h.command) == ("acp", ("goose", "acp"))
+    # measured: goose can ask (`mode: approve`), but its calls carry no `name` and no mappable
+    # `kind`, so with the switch on a deny list would launch and let every call through: off
+    assert (h.acp.asks_everything, h.tool_names) == (None, {})
+    # measured: a running cost; the prompt's `usage` is the last request's context, not the spend
+    assert h.acp.reports == frozenset({"cost"})
+    assert h.acp.options == {"model": "model", "effort": "thinking_effort"}
+    # measured: with no goose config, `session/new` fails without the provider and the model
+    assert {"GOOSE_PROVIDER", "GOOSE_MODEL"} <= set(h.launch_env)
+    got = launch.tool_limit_refusal(
+        h, **{"allowed_tools": None, "deny_tools": (), "permission_mode": None, **limits}
+    )
+    assert (got is not None) is refused
+    if refused:
+        assert "declares no `asks_everything`" in got
+
+
+@pytest.mark.parametrize(
     ("limits", "reason"),
     [
         ({"allowed_tools": ["Write", "Bash"]}, "runs Read without asking"),

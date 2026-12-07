@@ -1,0 +1,42 @@
+# Goose over ACP (`goose acp`, 1.62.0 from Homebrew's `block-goose-cli`).
+# Copy to $KRAFT_HOME/config/harnesses/goose-acp.yaml. Kraft never installs goose: it must be on the
+# PATH Kraft's workers get.
+# Measured by `kraft admin acp-probe` over goose 1.62.0 on 7 December 2026, with a turn
+# (docs: reference/harnesses/acp-measured#goose).
+id: goose-acp
+kind: acp
+command: [goose, acp]
+# Measured: with no ~/.config/goose/config.yaml, `session/new` fails until GOOSE_PROVIDER and
+# GOOSE_MODEL are set. Kraft's worker environment already carries ANTHROPIC_API_KEY, which the
+# `anthropic` provider reads; another provider's key needs a repo's `env_passthrough`.
+# From goose's docs, not measured: GOOSE_DISABLE_KEYRING keeps goose from reading the macOS
+# keychain with no one there to answer, and these variables override a person's own goose config.
+# Measured: `kraft admin doctor` starts the agent without `launch_env`, so its `acp:` row fails
+# (`Internal error`) unless goose is configured in doctor's own environment; launches still work.
+launch_env:
+  GOOSE_DISABLE_KEYRING: "1"
+  GOOSE_PROVIDER: anthropic
+  GOOSE_MODEL: claude-sonnet-5-5
+# Measured: goose offers the session config options `model` and `thinking_effort` (off, low,
+# medium, high, max). An effort it lacks isn't refused: `xhigh` runs as `max`.
+options:
+  model: { config: model }
+  effort: { config: thinking_effort }
+# Measured: `usage_update.cost` is the session's running cost, and it carries on across a resume.
+# The prompt's `usage` is the last request's context, not the turn's spend, so no `tokens`.
+reports: [cost]
+# No `asks_everything`, although goose can ask. Measured: its `mode` config option `approve` made
+# it send `session/request_permission` before each of 5 calls. But a tool call has no `name` and
+# no `kind` Kraft can map (none on the call, `other` on the ask): goose names the tool only in
+# `_meta.goose.toolCall.toolName` and the title (`shell · cat notes.txt`). With the switch on, a
+# deny list would launch and then let every call through. So a task with a tool policy refuses to
+# launch on this entry, and `acp-probe` reports each call as unmapped.
+# `kraft item takeover`: the ACP session id is goose's own (`20261207_10`), so a person continues it
+# with their own `goose session --resume --session-id ID`, in the item's worktree. Measured on goose
+# 1.62.0, 7 December 2026: the CLI showed the ACP turns' history, the person's turn landed in that
+# session, and Kraft's next `session/load` saw it. goose's `--fork` names the new session itself,
+# where Kraft can't find it, so the takeover continues the session Kraft resumes later.
+interactive:
+  command: [goose, session]
+  resume: { cli: ["--resume", "--session-id", "{value}"] }
+  fork: false
