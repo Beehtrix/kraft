@@ -47,7 +47,8 @@ class RebaseConflict(RuntimeError):
     `paths` are the files git left unmerged, read before the abort; `member`
     is the workspace member's mount path when the conflict was a member's
     (`_rebase_members`), None for the root's own, and `base` that member's
-    own base branch, which the stop names (Kraft-uf9ul)."""
+    own base branch, which the walk's conflict handler is briefed on and a
+    stop names (Kraft-uf9ul)."""
 
     def __init__(
         self,
@@ -2361,9 +2362,9 @@ async def _rebase_members(
                     force=force,
                 )
             except RebaseConflict as exc:
-                # Named, so the walk does not brief the root's conflict handler
-                # on a member's conflict (Kraft-4s56z), and with the member's
-                # own base, so the stop can say what to rebase onto.
+                # Named, with the member's own base, so the walk briefs the
+                # node's conflict handler on the member, not the root, and
+                # checks it there (Kraft-uf9ul).
                 raise RebaseConflict(str(exc), exc.paths, member=rel, base=sub_base) from None
             # `refresh_worktree_base` now reports `sub_base`'s head even when
             # the member's branch already contained it as an ancestor
@@ -2392,6 +2393,39 @@ async def _rebase_members(
                 )
             )
     return moved
+
+
+def member_checkout(db, work_item_id: str, rel: str) -> Path | None:
+    """The checkout of `work_item_id`'s workspace member mounted at `rel`, or
+    None when the item has no such member."""
+    found = db.read(
+        lambda c: c.execute(
+            "SELECT repo_path FROM work_item_repos WHERE work_item_id = ? "
+            "AND role = 'submodule' AND submodule_path = ?",
+            (work_item_id, rel),
+        ).fetchone()
+    )
+    return Path(found["repo_path"]) if found is not None else None
+
+
+def repoint_member(root: Path, sub: Path, rel: str, branch: str, sub_base: str, base: str) -> None:
+    """Commit the root's gitlink for member `rel` at the member's HEAD, as
+    `_rebase_members` does after a move, when the root had committed another
+    head of the member's branch (`_root_pointer_stale`): the repoint after a
+    conflict handler rebased the member (Kraft-uf9ul). Raises
+    `git.UnsafeWorktree` when the root is not on `branch`, and `RuntimeError`
+    when the commit did not land: `_commit_paths` is best effort and only
+    logs. A pointer the root never took is left alone, as `_rebase_members`
+    leaves it."""
+    head = git_read(sub, "rev-parse", "HEAD")
+    if _root_pointer_stale(root, sub, rel, head, sub_base):
+        git.assert_on_branch(root, branch)
+        _commit_paths(root, [rel], "chore: repoint member after its rebase conflict", base)
+        landed = git_read(root, "rev-parse", f"HEAD:{rel}", expected_failure=True)
+        if landed != head:
+            raise RuntimeError(
+                f"the root's commit of {rel} at {head} did not land; it points at {landed}"
+            )
 
 
 def _root_pointer_stale(root: Path, sub: Path, rel: str, head: str, sub_base: str) -> bool:

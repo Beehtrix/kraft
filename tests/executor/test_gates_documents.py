@@ -48,6 +48,8 @@ async def test_the_gate_names_the_document_where_it_is(item_on, run_dirs, writte
 
 _RESOLVED = {"node_id": "draft_merge_request", "files": ["calc.py"], "lent": True}
 _DECLARED = {"node_id": "draft_merge_request", "files": ["calc.py"], "lent": False}
+#: A workspace member's conflict, resolved by the node's own handler (Kraft-uf9ul).
+_MEMBER = {**_DECLARED, "member": "repos/pkg"}
 
 
 def _approved(gate, by):
@@ -69,6 +71,7 @@ def _final(chain_finalized=True, artifact="spec"):
         ([_RESOLVED, _approved("final_review", "assistant")], _final(), True),
         ([_RESOLVED, _approved("final_review", "agent")], _final(), True),
         ([_DECLARED], _final(), True),
+        ([_MEMBER], _final(), True),
         ([], _final(), False),
         ([_RESOLVED], _final(chain_finalized=False), None),
         ("planted", _final(), True),
@@ -83,6 +86,7 @@ def _final(chain_finalized=True, artifact="spec"):
         "only-an-assistant-approved-the-final-review-since",
         "only-an-agent-approved-the-final-review-since",
         "resolved-by-the-nodes-own-handler",
+        "resolved-in-a-workspace-member",
         "nothing-resolved",
         "a-gate-that-is-not-the-final-review",
         "a-worker-planted-the-temp-name-it-could-guess",
@@ -130,7 +134,8 @@ async def test_the_final_review_names_a_conflict_no_approval_covers(
     assert text.endswith("# brief\n") and "> old" not in text
     assert text.startswith(gates._RESOLVED_OPEN) == flagged
     if flagged:
-        lent = _DECLARED not in history
+        lent = _RESOLVED in history
         by = "the library's resolver" if lent else "its `on_conflict`"
         assert f"node `draft_merge_request`, by {by}" in text
         assert "`calc.py`" in text
+        assert ("in workspace member `repos/pkg`;" in text) == (_MEMBER in history)

@@ -1095,30 +1095,10 @@ async def _resolve_conflict(
     (`resolved-conflict-restarts-from-base-change-target`), reopening the
     span's approved gates.
 
-    A workspace member's conflict (`member`) is a person's: the handler is
-    briefed on, and checked in, the root's checkout, so it stops for one
-    naming the member, its steer back on the item (Kraft-4s56z).
+    A workspace member's conflict (`member`) goes to the same handler, briefed
+    on and checked in the member's checkout (`_resolve_member_conflict`,
+    Kraft-uf9ul).
     """
-    if member is not None:
-        if steer:
-            text = steer.take()
-            await db.write(lambda c: store.set_steer(c, work_item_id, text))
-        files = [f"{member.member}/{p}" for p in member.paths]
-        reason = (
-            f"a rebase conflict in workspace member {member.member} stopped node {node.id}"
-            + (f", in {_listed(files)}" if files else "")
-            + f"; Kraft's conflict handler works in the root checkout only: {member}. "
-            f"Rebase {store.branch_for(row)} in {member.member}"
-            + (f" onto origin/{member.base}" if member.base else "")
-            + ", resolve it and commit, then retry."
-        )
-        facts = {"resolved": [], "unresolved": files}
-        await db.write(
-            lambda c: store.mark_needs_human(
-                c, work_item_id, node.id, reason, kind=StopKind.CONFLICT, facts=facts
-            )
-        )
-        return "needs_human"
     if _lent(node) and steer:
         # The person's steer is for the node they retried, not for a resolver
         # they never named: it waits for the rerun, or on the item if the
@@ -1137,11 +1117,28 @@ async def _resolve_conflict(
             budget=budget,
             round=round,
             loop_severities=loop_severities,
+            member=member,
         )
         if result != CONFLICT_RESOLVED:
             text = steer.take()
             await db.write(lambda c: store.set_steer(c, work_item_id, text))
         return result
+    if member is not None:
+        return await _resolve_member_conflict(
+            db,
+            run_dirs,
+            work_item_id,
+            node,
+            row,
+            worktree,
+            conflicted,
+            member,
+            steer=steer,
+            launch=launch,
+            budget=budget,
+            round=round,
+            loop_severities=loop_severities,
+        )
     before_conflicted = _conflicted_paths(worktree)
     old_base = dispatch._current_base_ref(db, work_item_id)
     try:
@@ -1251,6 +1248,217 @@ async def _resolve_conflict(
         lambda c: store.mark_needs_human(c, work_item_id, node.id, reason, kind=kind, facts=facts)
     )
     return "needs_human"
+
+
+def _member_note(member: _builtins.RebaseConflict, sub: Path, branch: str, base: str, tip) -> str:
+    """What git said about member `member.member`'s conflict, and where the
+    handler, launched in the root, has to work instead (Kraft-uf9ul)."""
+    files = ", ".join(member.paths) or "(git named none)"
+    return (
+        f"{member}\n\n"
+        f"This conflict is in workspace member {member.member}, not in the root: its own "
+        f"repository, checked out at {sub} on branch {branch}. Run every git command there "
+        f"(`cd {sub}`), and rebase onto the member's own base origin/{base}"
+        f" ({tip or 'unknown'}), not the root's. Files git left unmerged in the member: {files}. "
+        "Leave the root's pointer to the member alone: Kraft commits it."
+    )
+
+
+#: One commit's identity for `_lost_commits`, which a rebase keeps even when a
+#: resolved conflict changes its patch.
+_IDENTITY = "%an%x1f%ae%x1f%at%x1f%B%x1e"
+
+
+def _lost_commits(sub: Path, old_base, old_tip, new_base) -> list[str]:
+    """The subjects of the item's commits `old_base..old_tip` in member `sub`
+    that its HEAD no longer has (Kraft-uf9ul): no commit reachable from HEAD
+    with the same patch (`git cherry`, which also clears a commit the new base
+    already carried), and none in `new_base..HEAD` with the same author, date
+    and message that touches the same files, as a rebase that resolved a
+    conflict in it leaves it. A handler that reset the member to its base
+    keeps none, nor one that recommitted a message without its changes. One
+    that git cannot compare keeps none either: unknown is never kept."""
+    unknown = ["(Kraft could not read the member's commits)"]
+    if not (old_base and old_tip and new_base):
+        return unknown
+    if _config.git_read(sub, "rev-parse", "HEAD", expected_failure=True) == new_base:
+        return [old_tip]
+    cherry = _config.git_read(sub, "cherry", "HEAD", old_tip, old_base, expected_failure=True)
+    since = _config.git_read(sub, "rev-list", f"{new_base}..HEAD", expected_failure=True)
+    if cherry is None or since is None:
+        return unknown
+    have = {_kept_as(sub, sha) for sha in since.split()}
+    lost = []
+    for sha in (ln[2:] for ln in cherry.splitlines() if ln.startswith("+ ")):
+        if _kept_as(sub, sha) not in have:
+            lost.append(_config.git_read(sub, "log", "-1", "--format=%h %s", sha))
+    return lost
+
+
+def _kept_as(sub: Path, sha: str) -> tuple[str, frozenset[str]]:
+    """Commit `sha`'s identity and the files it touches: a resolved conflict
+    changes its patch but neither of these."""
+    ident = _config.git_read(sub, "log", "-1", f"--format={_IDENTITY}", sha)
+    files = _config.git_read(
+        sub, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", sha
+    )
+    return ident.strip().removesuffix("\x1e").strip(), frozenset(filter(None, files.split("\0")))
+
+
+async def _resolve_member_conflict(
+    db,
+    run_dirs,
+    work_item_id: str,
+    node: ResolvedNode,
+    row,
+    worktree,
+    conflicted: list[ResolvedTask],
+    member: _builtins.RebaseConflict,
+    *,
+    steer: Steer | None,
+    launch: LaunchContext | None,
+    budget: _policy.Budget,
+    round: int,
+    loop_severities: frozenset[str],
+) -> str:
+    """`_resolve_conflict` for a workspace member's conflict (Kraft-uf9ul):
+    the same handler, briefed on the member -- its checkout, the item's branch
+    there, its own base `origin/<sub_base>` and the files git left unmerged --
+    and believed only when the member holds a finished rebase onto that base:
+    no git operation under way, HEAD on the item's branch, the base contained.
+    The handler still runs in the root, whose launch mounts every member.
+
+    Resolved, the root's gitlink is repointed at the member's rebased head and
+    committed (`builtins.repoint_member`), and `rebase_conflict_resolved`
+    names the member; `base_ref` is the root's and stays. Any other end stops
+    for a person, naming the member and its own base."""
+    rel, branch = member.member, store.branch_for(row)
+    files = [f"{rel}/{p}" for p in member.paths]
+    stopped = f"a rebase conflict in workspace member {rel} stopped node {node.id}" + (
+        f", in {_listed(files)}" if files else ""
+    )
+
+    def advice(base: str | None) -> str:
+        onto = f" onto origin/{base}" if base else ""
+        return f"Rebase {branch} in {rel}{onto}, resolve it and commit, then retry."
+
+    async def stop(reason: str, kind=StopKind.CONFLICT, left: list[str] | None = None) -> str:
+        # What the handler left unmerged in the member, when it left a rebase
+        # under way; otherwise every file git named, none of them resolved.
+        facts = None
+        if kind == StopKind.CONFLICT:
+            unresolved = [f"{rel}/{p}" for p in left] if left else files
+            facts = {
+                "resolved": [f for f in files if f not in unresolved],
+                "unresolved": unresolved,
+            }
+        await db.write(
+            lambda c: store.mark_needs_human(
+                c, work_item_id, node.id, reason, kind=kind, facts=facts
+            )
+        )
+        return "needs_human"
+
+    sub = _builtins.member_checkout(db, work_item_id, rel)
+    if sub is None:
+        if steer:
+            text = steer.take()
+            await db.write(lambda c: store.set_steer(c, work_item_id, text))
+        return await stop(
+            f"{stopped}; Kraft has no checkout of the member to brief a conflict handler on: "
+            f"{member}. {advice(member.base)}"
+        )
+    try:
+        base = member.base or await _builtins.base_branch(db, work_item_id, sub, member=True)
+        new_base = await _builtins.upstream_head(sub, base)
+    except _builtins.BaseBranchMissing as exc:
+        return await stop(f"{stopped}; it cannot be resolved: {exc}", kind=StopKind.CONFIG)
+    old_base = new_base and _config.git_read(
+        sub, "merge-base", "HEAD", new_base, expected_failure=True
+    )
+    # The item's work in the member before the handler, which its rebase must keep.
+    old_tip = _config.git_read(sub, "rev-parse", f"refs/heads/{branch}", expected_failure=True)
+    note = prompts.rebase_resolve_note(
+        sub,
+        branch,
+        old_base or "(unknown)",
+        new_base or "(unknown)",
+        _member_note(member, sub, branch, base, new_base),
+        entry.attachments_of(row),
+    )
+    verdict, failed, _excs = await dispatch.run_recovery(
+        db,
+        run_dirs,
+        work_item_id,
+        node,
+        row,
+        worktree,
+        handler=node.on_conflict,
+        scope="conflict",
+        failed=conflicted,
+        note=note,
+        steer=steer,
+        launch=launch,
+        budget=budget,
+        measured_round=round,
+        round=round,
+        loop_severities=loop_severities,
+    )
+    sentinel = await _sentinel_stop(db, work_item_id, node, verdict, failed, budget)
+    if sentinel is not None:
+        return sentinel
+    try:
+        # Host git is about to read the member and commit in the root after
+        # an agent ran there: the guard the straggler sweep's commit passes.
+        stops.refuse_planted_repos(row, launch, Path(worktree))
+    except RuntimeError as exc:
+        return await stop(f"{stopped}; Kraft will not read the member after its handler: {exc}")
+    left = _conflicted_paths(sub)
+    if verdict != "ok":
+        question = dispatch.needs_context_question(db, work_item_id, node, round)
+        if question is not None:
+            return await stop(f"needs_context: {question}", kind=StopKind.QUESTION)
+        return await stop(
+            f"{stopped}; the conflict handler could not resolve it: {member}. {advice(base)}",
+            left=left,
+        )
+    if unfinished := _unfinished_rebase(sub, branch):
+        return await stop(
+            f"{stopped}; the conflict handler reported success but left the rebase in "
+            f"{rel} unfinished: {unfinished} {advice(base)}",
+            left=left,
+        )
+    contained = new_base is not None and (
+        _config.git_read(
+            sub, "merge-base", "--is-ancestor", new_base, "HEAD", expected_failure=True
+        )
+        is not None
+    )
+    if not contained:
+        return await stop(
+            f"{stopped}; the conflict handler finished without rebasing {rel} onto "
+            f"origin/{base}: {member}. {advice(base)}"
+        )
+    if lost := _lost_commits(sub, old_base, old_tip, new_base):
+        return await stop(
+            f"{stopped}; the conflict handler left {rel} on origin/{base} without the "
+            f"item's commits {_listed(lost)}. {advice(base)}"
+        )
+    try:
+        root_base = await _builtins.base_branch(db, work_item_id, Path(row["repo"]))
+        _builtins.repoint_member(Path(worktree), sub, rel, branch, base, root_base)
+    except RuntimeError as exc:
+        return await stop(
+            f"{stopped}; the conflict handler rebased {rel}, but Kraft could not repoint "
+            f"the root at it: {exc} {advice(base)}"
+        )
+    # Recorded for the final review, which names every resolution since a
+    # person last approved it (Kraft-1l7se).
+    resolved = {"node_id": node.id, "files": files, "lent": _lent(node), "member": rel}
+    await db.write(
+        lambda c: events.append(c, work_item_id, ChainEvent.REBASE_CONFLICT_RESOLVED, resolved)
+    )
+    return CONFLICT_RESOLVED
 
 
 #: `<node>.on_merge_rejected`'s bound when policy.yaml's `loops:` does not name

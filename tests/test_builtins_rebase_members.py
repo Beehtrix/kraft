@@ -139,7 +139,7 @@ async def test_a_member_conflict_stops_the_item_naming_the_member(database, run_
     with pytest.raises(kraft_builtins.RebaseConflict, match=r"(?s)repos/pkg: .*CONFLICT") as raised:
         await _mr_rebase(database, run_dirs, row, root)
 
-    # Named, so the walk sends it to a person, not the root's handler (Kraft-4s56z).
+    # Named, so the walk briefs the conflict handler on the member (Kraft-uf9ul).
     assert (raised.value.member, raised.value.base) == ("repos/pkg", "main")
     assert git_read(member, "rev-parse", "HEAD") == before
     assert _base_ref(database, row) == base_ref

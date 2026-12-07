@@ -463,7 +463,8 @@ def flag_resolved_conflicts(db, run_dirs, work_item_id: str, node: ResolvedNode)
                 if files
                 else "no file both sides changed could be read"
             )
-            lines.append(f"> - node `{r.get('node_id')}`, by {by}; {where}")
+            member = f" in workspace member `{r['member']}`" if r.get("member") else ""
+            lines.append(f"> - node `{r.get('node_id')}`, by {by}{member}; {where}")
         body = "\n".join([*lines, _RESOLVED_CLOSE, "", ""]) + body
     if body != text and not item_paths.replace_document(run_dirs, work_item_id, name, body):
         logger.warning("could not flag resolved conflicts in %s for %s", name, work_item_id)
