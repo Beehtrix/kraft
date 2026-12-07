@@ -3103,6 +3103,15 @@ async def _report_if_undelivered(db, work_item_id: str, carried: Steer) -> None:
         )
 
 
+async def _steer_waits(db, work_item_id: str, carried: Steer) -> None:
+    """A retry's steer the lent resolver was kept from, when the item stops
+    before the rerun it was for: back on the row for the next attempt, as at
+    the door (`_door_conflict`)."""
+    if carried:
+        text = carried.take()
+        await db.write(lambda c: store.set_steer(c, work_item_id, text))
+
+
 def _merge_rejected_key(node: ResolvedNode) -> str:
     """The `retry_counters` key that bounds a node's merge-rejection rewinds."""
     return f"{node.id}.on_merge_rejected"
@@ -3974,7 +3983,7 @@ async def run_once(
                 clear_counters=by_person,
             )
             if target is None:
-                await _report_if_undelivered(db, work_item_id, carried)
+                await _steer_waits(db, work_item_id, carried)
                 return "needs_human"
             i = target
             continue
@@ -4004,7 +4013,10 @@ async def run_once(
                 clear_counters=by_person or not (lent and result == CONFLICT_RESOLVED),
             )
             if target is None:
-                await _report_if_undelivered(db, work_item_id, carried)
+                if lent and result == CONFLICT_RESOLVED:
+                    await _steer_waits(db, work_item_id, carried)
+                else:
+                    await _report_if_undelivered(db, work_item_id, carried)
                 return "needs_human"
             if not (lent and result == CONFLICT_RESOLVED and carried):
                 # `carried` is about to be replaced by Kraft's own drift note -- if

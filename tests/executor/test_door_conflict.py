@@ -190,15 +190,30 @@ async def test_a_resolved_conflicts_restart_resets_cap_counters_only_for_a_perso
     assert (counter in counts) == kept, counts
 
 
-async def test_a_resolved_conflict_past_its_restart_cap_keeps_the_steer(item_on, script):
+@pytest.mark.parametrize(
+    ("fields", "in_the_walk", "calls"),
+    [
+        (_RESTART, False, ["resolve"]),
+        # Kraft-5bfqa: the node's own task conflicted, and with no span
+        # declared the node would rerun itself.
+        ({}, True, ["sync", "resolve"]),
+        (_RESTART, True, ["sync", "resolve"]),
+    ],
+    ids=["at-the-door", "in-the-walk-rerunning-the-node", "in-the-walk-restarting-the-span"],
+)
+async def test_a_resolved_conflict_past_its_restart_cap_keeps_the_steer(
+    item_on, script, fields, in_the_walk, calls
+):
     """The library's resolver resolved it, but the node's restarts are spent:
     the item stops, and the steer the retry carried -- never the resolver's --
     waits on the row for the next attempt. An assistant's retry: a person's
     would have given the restarts a fresh count."""
-    it = await item_on(_gated(**_RESTART), "rebase")
+    it = await item_on(_gated(**fields), "rebase")
     await _prepared(it)
     sha = await _upstream_moves(it)
     script.effects = {"resolve": lambda _row: _rebase_onto(it, sha)}
+    if in_the_walk:
+        script.plan = {"sync": ["conflict", "done"]}
     cap = _policy.Cap(3, 3600)
     for _ in range(3):
         await it.database.write(
@@ -206,11 +221,15 @@ async def test_a_resolved_conflict_past_its_restart_cap_keeps_the_steer(item_on,
         )
 
     stopped = await _enter_with_conflict(
-        it, "agents-retry", steer="mind the auth", resolver=_RESOLVER
+        it,
+        "agents-retry",
+        steer="mind the auth",
+        resolver=_RESOLVER,
+        conflict=None if in_the_walk else "rebase failed for x",
     )
 
     assert stopped == "needs_human"
-    assert script.calls == ["resolve"]
+    assert script.calls == calls
     assert it.row()["pending_steer_context"] == "mind the auth"
 
 

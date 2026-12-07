@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -26,6 +27,8 @@ from pathlib import Path
 from kraft import config as _config
 from kraft import events, store
 from kraft.vocab import ChainEvent, ForgeEvent, GateEvent, SessionEvent
+
+logger = logging.getLogger(__name__)
 
 #: A checkout's path -> its branch tip, None where git could not read it.
 Tips = dict[str, str | None]
@@ -272,7 +275,12 @@ async def bring_home(checkout, branch: str, *, in_place: bool) -> bool:
     # The forge holds this head, so it is what Kraft last pushed from now on:
     # the final review that comes round again is not refused as one the merge
     # request never saw (`unpushed`, Kraft-i1qvf).
-    await git.run_git(checkout, ["git", "update-ref", f"{git.PUSHED_REFS}/{branch}", fetched])
+    try:
+        await git.run_git(checkout, ["git", "update-ref", f"{git.PUSHED_REFS}/{branch}", fetched])
+    except ForgeError as exc:
+        # The branch has moved, so True still: the cost is a final review
+        # refused as unpushed, which names the retry that pushes it.
+        logger.warning("could not record %s as pushed for %s: %s", fetched, branch, exc)
     return True
 
 

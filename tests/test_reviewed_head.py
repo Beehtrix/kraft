@@ -109,18 +109,32 @@ async def test_bring_home_never_checks_out_over_a_moved_lfsconfig(tmp_path, plan
         assert await reviewed_head.bring_home(repo, "kraft/x", in_place=False)
 
 
-async def test_bring_home_records_the_forges_head_as_pushed(tmp_path):
+@pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "the-ref-write-fails"])
+async def test_bring_home_records_the_forges_head_as_pushed(tmp_path, monkeypatch, recorded):
     """The forge holds the head `bring_home` fast-forwards to, so it is what
     Kraft last pushed from now on: the final review that comes round again
-    is not refused as a head the merge request never saw (Kraft-i1qvf)."""
+    is not refused as a head the merge request never saw (Kraft-i1qvf). A
+    record that cannot be written still reports the branch moved, as it has
+    (Kraft-1g957): that review is refused as unpushed instead."""
+    from kraft.adapters.forge import git as forge_git
     from kraft.adapters.forge.git import PUSHED_REFS
+    from kraft.adapters.forge.models import ForgeError
 
     repo = _a_persons_commit_on_the_forge(tmp_path)
     git(repo, "update-ref", f"{PUSHED_REFS}/kraft/x", git(repo, "rev-parse", "kraft/x"))
+    if not recorded:
+        run_git = forge_git.run_git
+
+        async def refuse_the_ref(cwd, argv, **kwargs):
+            if argv[1] == "update-ref":
+                raise ForgeError("cannot lock ref")
+            return await run_git(cwd, argv, **kwargs)
+
+        monkeypatch.setattr(forge_git, "run_git", refuse_the_ref)
 
     assert await reviewed_head.bring_home(repo, "kraft/x", in_place=False)
     tip = git(repo, "rev-parse", "kraft/x")
-    assert reviewed_head.unpushed({str(repo): tip}, "kraft/x") is None
+    assert (reviewed_head.unpushed({str(repo): tip}, "kraft/x") is None) == recorded
 
 
 def _a_persons_commit_on_the_forge(tmp_path):
