@@ -316,15 +316,19 @@ branch too, so the gate and CI see the work on top of what landed meanwhile.
 A workspace item's changed member repositories are rebased the same way, each
 onto its own base branch, and the root is pointed at them.
 
-When a member's rebase conflicts, the node's `on_conflict`, or the resolver a
-retry lends, takes it as it would the root's. The agent is told the member's
-folder, the branch there and the member's own base, and Kraft believes it only
-when the member then holds a finished rebase onto that base, on the item's
-branch, with every commit the item had there.
+When a member's rebase conflicts, here or when an `mr.ci` or `mr.merge` task
+rebases the member's branch onto its base, the node's `on_conflict`, or the
+resolver a retry lends, takes it as it would the root's. The agent is told the
+member's folder, the branch there and the member's own base, and Kraft believes
+it only when the member then holds a finished rebase onto that base, on the
+item's branch, with every commit the item had there.
 
 Kraft then commits the root pointing at the member's rebased head and restarts
-the node or its span. Otherwise the item stops naming the member, its files
-and its base.
+the node or its span, which pushes the member's rebased branch again. Otherwise
+the item stops naming the member, its files and its base. In a node with a fix
+loop and no `on_conflict`, a member's conflict at `mr.ci` or `mr.merge` stops
+naming the member's files from the item's folder, as `repos/pkg/calc.py`, and
+the member's base.
 
 A commit a person pushed to the branch is never overwritten: the push refuses,
 and the item stops for you to pull it in.
