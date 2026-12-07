@@ -11,6 +11,7 @@ them.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -145,6 +146,17 @@ def discard(coro) -> None:
         if asyncio.iscoroutine(arg):
             arg.close()
     coro.close()
+
+
+async def answer_through_cancels(task: asyncio.Task):
+    """`task`'s result, waited for however often the caller is cancelled
+    meanwhile: a request's middleware cancels it again every loop turn until it
+    exits, and a claim already on its way commits regardless, so only its
+    answer says who owns the item. None when it failed."""
+    while not task.done():
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait([task])
+    return None if task.cancelled() or task.exception() is not None else task.result()
 
 
 def _start(app: FastAPI, wid: str, coro) -> asyncio.Task:

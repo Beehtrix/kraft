@@ -572,3 +572,50 @@ def test_a_skip_whose_claim_landed_unanswered_still_stops_the_item(client, repo,
         client.post(f"/api/work-items/{wid}/skip", json={"path": path} if path else {})
 
     assert client.get(f"/api/work-items/{wid}").json()["status"] == "needs_human"
+
+
+@pytest.mark.parametrize("path", [None, "verification.review.code_review"], ids=["node", "task"])
+def test_a_skip_cancelled_as_a_retry_takes_the_item_leaves_it_the_retrys(
+    client, repo, monkeypatch, path
+):
+    """A skip request cancelled while its claim is in flight still learns
+    that claim's answer before the cancel goes on: a retry that claimed
+    first, its walk not yet spawned, keeps the item, and the skip stops
+    nothing it does not own. The cancel comes again while it waits, as a
+    request's middleware delivers it every loop turn."""
+    from kraft import store
+    from kraft.api import deps
+
+    wid = _stopped_in_verification(client, repo)
+    stops_before = _types(client, wid).count("work_item_needs_human")
+    db, real_write = client.app.state.db, client.app.state.db.write
+    request, real_guard = [], deps.refuse_while_a_stopped_session_exits
+
+    async def note_the_request(st, w):  # the skip's first await, in its own task
+        request.append(asyncio.current_task())
+        return await real_guard(st, w)
+
+    async def retry_claims_first(fn):  # the skip's claim
+        monkeypatch.setattr(db, "write", real_write)
+        assert await real_write(
+            lambda c: store.claim_for_run(c, wid, from_statuses=["needs_human"])
+        )
+        claimed = await real_write(fn)
+        for _ in range(2):  # the request goes away with its claim already answered
+            request[0].cancel()
+            await asyncio.sleep(0)
+        return claimed
+
+    monkeypatch.setattr(deps, "refuse_while_a_stopped_session_exits", note_the_request)
+    monkeypatch.setattr(db, "write", retry_claims_first)
+
+    with pytest.raises(BaseException):  # noqa: B017 -- however the client reports a cancel
+        client.post(f"/api/work-items/{wid}/skip", json={"path": path} if path else {})
+
+    assert client.get(f"/api/work-items/{wid}").json()["status"] == "active"
+    assert _types(client, wid).count("work_item_needs_human") == stops_before
+    assert not {"node_skipped", "scope_skipped"} & set(_types(client, wid))
+
+
+def _types(client, wid):
+    return [e["type"] for e in client.get(f"/api/work-items/{wid}/events").json()]

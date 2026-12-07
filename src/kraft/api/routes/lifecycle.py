@@ -2769,11 +2769,20 @@ async def skip_work_item(wid: str, body: Skip, request: Request):
             # A refused claim claimed nothing: whoever moved the status owns the item.
             handed_off=lambda: claimed is False or deps.task_is_live(request.app, wid),
         ):
-            claimed = await st.db.write(
-                lambda c: store.claim_for_run(
-                    c, wid, from_statuses=[s for s in admitting(Verb.SKIP) if s == status]
+            claim = asyncio.ensure_future(
+                st.db.write(
+                    lambda c: store.claim_for_run(
+                        c, wid, from_statuses=[s for s in admitting(Verb.SKIP) if s == status]
+                    )
                 )
             )
+            try:
+                claimed = await asyncio.shield(claim)
+            except asyncio.CancelledError:
+                # The write goes on regardless: its answer, not the cancel, says whether this
+                # request owns the item, or a retry that claimed first does.
+                claimed = await deps.answer_through_cancels(claim)
+                raise
             if not claimed:
                 raise checkout_refusal(st, wid) or HTTPException(409, TAKEN_FIRST)
             note = (body.note or "").strip() or None
@@ -2881,11 +2890,18 @@ async def _skip_within_node(st, request: Request, wid: str, row, target: ChainPa
         reason="skip could not start a walk past the skipped scope",
         handed_off=lambda: claimed is False or deps.task_is_live(request.app, wid),
     ):
-        claimed = await st.db.write(
-            lambda c: store.claim_for_run(
-                c, wid, from_statuses=[s for s in admitting(Verb.SKIP) if s == row["status"]]
+        claim = asyncio.ensure_future(
+            st.db.write(
+                lambda c: store.claim_for_run(
+                    c, wid, from_statuses=[s for s in admitting(Verb.SKIP) if s == row["status"]]
+                )
             )
         )
+        try:
+            claimed = await asyncio.shield(claim)
+        except asyncio.CancelledError:
+            claimed = await deps.answer_through_cancels(claim)  # as the node skip's
+            raise
         if not claimed:
             raise checkout_refusal(st, wid) or HTTPException(409, TAKEN_FIRST)
         await st.db.write(lambda c: store.skip_scope(c, wid, target.path, note))

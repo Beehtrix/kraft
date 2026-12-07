@@ -951,6 +951,14 @@ starting anything. A stop the door itself already made stands.
 enforced-by: tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[exits-within-the-wait], tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[still-exiting], tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[not-stopped], tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[an-escalations-cleanup], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[approve-exits-after-the-stop], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[approve-still-exiting], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[retry-exits-after-the-stop], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[retry-still-exiting], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[retry-over-a-strangers-turn-still-exiting], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[approve], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[reject], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[retry], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[resume], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[skip], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[escalate]
 origin: src/kraft/api/deps.py §refuse_while_a_stopped_session_exits
 
+## REQ a-cancelled-skip-leaves-a-retrys-claim-standing
+
+WHEN a skip request is cancelled while its claim on the item is in flight,
+the system SHALL act on that claim's answer: an item a retry claimed first
+SHALL stay the retry's, and the skip SHALL NOT stop it.
+enforced-by: tests/api/test_skip.py::test_a_skip_cancelled_as_a_retry_takes_the_item_leaves_it_the_retrys[node], tests/api/test_skip.py::test_a_skip_cancelled_as_a_retry_takes_the_item_leaves_it_the_retrys[task]
+origin: src/kraft/api/routes/lifecycle.py §skip_work_item
+
 ## REQ an-adopted-session-a-person-stopped-is-killed
 
 WHEN a person stops a local session a restart adopted and its process is
