@@ -1089,7 +1089,10 @@ async def _resolve_conflict(
 
     Believed only when the worktree now sits on origin's current tip, the
     same check the legacy resolver made: an agent reporting success without
-    finishing the rebase has not resolved anything. A resolution that moved
+    finishing the rebase has not resolved anything, nor one that got there
+    by dropping the item's commits (`_lost_commits`, Kraft-0w6hn). Those are
+    read against where the item's branch forked from the new base, not the
+    recorded `base_ref`, which can be unreachable. A resolution that moved
     the base is a base change, so this answers `CONFLICT_RESOLVED` and
     `run_once` restarts the declared span
     (`resolved-conflict-restarts-from-base-change-target`), reopening the
