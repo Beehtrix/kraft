@@ -589,6 +589,18 @@ async def review_gates(
             # review did not read, and no agent approves its own edit.
             verdict = "undecided"
             why = "the branch moved while the agent reviewed the final gate: a person looks again"
+        elif (
+            verdict == "approve"
+            and read_tips is not None
+            and (behind := reviewed_head.unpushed(read_tips, store.branch_for(row)))
+        ):
+            # A head the merge request and its CI never saw, which a person may
+            # not approve either (Kraft-i1qvf).
+            verdict = "undecided"
+            why = (
+                f"Kraft last pushed {behind['pushed'][:12]}, not the head the agent "
+                "reviewed: the merge request and its CI never saw it, so a person decides"
+            )
 
         if verdict == "undecided":
             # Marks this `gate_requested` as reviewed so `_gate_already_reviewed`

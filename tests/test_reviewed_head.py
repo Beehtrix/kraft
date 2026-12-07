@@ -5,9 +5,10 @@ check against it is walked in `tests/adapters/forge/test_run_reviewed_head.py`."
 from __future__ import annotations
 
 import pytest
-from support.harness import commit_all, git, make_repo, write
+from support.harness import commit_all, git, make_repo, v1_node, write
 
 from kraft import events, reviewed_head, store
+from kraft.vocab import ForgeEvent
 
 A, B, C = "a" * 40, "b" * 40, "c" * 40
 
@@ -97,6 +98,34 @@ async def test_bring_home_never_checks_out_over_a_moved_lfsconfig(tmp_path, plan
     holds, and that checkout runs git-lfs's smudge, which fetches from the
     server `.lfsconfig` names. One the worker left in the worktree stops it
     for a person, rather than letting the host talk to that server."""
+    repo = _a_persons_commit_on_the_forge(tmp_path)
+    tip = git(repo, "rev-parse", "kraft/x")
+    if planted:
+        write(repo, ".lfsconfig", "[lfs]\n\turl = http://127.0.0.1:1/elsewhere\n")
+        with pytest.raises(RuntimeError, match=r"changes \.lfsconfig"):
+            await reviewed_head.bring_home(repo, "kraft/x", in_place=False)
+        assert git(repo, "rev-parse", "kraft/x") == tip
+    else:
+        assert await reviewed_head.bring_home(repo, "kraft/x", in_place=False)
+
+
+async def test_bring_home_records_the_forges_head_as_pushed(tmp_path):
+    """The forge holds the head `bring_home` fast-forwards to, so it is what
+    Kraft last pushed from now on: the final review that comes round again
+    is not refused as a head the merge request never saw (Kraft-i1qvf)."""
+    from kraft.adapters.forge.git import PUSHED_REFS
+
+    repo = _a_persons_commit_on_the_forge(tmp_path)
+    git(repo, "update-ref", f"{PUSHED_REFS}/kraft/x", git(repo, "rev-parse", "kraft/x"))
+
+    assert await reviewed_head.bring_home(repo, "kraft/x", in_place=False)
+    tip = git(repo, "rev-parse", "kraft/x")
+    assert reviewed_head.unpushed({str(repo): tip}, "kraft/x") is None
+
+
+def _a_persons_commit_on_the_forge(tmp_path):
+    """A repo whose `kraft/x` is pushed to a bare origin, and a person's
+    commit pushed on top of it from another clone: the repo lacks it."""
     origin = tmp_path / "origin.git"
     git(tmp_path, "init", "--bare", "-q", "-b", "main", str(origin))
     repo = make_repo(tmp_path)
@@ -108,11 +137,27 @@ async def test_bring_home_never_checks_out_over_a_moved_lfsconfig(tmp_path, plan
     write(other, "theirs.txt", "a person's commit\n")
     commit_all(other, "a person's commit")
     git(other, "push", "-q", "origin", "kraft/x")
-    tip = git(repo, "rev-parse", "kraft/x")
-    if planted:
-        write(repo, ".lfsconfig", "[lfs]\n\turl = http://127.0.0.1:1/elsewhere\n")
-        with pytest.raises(RuntimeError, match=r"changes \.lfsconfig"):
-            await reviewed_head.bring_home(repo, "kraft/x", in_place=False)
-        assert git(repo, "rev-parse", "kraft/x") == tip
-    else:
-        assert await reviewed_head.bring_home(repo, "kraft/x", in_place=False)
+    return repo
+
+
+@pytest.mark.parametrize(
+    ("pushes", "named"),
+    [(["open", "merge"], "open"), (["merge"], None), ([], None)],
+    ids=["the-push-before-the-gate", "only-the-merge-pushed", "no-push-recorded"],
+)
+async def test_the_retry_an_unpushed_refusal_names_pushes_before_the_final_gate(
+    item_on, pushes, named
+):
+    """The node an unpushed head's refusal tells a person to retry is the newest
+    one that pushed before the final gate: never the merge past it, whose rerun
+    holds the head at the gate without pushing it, so the refusal would come
+    back (Kraft-i1qvf)."""
+    gate = {**v1_node("review", "gate"), "chain_finalized": True}
+    it = await item_on([v1_node("open"), gate, v1_node("merge")], "review")
+    for node in pushes:
+        payload = {"node_id": node, "repo": "/r", "sha": A}
+        await it.database.write(
+            lambda c, p=payload: events.append(c, it.id, ForgeEvent.BRANCH_PUSHED, p)
+        )
+
+    assert it.database.read(lambda c: reviewed_head.last_push_node(c, it.row())) == named

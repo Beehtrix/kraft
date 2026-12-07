@@ -108,6 +108,49 @@ def review_head(db, row, gate: str | None, worktree) -> str | None:
     return token(pin) if pin is not None else None
 
 
+def unpushed(tips: Mapping[str, str | None], branch: str) -> dict | None:
+    """The first checkout in `tips` whose branch tip is not the head Kraft last
+    pushed from it (`refs/kraft/pushed/<branch>`, written by the forge's push):
+    `{repo, pushed, current}`. A head the merge request and its CI never saw,
+    such as a commit left on the branch after the last push. None when every
+    tip is the pushed one, or Kraft never pushed that checkout's branch."""
+    from kraft.adapters.forge.git import PUSHED_REFS  # the forge adapter imports this module
+
+    for checkout, tip in tips.items():
+        pushed = _config.git_read(
+            Path(checkout),
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            f"{PUSHED_REFS}/{branch}",
+            expected_failure=True,
+        )
+        if pushed and pushed != tip:
+            return {"repo": checkout, "pushed": pushed, "current": tip}
+    return None
+
+
+def last_push_node(c, row) -> str | None:
+    """The node of Kraft's newest push of the item's branch (`branch_pushed`)
+    from a node before its chain's final gate, whose retry pushes again before
+    that gate asks; None when there is none. Never the merge node past it,
+    which holds an unreviewed head without pushing it."""
+    from kraft.templates.models import GateNode  # store's reason: the schema is heavy
+
+    chain = store.materialized_chain_of(row)
+    before: set[str] = set()
+    for n in chain.chain.nodes if chain is not None else ():
+        if isinstance(n.node, GateNode) and n.node.chain_finalized:
+            break
+        before.add(n.id)
+    pushes = c.execute(
+        "SELECT json_extract(payload, '$.node_id') AS node_id FROM events "
+        "WHERE work_item_id = ? AND type = ? ORDER BY seq DESC",
+        (row["id"], ForgeEvent.BRANCH_PUSHED),
+    )
+    return next((p["node_id"] for p in pushes if p["node_id"] in before), None)
+
+
 def started_over(c, work_item_id: str, session_id: str) -> Tips | None:
     """The tips an agent at the final gate recorded as it started (a reviewer,
     a reply, an escalation turn: `store.create_session(tips=...)`, on its
@@ -224,7 +267,13 @@ async def bring_home(checkout, branch: str, *, in_place: bool) -> bool:
         await git.run_git(checkout, ["git", "merge", "--ff-only", fetched])
     except ForgeError:
         return False
-    return branch_tip(checkout, branch) == fetched
+    if branch_tip(checkout, branch) != fetched:
+        return False
+    # The forge holds this head, so it is what Kraft last pushed from now on:
+    # the final review that comes round again is not refused as one the merge
+    # request never saw (`unpushed`, Kraft-i1qvf).
+    await git.run_git(checkout, ["git", "update-ref", f"{git.PUSHED_REFS}/{branch}", fetched])
+    return True
 
 
 async def repin(

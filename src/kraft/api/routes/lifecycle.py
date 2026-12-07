@@ -397,10 +397,20 @@ def head_refusal(
     tips = reviewed_head.pin_for(st.db, row, gate, inplace.item_folder(st.run_dirs, row))
     if tips is None:
         return None
+    done = "approved" if verb == "approving" else "skipped"
     if unreadable := next((path for path, tip in tips.items() if tip is None), None):
         return (
-            f"Kraft cannot read the branch tip of {unreadable}; "
-            f"nothing can be {'approved' if verb == 'approving' else 'skipped'} until it can"
+            f"Kraft cannot read the branch tip of {unreadable}; nothing can be {done} until it can"
+        )
+    if behind := reviewed_head.unpushed(tips, store.branch_for(row)):
+        # A commit after Kraft's last push (Kraft-i1qvf): the merge request and
+        # its CI never saw this head, so a review of it is not one of them.
+        node = st.db.read(lambda c: reviewed_head.last_push_node(c, row))
+        retry = f"kraft item retry {row['id']}" + (f" --path {node}" if node else "")
+        return (
+            f"the final review can't be {done} on {_short_head(behind['current'])}: Kraft "
+            f"last pushed {_short_head(behind['pushed'])}, so the merge request and its CI "
+            f"never saw this head. Run `{retry}` to push it, or reject the review"
         )
     if not head:
         return (

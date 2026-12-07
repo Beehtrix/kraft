@@ -42,6 +42,7 @@ from support.revision import _run
 
 from kraft import events, executor, gate_review, store
 from kraft.adapters import agent as agent_mod
+from kraft.adapters.forge.git import PUSHED_REFS
 from kraft.api.routes import artifacts as artifacts_route
 from kraft.api.routes import gates as gates_route
 from kraft.executor import gates as gates_module
@@ -472,19 +473,31 @@ async def test_review_gates_stops_config_when_on_approve_refuses(item_on, monkey
     assert (it.status(), it.row()["stop_kind"]) == ("needs_human", "config")
 
 
-@pytest.mark.parametrize("commits", [False, True], ids=["unmoved", "the-reviewer-commits"])
+@pytest.mark.parametrize(
+    ("commits", "unpushed"),
+    [(False, False), (True, False), (False, True)],
+    ids=["unmoved", "the-reviewer-commits", "a-head-kraft-never-pushed"],
+)
 async def test_an_agents_approval_of_the_final_gate_pins_the_head(
-    item_on, repo, monkeypatch, commits
+    item_on, repo, monkeypatch, commits, unpushed
 ):
     """A final gate an agent reviews and approves passes the head it read, as
     a person's approval does: what the merge may push (`kraft.reviewed_head`).
     A head that moved while it worked -- its own commit -- is not what it
-    read, so the approval goes to a person instead of pinning it."""
+    read, so the approval goes to a person instead of pinning it. So does a
+    head with a commit after Kraft's last push, which a person may not approve
+    either (Kraft-i1qvf)."""
     nodes = _reviewed()
     nodes[1]["chain_finalized"] = True
     it = await item_on(nodes, auto_gate=True)
     await wtree.ensure(it.database, it.run_dirs, repo)
-    head = git(it.worktree, "rev-parse", f"refs/heads/{store.branch_for(it.row())}")
+    branch = store.branch_for(it.row())
+    if unpushed:
+        pushed = git(it.worktree, "rev-parse", f"refs/heads/{branch}")
+        git(it.worktree, "update-ref", f"{PUSHED_REFS}/{branch}", pushed)
+        (it.worktree / "summary.txt").write_text("a commit after Kraft's last push\n")
+        commit_all(it.worktree, "after the push")
+    head = git(it.worktree, "rev-parse", f"refs/heads/{branch}")
 
     async def _reviewer(*_a, tips, **_kw):
         # What it reads, recorded on its session for a person's approval that
@@ -503,11 +516,12 @@ async def test_an_agents_approval_of_the_final_gate_pins_the_head(
     await _requested(it)
     await _review(it, on_approve=_on_approve)
 
-    if commits:
+    if commits or unpushed:
         assert it.events("gate_approved") == []
         [skipped] = it.events("gate_auto_review_skipped")
         assert skipped["payload"]["reason"] == "undecided"
-        assert "branch moved" in skipped["payload"]["note"]
+        note = "never saw it" if unpushed else "branch moved"
+        assert note in skipped["payload"]["note"]
         return
     [approved] = it.events("gate_approved")
     assert approved["payload"] == {

@@ -13,6 +13,7 @@ from support.api_gates import _create_running_session
 from support.harness import commit_all, git
 
 from kraft import inplace, reviewed_head, store
+from kraft.adapters.forge.git import PUSHED_REFS
 from kraft.api import deps
 
 
@@ -22,12 +23,16 @@ from kraft.api import deps
         (True, "shown", None),
         (True, None, "kraft view show"),
         (True, "stale", "moved since you looked"),
+        (True, "pushed", None),
+        (True, "unpushed", "never saw this head. Run `kraft item retry"),
         (False, None, None),
     ],
     ids=[
         "the-final-gate-with-the-shown-head",
         "the-final-gate-with-no-head",
         "the-final-gate-after-the-branch-moved",
+        "the-final-gate-on-the-head-kraft-pushed",
+        "the-final-gate-on-a-commit-after-the-push",
         "another-gate",
     ],
 )
@@ -42,7 +47,9 @@ def test_passing_the_final_gate_pins_the_head_it_passes(
     """An approval of the final gate, or a skip of it -- a person passing it
     explicitly -- names the head they were shown and pins that one tip, all the
     merge may push; with no head, or after the branch moved, it is refused and
-    nothing is pinned. Any other gate needs no head and pins nothing."""
+    nothing is pinned. Any other gate needs no head and pins nothing. A head
+    with a commit after Kraft's last push, which the merge request and its CI
+    never saw, is refused too (Kraft-i1qvf)."""
     monkeypatch.setenv("KRAFT_FAKE_CLAUDE", "fix")
     if final:
         monkeypatch.setattr(reviewed_head, "final_gate", lambda row: "spec_approval")
@@ -58,6 +65,11 @@ def test_passing_the_final_gate_pins_the_head_it_passes(
     if sent == "stale":
         (worktree / "later.txt").write_text("a commit after the page was read\n")
         commit_all(worktree, "later")
+    if sent in ("pushed", "unpushed"):
+        git(worktree, "update-ref", f"{PUSHED_REFS}/{item['branch']}", shown)
+    if sent == "unpushed":
+        (worktree / "summary.txt").write_text("a commit after Kraft's last push\n")
+        shown = commit_all(worktree, "after the push")
     head = git(worktree, "rev-parse", f"refs/heads/{item['branch']}")
 
     r = client.post(f"/api/work-items/{wid}/{door}", json={"head": shown} if sent else {})
