@@ -46,12 +46,21 @@ class RebaseConflict(RuntimeError):
 
     `paths` are the files git left unmerged, read before the abort; `member`
     is the workspace member's mount path when the conflict was a member's
-    (`_rebase_members`), None for the root's own."""
+    (`_rebase_members`), None for the root's own, and `base` that member's
+    own base branch, which the stop names (Kraft-uf9ul)."""
 
-    def __init__(self, message: str, paths: tuple[str, ...] = (), *, member: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        paths: tuple[str, ...] = (),
+        *,
+        member: str | None = None,
+        base: str | None = None,
+    ):
         super().__init__(message)
         self.paths = paths
         self.member = member
+        self.base = base
 
 
 class RebaseTimedOut(RuntimeError):
@@ -1450,7 +1459,8 @@ async def refresh_worktree_base(
     rewrite is what was asked for, not an accident: `mr_checks`'s
     conflict-triggered rebase (`mr_rebase_forced` below), which read the merge
     request back and confirmed it cannot land as-is, and `mr_rebase` re-run
-    after a gate rejection (`store.rejected_since_completed`).
+    after a gate rejection (`store.rejected_since_completed`), for the root
+    and each changed workspace member alike.
 
     `timeout` (seconds) bounds only the `git rebase` subprocess itself --
     only `mr_rebase` passes one, from its own time cap; the other three
@@ -2034,7 +2044,8 @@ def _remove_rebase_leftovers(worktree: Path, before: set[str], onto: str) -> lis
 
 
 def _with_note(error: RebaseConflict | RebaseTimedOut, note: str) -> RuntimeError:
-    """`error`'s own class, with `note` after its message (and its paths)."""
+    """`error`'s own class, with `note` after its message (and its paths).
+    Drops a conflict's `member` and `base`: `_rebase_members` re-wraps with them."""
     if isinstance(error, RebaseConflict):
         return RebaseConflict(f"{error}\n{note}", error.paths)
     return type(error)(f"{error}\n{note}")
@@ -2171,17 +2182,24 @@ async def mr_rebase(
     # -- with no agent and nothing to resolve (a conflict raises): a head the
     # final review approved stays the approved one, rebased.
     before = reviewed_head.tips(db, work_item_id, row, worktree)
+    # A gate rejection since this node last completed asked for this re-run:
+    # rebase the pushed branch too, so the gate and CI see it on today's base
+    # (Kraft-79qf5), each workspace member's on its own (Kraft-qn9lh). Without
+    # one (a crashed `open` retried) they stay as pushed. `_push`'s lease
+    # still refuses to overwrite a person's commits.
+    rejected = db.read(lambda c: store.rejected_since_completed(c, work_item_id, node_id))
     try:
         hold_for = node_id if has_rebase_bounce else None
         moved = await _rebase_members(
-            db, work_item_id, Path(worktree), branch, base, remaining, hold_for=hold_for
+            db,
+            work_item_id,
+            Path(worktree),
+            branch,
+            base,
+            remaining,
+            hold_for=hold_for,
+            force=rejected,
         )
-        # A gate rejection since this node last completed asked for this
-        # re-run: rebase the pushed branch too, so the gate and CI see it on
-        # today's base (Kraft-79qf5). Without one (a crashed `open` retried)
-        # it stays as pushed. `_push`'s lease still refuses to overwrite a
-        # person's commits. A workspace member keeps its skip (Kraft-qn9lh).
-        rejected = db.read(lambda c: store.rejected_since_completed(c, work_item_id, node_id))
         try:
             new_head = await (
                 inplace.rebase(run_dirs, row, base=base, force=rejected, timeout=remaining())
@@ -2278,7 +2296,15 @@ async def mr_rebase(
 
 
 async def _rebase_members(
-    db, work_item_id: str, root: Path, branch: str, base: str, remaining, *, hold_for=None
+    db,
+    work_item_id: str,
+    root: Path,
+    branch: str,
+    base: str,
+    remaining,
+    *,
+    hold_for=None,
+    force: bool = False,
 ) -> list[tuple[str, str]]:
     """Rebase each changed member of a workspace item onto its own default
     branch before its draft opens (Kraft-ei38e): a member's branch is cut from
@@ -2286,13 +2312,17 @@ async def _rebase_members(
     "Changed" is `open_mr`'s own test -- still pending, commits beyond its
     base -- so a member that gets no merge request is left alone. Returns
     `(mount path, new base)` per member that moved; none for any other item.
+    `force` rebases a member's pushed branch too, exactly when `mr_rebase`
+    forces the root's (Kraft-qn9lh).
 
     A moved member leaves the root's committed gitlink at its old head, and
     `assert_clean` would then refuse the root's own draft. So when the root
-    had committed the member's old head, the pointer update is committed in
-    the root -- one commit, only those mounts -- the same pointer move the
-    straggler sweep already commits after every task. `mr_rebase` rebases the
-    root after this, so its rebase carries that commit.
+    had committed a head of the member's branch other than its current one,
+    the pointer update is committed in the root -- one commit, only those
+    mounts -- the same pointer move the straggler sweep already commits after
+    every task. That includes a member that did not move here because a
+    person rebased it by hand, as a member's conflict stop asks (Kraft-uf9ul).
+    `mr_rebase` rebases the root after this, so its rebase carries that commit.
 
     Given `hold_for` (a node that declares `on_base_changed`), any move is held
     for it (`walk.run_once`): `base_ref` is the root's, so nothing else keeps a
@@ -2325,25 +2355,32 @@ async def _rebase_members(
                     base=sub_base,
                     timeout=remaining(),
                     identity=item_identity(db, work_item_id),
+                    force=force,
                 )
             except RebaseConflict as exc:
                 # Named, so the walk does not brief the root's conflict handler
-                # on a member's conflict (Kraft-4s56z).
-                raise RebaseConflict(str(exc), exc.paths, member=rel) from None
+                # on a member's conflict (Kraft-4s56z), and with the member's
+                # own base, so the stop can say what to rebase onto.
+                raise RebaseConflict(str(exc), exc.paths, member=rel, base=sub_base) from None
             # `refresh_worktree_base` now reports `sub_base`'s head even when
             # the member's branch already contained it as an ancestor
             # (Kraft-jypzx) -- that is not a move (`old` unchanged), and must
             # not be reported as one: it would fire `mr_rebase`'s
             # `on_base_changed` bounce on every ordinary run of a workspace
             # item with any pending member.
-            if head and git_read(sub, "rev-parse", "HEAD") != old:
+            now = git_read(sub, "rev-parse", "HEAD")
+            if head and now != old:
                 moved.append((rel, head))
-                if git_read(root, "rev-parse", f"HEAD:{rel}", expected_failure=True) == old:
-                    repoint.append(rel)
+            if _root_pointer_stale(root, sub, rel, now, sub_base):
+                # A member that did not move here never met
+                # `refresh_worktree_base`'s own branch check, and the pointer
+                # takes its HEAD: never one off the item's branch.
+                git.assert_on_branch(sub, branch)
+                repoint.append(rel)
     finally:
         # Even when a later member raises: a member already moved has nothing
-        # left to rebase on the retry, so this is its only repoint, and a
-        # root left at its old head would fail `assert_clean` for good.
+        # left to rebase on the retry, and a root left at its old head would
+        # fail `assert_clean` until something repoints it.
         _commit_paths(root, repoint, "chore: repoint members after pre-MR rebase", base)
         if moved and hold_for:
             await db.write(
@@ -2352,6 +2389,36 @@ async def _rebase_members(
                 )
             )
     return moved
+
+
+def _root_pointer_stale(root: Path, sub: Path, rel: str, head: str, sub_base: str) -> bool:
+    """Whether the root's committed gitlink for member `rel` is a head of the
+    member's branch other than `head`, its current one: a commit the member's
+    base `origin/<sub_base>` does not contain. A pointer still at the base's
+    own pin is one the root never took, and stays the root's business.
+
+    Not stale when git cannot tell: the member has no `origin/<sub_base>` ref,
+    or `recorded` is no commit it has. Only a real "not an ancestor" is. A root
+    pin that is not on the member's base branch at all still reads as stale."""
+    recorded = git_read(root, "rev-parse", f"HEAD:{rel}", expected_failure=True)
+    if recorded is None or recorded == head:
+        return False
+    for ref in (recorded, f"origin/{sub_base}"):
+        if not git_read(
+            sub, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", expected_failure=True
+        ):
+            return False
+    return (
+        git_read(
+            sub,
+            "merge-base",
+            "--is-ancestor",
+            recorded,
+            f"origin/{sub_base}",
+            expected_failure=True,
+        )
+        is None
+    )
 
 
 def _explain_gitlink_conflict(

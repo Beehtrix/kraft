@@ -302,8 +302,10 @@ Every task takes these keys, then the keys of its kind. A task takes no
 gate rejection was recorded since its node last completed, whichever node the
 rejection sent the work back to. A final review rejected to `implementation` or
 `draft_merge_request` is one. Then it rebases the pushed branch onto the base
-branch too, so the gate and CI see the work on top of what landed meanwhile. A
-workspace item's member repositories aren't rebased this way.
+branch too, so the gate and CI see the work on top of what landed meanwhile.
+
+A workspace item's changed member repositories are rebased the same way, each
+onto its own base branch, and the root is pointed at them.
 
 A commit a person pushed to the branch is never overwritten: the push refuses,
 and the item stops for you to pull it in.

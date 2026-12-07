@@ -14,9 +14,10 @@ from support.harness import commit_all, git, own_files, write
 from support.workspace import ROOT_EMAIL, only_the_root_has_an_identity, workspace_item
 
 from kraft import builtins as kraft_builtins
-from kraft import caps, store
+from kraft import caps, events, store
 from kraft.config import git_read
 from kraft.executor.context import BASE_MOVED
+from kraft.vocab import ChainEvent, GateEvent
 
 
 async def _workspace(
@@ -139,30 +140,77 @@ async def test_a_member_conflict_stops_the_item_naming_the_member(database, run_
         await _mr_rebase(database, run_dirs, row, root)
 
     # Named, so the walk sends it to a person, not the root's handler (Kraft-4s56z).
-    assert raised.value.member == "repos/pkg"
+    assert (raised.value.member, raised.value.base) == ("repos/pkg", "main")
     assert git_read(member, "rev-parse", "HEAD") == before
     assert _base_ref(database, row) == base_ref
 
 
-async def test_the_root_commits_no_pointer_it_had_not_committed(database, run_dirs, tmp_path):
+@pytest.mark.parametrize("rejected", [False, True], ids=["crashed-retry", "after-a-gate-rejection"])
+async def test_a_pushed_member_is_rebased_only_after_a_gate_rejection(
+    database, run_dirs, tmp_path, rejected
+):
+    """Kraft-qn9lh: a member's pushed branch is force-rebased exactly when the
+    root's is (Kraft-79qf5), after a gate rejection since `draft_merge_request`
+    last completed, so its merge request's CI sees the member's new base, and
+    the root is repointed at it. Without one it stays as pushed."""
+    row, root, member = await _workspace(database, run_dirs, tmp_path)
+    branch = store.branch_for(row)
+    # Pushed: the member's remote-tracking ref for the item's branch exists.
+    git(member, "update-ref", f"refs/remotes/origin/{branch}", "HEAD")
+    before = git_read(member, "rev-parse", "HEAD")
+    moved = _move_member_origin(tmp_path)
+    history = [(ChainEvent.NODE_COMPLETED, {"node_id": "draft_merge_request"})]
+    if rejected:
+        history.append((GateEvent.REJECTED, {"gate": "final_review", "note": "x", "by": "human"}))
+    for kind, payload in history:
+        await database.write(lambda c, k=kind, p=payload: events.append(c, row["id"], k, p))
+
+    assert await _mr_rebase(database, run_dirs, row, root) == "done"
+
+    if rejected:
+        assert git_read(member, "merge-base", "--is-ancestor", moved, "HEAD") == ""
+        assert git_read(root, "rev-parse", "HEAD:repos/pkg") == git_read(
+            member, "rev-parse", "HEAD"
+        )
+    else:
+        assert git_read(member, "rev-parse", "HEAD") == before
+    assert _porcelain(root) == ""
+
+
+@pytest.mark.parametrize("origin", [True, False], ids=["member-origin", "no-member-origin"])
+async def test_the_root_commits_no_pointer_it_had_not_committed(
+    database, run_dirs, tmp_path, origin
+):
     """Only a gitlink the root had committed at the member's old head is moved
-    for it: a pointer the root never took stays the root's own business."""
+    for it: a pointer the root never took stays the root's own business, also
+    when the member has no `origin/<base>` to tell the two apart by."""
     row, root, _ = await _workspace(database, run_dirs, tmp_path, root_commits_pointer=False)
     before = git_read(root, "rev-parse", "HEAD")
     _move_member_origin(tmp_path)
+    if not origin:
+        git(tmp_path / "pkg-connected", "remote", "remove", "origin")
 
     await _mr_rebase(database, run_dirs, row, root)
 
     assert git_read(root, "rev-parse", "HEAD") == before
 
 
+@pytest.mark.parametrize(
+    "after",
+    ["person-commits-pointer", "retry-repoints", "member-left-off-its-branch"],
+)
 async def test_a_later_members_conflict_keeps_the_earlier_members_repoint(
-    database, run_dirs, tmp_path
+    database, run_dirs, tmp_path, after
 ):
     """Review fix: `repos/pkg` moves, then `repos/pkg2` conflicts. `pkg` has
     nothing left to rebase on the retry, so the raise must not cost it its
-    repoint -- a root left at its old head fails `assert_clean` for good --
-    nor, under a declared restart, its held move."""
+    repoint -- a root left at its old head fails `assert_clean` -- nor, under
+    a declared restart, its held move.
+
+    The person then rebases `pkg2` by hand, as the stop says. The retry finds
+    it already on its base, no move, but repoints the root at it all the same
+    when the person did not (Kraft-uf9ul) -- never at a member left off the
+    item's branch, which would point the root at a commit the branch lacks."""
     task = {"id": "t", "kind": "subprocess", "command": "true"}
     row, _, root = await workspace_item(database, run_dirs, tmp_path, [task], second=True)
     pkg, pkg2 = root / "repos" / "pkg", root / "repos" / "pkg2"
@@ -184,13 +232,21 @@ async def test_a_later_members_conflict_keeps_the_earlier_members_repoint(
     # Nor its move: the retry has nothing left to rebase in `pkg` to report.
     assert _held(database, row) == 1
 
-    # A person resolves `pkg2` and commits its pointer; the retry finds the
-    # root still clean.
+    # A person resolves `pkg2`, and maybe commits its pointer; the retry
+    # finds the root clean, pointing at the rebased `pkg2`.
     git(pkg2, "rebase", "-q", "-X", "theirs", "origin/main")
-    git(root, "add", "repos/pkg2")
-    git(root, "commit", "-qm", "resolved pkg2")
+    if after == "person-commits-pointer":
+        git(root, "add", "repos/pkg2")
+        git(root, "commit", "-qm", "resolved pkg2")
+    if after == "member-left-off-its-branch":
+        git(pkg2, "checkout", "-q", "--detach", "HEAD~1")
+        pointer = git_read(root, "rev-parse", "HEAD:repos/pkg2")
+        assert await _mr_rebase(database, run_dirs, row, root) == "config_error"
+        assert git_read(root, "rev-parse", "HEAD:repos/pkg2") == pointer
+        return
     assert await _mr_rebase(database, run_dirs, row, root) == "done"
     assert _porcelain(root) == ""
+    assert git_read(root, "rev-parse", "HEAD:repos/pkg2") == git_read(pkg2, "rev-parse", "HEAD")
 
 
 async def test_a_member_that_runs_past_the_time_cap_stops_before_the_root(

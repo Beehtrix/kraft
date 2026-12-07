@@ -1080,8 +1080,9 @@ async def _resolve_conflict(
             f"a rebase conflict in workspace member {member.member} stopped node {node.id}"
             + (f", in {_listed(files)}" if files else "")
             + f"; Kraft's conflict handler works in the root checkout only: {member}. "
-            f"Rebase {store.branch_for(row)} in {member.member}, resolve it and commit, "
-            "then retry."
+            f"Rebase {store.branch_for(row)} in {member.member}"
+            + (f" onto origin/{member.base}" if member.base else "")
+            + ", resolve it and commit, then retry."
         )
         facts = {"resolved": [], "unresolved": files}
         await db.write(

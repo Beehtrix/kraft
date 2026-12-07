@@ -404,13 +404,16 @@ async def test_a_workspace_members_conflict_stops_for_a_person(item_on, script, 
     """Kraft-4s56z: a conflict handler is briefed on, and checked in, the
     root's checkout, so a workspace member's conflict never reaches one, lent
     or declared: the item stops naming the member and its files, and the
-    steer waits on the row."""
+    steer waits on the row. The stop names the member's own base."""
     it = await item_on(_chain(**fields), "rebase")
     await _prepared(it)
 
     async def conflicts(_row):
         raise _builtins.RebaseConflict(
-            "repos/pkg: CONFLICT (content): calc.py", ("calc.py",), member="repos/pkg"
+            "repos/pkg: CONFLICT (content): calc.py",
+            ("calc.py",),
+            member="repos/pkg",
+            base="develop",
         )
 
     script.effects = {"sync": conflicts}
@@ -424,6 +427,8 @@ async def test_a_workspace_members_conflict_stops_for_a_person(item_on, script, 
     assert not it.events("node_recovery_started")
     payload = it.events("work_item_needs_human")[-1]["payload"]
     assert "workspace member repos/pkg" in payload["reason"]
+    # The member's own base, which need not be the root's (Kraft-uf9ul).
+    assert "in repos/pkg onto origin/develop" in payload["reason"]
     assert payload["facts"] == {"resolved": [], "unresolved": ["repos/pkg/calc.py"]}
     assert it.row()["stop_kind"] == "conflict"
     assert it.row()["pending_steer_context"] == "mind the auth"
