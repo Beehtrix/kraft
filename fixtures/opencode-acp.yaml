@@ -8,5 +8,14 @@ asks_everything:
 tool_names: { read: Read, write: Write, edit: Edit, shell: Bash, glob: Glob, grep: Grep, webfetch: WebFetch }
 options:
   model: { config: model }
-# No `interactive:`: takeover refuses this entry until the command that resumes an ACP session
-# in OpenCode's own interface has been checked against a real opencode.
+# `kraft item takeover`: the ACP session id is OpenCode's own session id (`ses_...`), so a person
+# opens it with their own `opencode --session ID`, in the item's worktree. Measured on opencode
+# 2.4.5, 7 December 2026: the TUI showed the ACP turn's history, the person's turn landed in that
+# session, and Kraft's next `session/resume` saw it. The TUI has no fork (`--fork` is on
+# `opencode run` only), so the takeover continues the session Kraft resumes later, as the
+# `opencode` CLI entry does. Per `opencode --help`, `--session` creates a session with an ID it
+# doesn't find, so a shell pointed at another OpenCode data folder opens an empty session.
+interactive:
+  command: [opencode]
+  resume: { cli: ["--session", "{value}"] }
+  fork: false

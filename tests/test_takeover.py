@@ -73,8 +73,8 @@ async def _gemini(it, monkeypatch):
     await _on_harness(it, "gemini")
 
 
-async def _opencode_acp(it, monkeypatch):
-    await _on_harness(it, "opencode-acp")
+async def _acp_without_interactive(it, monkeypatch):
+    await _on_harness(it, "fake-acp")
 
 
 async def _no_worktree(it, monkeypatch):
@@ -176,11 +176,11 @@ async def _escalating(it, monkeypatch):
             id="no-interactive-block",
         ),
         pytest.param(
-            _opencode_acp,
+            _acp_without_interactive,
             {},
             CHAIN,
             "paused",
-            "takeover isn't supported for opencode-acp yet: its harness file declares no",
+            "takeover isn't supported for fake-acp yet: its harness file declares no",
             id="acp-without-interactive",
         ),
         pytest.param(
@@ -414,23 +414,24 @@ async def test_prepare_forks_the_paused_session(item_on):
     assert it.status() == "paused"
 
 
-async def test_prepare_forks_an_acp_session_in_the_agents_own_cli(item_on):
-    """The ACP session id Kraft's client logged is what the person's `claude` resumes: the
-    bridge's ACP session id is Claude Code's own."""
+@pytest.mark.parametrize(
+    ("entry", "fork"),
+    [
+        # The bridge's ACP session id is Claude Code's own.
+        pytest.param("claude-acp", ["claude", "--resume", "X", "--fork-session"], id="claude-acp"),
+        # pi-acp's ACP session id is Pi's own; `pi --fork` copies it (measured on pi 1.8.0).
+        pytest.param("pi-acp", ["pi", "--fork", "X"], id="pi-acp"),
+    ],
+)
+async def test_prepare_forks_an_acp_session_in_the_agents_own_cli(item_on, entry, fork):
+    """The ACP session id Kraft's client logged is what the person's own CLI forks."""
     it = await _item(item_on)
-    await _on_harness(it, "claude-acp")
+    await _on_harness(it, entry)
     _log_acp_session(it, "s0", "X")
 
     prepared = await _prepare(it)
 
-    assert prepared.argv == [
-        "claude",
-        "--resume",
-        "X",
-        "--fork-session",
-        "--session-id",
-        prepared.session_id,
-    ]
+    assert prepared.argv == [*fork, "--session-id", prepared.session_id]
     assert prepared.resumed_from == "s0"
     assert prepared.cwd == str(it.worktree)
 
@@ -456,6 +457,8 @@ AGY_LOG = {"type": "init", "conversation_id": "X"}  # antigravity-stream-json
         pytest.param(
             "antigravity", AGY_LOG, ["agy", "--conversation", "X"], id="agy-id-from-the-log"
         ),
+        # OpenCode's ACP session id is its own `ses_...` id (measured on opencode 2.4.5).
+        pytest.param("opencode-acp", "acp-log", ["opencode", "--session", "X"], id="opencode-acp"),
     ],
 )
 async def test_prepare_continues_the_workers_session_in_place_when_the_agent_cannot_fork(
@@ -470,6 +473,8 @@ async def test_prepare_continues_the_workers_session_in_place_when_the_agent_can
         harnesses = None  # the shipped set
         if seed == "row":
             await it.database.write(lambda c: store.set_cli_session_id(c, it.id, "s0", "X"))
+        elif seed == "acp-log":  # Kraft's ACP client log names the agent's session id
+            _log_acp_session(it, "s0", "X")
         else:  # cli_session_id stays NULL: the log names the provider id
             (it.run_dirs.logs / "s0.log").write_text(json.dumps(seed))
 

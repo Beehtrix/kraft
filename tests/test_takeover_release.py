@@ -118,6 +118,8 @@ async def test_live_keeps_the_lock_when_an_agent_starts_between_its_read_and_the
         ),
         pytest.param(True, False, "marker-only", False, "claude", id="forked-agent-never-started"),
         pytest.param(True, True, "exited", True, "claude-acp", id="acp-forked-and-written"),
+        pytest.param(True, True, "exited", True, "pi-acp", id="pi-acp-forked-and-written"),
+        pytest.param(True, False, "exited", False, "pi-acp", id="pi-acp-quit-before-a-turn"),
     ],
 )
 async def test_release_records(
@@ -137,7 +139,13 @@ async def test_release_records(
         _log_acp_session(it, "s0", "X")
     prepared = await _prepare(it)
     await _agent(it, pid_of=dead_pid() if agent == "exited" else None)
-    if written:
+    if written and on == "pi-acp":  # Pi names its file <time>_<id>.jsonl, under the folder's slug
+        write(
+            home,
+            f".pi/agent/sessions/--work--/2026-12-07T16-39-26-812Z_{prepared.session_id}.jsonl",
+            "{}\n",
+        )
+    elif written:
         write(home, f".claude/projects/some-folder/{prepared.session_id}.jsonl", "{}\n")
 
     released = await takeover.release(it.database, it.run_dirs, it.id, HARNESSES)

@@ -29,3 +29,15 @@ reports: []
 # grep, find and ls are off unless pi's settings turn them on.
 # Pi's write and edit share a kind, so Kraft can't tell them apart: `edit` is both.
 tool_names: { read: [Read], edit: [Write, Edit], execute: [Bash] }
+# `kraft item takeover`: the ACP session id is Pi's own session id, so a person forks it with their
+# own `pi --fork ID`, named with the id Kraft minted, in the item's worktree. Measured on pi 1.8.0,
+# 7 December 2026: the fork had the ACP turn's history, the original session file was unchanged,
+# and Kraft's next resume (`session/load` of the fork) saw the person's turn. Pi writes the fork to
+# ~/.pi/agent/sessions/<folder>/<time>_<id>.jsonl, and only after a turn. Not measured: with
+# PI_CODING_AGENT_DIR, PI_CODING_AGENT_SESSION_DIR or `sessionDir` moving that folder, the glob
+# finds no fork and the next resume continues the session from before it.
+interactive:
+  command: [pi]
+  resume: { cli: ["--fork", "{value}"] }
+  session_id: { cli: ["--session-id", "{value}"] }
+  session_file: "~/.pi/agent/sessions/*/*_{value}.jsonl"

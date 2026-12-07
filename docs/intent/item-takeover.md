@@ -47,7 +47,7 @@ WHEN the item's task ran on a `kind: acp` harness whose entry declares
 CLI, resuming the session id Kraft's ACP client logged, outside that client
 and its permission gate, and SHALL record the new session for the next resume
 as it does for a `kind: cli` harness.
-enforced-by: tests/test_takeover.py::test_prepare_forks_an_acp_session_in_the_agents_own_cli, tests/test_takeover_release.py::test_release_records[acp-forked-and-written], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[acp-forks], tests/acp/test_entry.py::test_an_acp_entry_takes_an_interactive_block_for_takeover
+enforced-by: tests/test_takeover.py::test_prepare_forks_an_acp_session_in_the_agents_own_cli[claude-acp], tests/test_takeover.py::test_prepare_forks_an_acp_session_in_the_agents_own_cli[pi-acp], tests/test_takeover_release.py::test_release_records[acp-forked-and-written], tests/test_takeover_release.py::test_release_records[pi-acp-forked-and-written], tests/test_takeover_release.py::test_release_records[pi-acp-quit-before-a-turn], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[acp-forks], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[pi-acp-forks], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[pi-acp-fresh], tests/test_harnesses_interactive.py::test_interactive_argv_for_claude[opencode-acp], tests/test_takeover.py::test_prepare_continues_the_workers_session_in_place_when_the_agent_cannot_fork[opencode-acp], tests/acp/test_entry.py::test_an_acp_entry_takes_an_interactive_block_for_takeover
 origin: src/kraft/harness.py §Harness._from_acp
 
 ## REQ takeover-frees-a-lock-whose-cli-is-gone
