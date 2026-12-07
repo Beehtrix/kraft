@@ -4,11 +4,7 @@ on a retry at a node that declares none, to the library's resolver
 (Kraft-fese8) -- also when the conflict comes from the retried node's own
 task, past a door that skipped the pushed branch (Kraft-o2yfb)."""
 
-import contextlib
 import inspect
-import json
-import subprocess
-from pathlib import Path
 
 import pytest
 from support.base_change import (
@@ -21,9 +17,10 @@ from support.base_change import (
     _with_handler,
 )
 from support.frozen import v1_frozen
-from support.harness import NO_SETUP, Item, commit_all, git, v1_node, write
+from support.harness import NO_SETUP, commit_all, git, v1_node, write
 from support.item_walk import approve
-from support.workspace import repositories, workspace_item
+from support.member_conflict import _BOTH, _IN_THE_MEMBER, _workspace_at
+from support.workspace import repositories
 
 from kraft import builtins as _builtins
 from kraft import events, executor, item_paths, store
@@ -528,112 +525,10 @@ async def test_the_final_review_names_a_conflict_a_resolver_resolved(
     assert f"node `rebase`, by {by}" in text and named in text
 
 
-def _paused_on_its_conflict(_it, member):
-    with contextlib.suppress(subprocess.CalledProcessError):
-        git(member, "rebase", "origin/develop")
-
-
-def _one_file_resolved(it, member):
-    _paused_on_its_conflict(it, member)
-    git(member, "checkout", "--theirs", "calc.py")
-    git(member, "add", "calc.py")
-
-
-def _rebased(_it, member):
-    git(member, "rebase", "-q", "-X", "theirs", "origin/develop")
-
-
-def _rebased_then_detached(it, member):
-    _rebased(it, member)
-    git(member, "checkout", "-q", "--detach", "HEAD")
-
-
-def _rebased_with_the_root_detached(it, member):
-    _rebased(it, member)
-    git(it.worktree, "checkout", "-q", "--detach", "HEAD")
-
-
-def _rebased_with_the_roots_index_locked(it, member):
-    _rebased(it, member)
-    gitdir = Path(git(it.worktree, "rev-parse", "--absolute-git-dir"))
-    (gitdir / "index.lock").write_text("")
-
-
-def _reset_to_the_base(_it, member):
-    git(member, "reset", "-q", "--hard", "origin/develop")
-
-
-def _rebased_dropping_a_commit(it, member):
-    _rebased(it, member)
-    git(member, "reset", "-q", "--hard", "HEAD~1")
-
-
-def _reset_then_recommitted_empty(_it, member):
-    """The item's messages kept, their changes gone."""
-    old = git(member, "rev-list", "--reverse", "origin/develop..HEAD").split()
-    _reset_to_the_base(_it, member)
-    for sha in old:
-        git(member, "commit", "-q", "--allow-empty", "-C", sha)
-
-
-async def _asks(it, _member):
-    _, _, result = await it.session(
-        "s-ask", "rebase.on_base_changed.on_conflict.main.resolve", "needs_context"
-    )
-    Path(result).write_text(json.dumps({"status": "needs_context", "question": "Still wanted?"}))
-
-
-#: What the conflict handler does in the member, and the status it reports.
-_IN_THE_MEMBER = {
-    "resolves": (_rebased, "done"),
-    "fails": (lambda _it, _m: None, "failed"),
-    "rebases-but-reports-failed": (_rebased, "failed"),
-    "leaves-it-paused": (_paused_on_its_conflict, "done"),
-    "resolves-one-file-of-two": (_one_file_resolved, "done"),
-    "leaves-it-off-its-branch": (_rebased_then_detached, "done"),
-    "does-not-rebase": (lambda _it, _m: None, "done"),
-    "resets-it-to-the-base": (_reset_to_the_base, "done"),
-    "drops-a-commit": (_rebased_dropping_a_commit, "done"),
-    "recommits-its-messages-empty": (_reset_then_recommitted_empty, "done"),
-    "leaves-the-root-off-its-branch": (_rebased_with_the_root_detached, "done"),
-    "leaves-the-roots-index-locked": (_rebased_with_the_roots_index_locked, "done"),
-    "asks": (_asks, "needs_context"),
-}
-
 #: The span a declared `restart_from: verify` reruns after the member's
 #: resolution, and the node rerunning itself after the lent resolver's.
 _SPAN = ["sync", "resolve", "check", "sync", "open", "publish"]
 _STOPPED = ["sync", "resolve"]
-#: The stop's facts when the handler resolved none of the member's files.
-_BOTH = {"resolved": [], "unresolved": ["repos/pkg/calc.py", "repos/pkg/notes.txt"]}
-
-
-async def _workspace_at(database, run_dirs, tmp_path, fields):
-    """A workspace item on `_chain(**fields)` standing at `rebase`: its member
-    `repos/pkg`, whose own base is `develop`, changed `calc.py` and
-    `notes.txt` on the item's branch, then added `lib.py`, its pointer
-    committed in the root; and the member's `develop` changed both files too.
-    Returns the item and the member's checkout."""
-    row, _, root = await workspace_item(database, run_dirs, tmp_path, [], nodes=_chain(**fields))
-    member, origin = root / "repos" / "pkg", tmp_path / "pkg"
-    git(origin, "checkout", "-qb", "develop")
-    git(tmp_path / "pkg-connected", "fetch", "-q", "origin")
-    git(tmp_path / "pkg-connected", "remote", "set-head", "origin", "develop")
-    write(member, "calc.py", "ours\n")
-    write(member, "notes.txt", "ours\n")
-    commit_all(member, "member change")
-    write(member, "lib.py", "x = 1\n")
-    commit_all(member, "the member adds lib.py")
-    git(root, "add", "repos/pkg")
-    git(root, "commit", "-qm", "wip: uncommitted work from t")
-    write(origin, "calc.py", "theirs\n")
-    write(origin, "notes.txt", "theirs\n")
-    commit_all(origin, "the member's develop moves")
-    await database.write(lambda c: store.load_chain(c, row["id"], "rebase"))
-    await database.write(lambda c: store.enter_node(c, row["id"], "rebase"))
-    chain = store.materialized_chain_of(row)
-    return Item(database, run_dirs, row["id"], chain, Path(row["repo"])), member
-
 
 _HANDLER = _with_handler()
 _SPLIT = {"resolved": ["repos/pkg/calc.py"], "unresolved": ["repos/pkg/notes.txt"]}

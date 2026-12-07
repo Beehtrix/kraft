@@ -1020,9 +1020,30 @@ def _both_changed(worktree, old_base: str | None, new_base: str) -> list[str]:
     return sorted(theirs & ours)
 
 
-def _member_conflict(excs) -> _builtins.RebaseConflict | None:
-    """A workspace member's raised rebase conflict among `excs`, or None."""
-    return next((e for e in excs if isinstance(e, _builtins.RebaseConflict) and e.member), None)
+def _member_conflict(
+    db, work_item_id: str, node: ResolvedNode, conflicted, excs
+) -> _builtins.RebaseConflict | None:
+    """A workspace member's rebase conflict: one raised among `excs`
+    (`builtins.mr_rebase`), or one a `conflicted` forge task's forced rebase
+    named in its `conflict` session's log (`forge.run.CONFLICT_MEMBER_LINE`),
+    the last it wrote (Kraft-4rz3o). None when the conflict is the root's."""
+    raised = next((e for e in excs if isinstance(e, _builtins.RebaseConflict) and e.member), None)
+    if raised is not None:
+        return raised
+    prefix = forge_mod.run.CONFLICT_MEMBER_LINE
+    for task in conflicted:
+        lines = _task_log(db, work_item_id, node, task, CONFLICT).splitlines()
+        for line in reversed(lines):
+            if not line.startswith(prefix):
+                continue
+            try:
+                named = json.loads(line.removeprefix(prefix))
+                rel, base, paths = named["member"], named["base"], tuple(named["paths"])
+            except (ValueError, KeyError, TypeError):
+                break
+            cause = _task_cause(db, work_item_id, node, task, CONFLICT) or "a rebase conflict"
+            return _builtins.RebaseConflict(cause, paths, member=rel, base=base)
+    return None
 
 
 def _conflict_detail(db, work_item_id: str, node: ResolvedNode, conflicted, excs) -> str:
@@ -2310,7 +2331,7 @@ async def _walk_node_once(
                 budget=budget,
                 round=0,
                 loop_severities=loop_severities,
-                member=_member_conflict(excs),
+                member=_member_conflict(db, work_item_id, node, failed, excs),
             )
             return resolved
         if verdict == MERGE_REJECTED:
@@ -2555,7 +2576,7 @@ async def _walk_node_once(
                 budget=budget,
                 round=round,
                 loop_severities=loop_severities,
-                member=_member_conflict(excs),
+                member=_member_conflict(db, work_item_id, node, failed, excs),
             )
             return resolved
         if verdict == MERGE_REJECTED:
@@ -2961,9 +2982,17 @@ async def _walk_node_once(
                     if files
                     else f"could not rebase the branch in node {node.id}"
                 )
+                # A member's files are given from the item's checkout already;
+                # the person is told where, and onto what, to rebase (Kraft-4rz3o).
+                member = _member_conflict(db, work_item_id, node, conflicted, excs)
+                where = (
+                    f"in workspace member {member.member} onto origin/{member.base}"
+                    if member is not None
+                    else "in the worktree"
+                )
                 return _Stuck(
                     f"{named} {what}: {detail}. Escalate it for an agent to resolve, or "
-                    "rebase the branch in the worktree, resolve it and commit, then retry.",
+                    f"rebase the branch {where}, resolve it and commit, then retry.",
                     kind=StopKind.CONFLICT,
                     facts={"resolved": [], "unresolved": files} if files else None,
                 )

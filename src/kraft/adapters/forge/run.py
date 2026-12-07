@@ -643,6 +643,8 @@ async def _rebase_conflict_away(
     push_node_id: str | None = None,
     #: The node that declares `on_base_changed`, to hold a member's move for.
     hold_for: str | None = None,
+    #: A workspace member's folder in the item's checkout, given with `moved`.
+    mount: str | None = None,
 ) -> tuple[str, str]:
     """Force-rebase onto `base`'s current tip -- the item's base branch, the one
     thing that can turn a real conflict into nothing left to fix, since a
@@ -667,6 +669,11 @@ async def _rebase_conflict_away(
     cannot lose it. Not when the forge refuses the push after the final review:
     that goes back to the review instead.
 
+    A member's conflict, or a rebase that did not run there, also writes a
+    `CONFLICT_MEMBER_LINE` naming its `mount`, and gives its files from the
+    item's checkout: a session that ends `conflict` raises nothing, so the
+    walk reads the member's `RebaseConflict` back from the log (Kraft-4rz3o).
+
     An in-place item (`run_dirs` given, not a member) is rebased through
     `inplace.rebase`; a checkout it could not take, or left clashing, is
     not a conflict either.
@@ -680,6 +687,14 @@ async def _rebase_conflict_away(
         row = db.read(
             lambda c: c.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
         )
+    # A workspace member's failure is named as the member's (Kraft-4rz3o), its
+    # files given from the item's checkout; the root's and a single repo's are not.
+    mount = mount if moved is not None else None
+    at = f"{mount}/" if mount else ""
+
+    def named(paths) -> str:
+        return _member_line(mount, base, paths) if mount else ""
+
     # Kraft's own rebase, with no agent and nothing to resolve: a head the
     # final review approved stays the approved one, rebased (`repin`).
     before = reviewed_head.branch_tip(repo, branch)
@@ -696,17 +711,15 @@ async def _rebase_conflict_away(
     except (git.UnsafeWorktree, inplace.AutostashClash, inplace.CheckoutRefused):
         raise  # not a conflict: `run_task` stops the item for a person
     except RuntimeError as exc:
+        paths = exc.paths if isinstance(exc, _builtins.RebaseConflict) else ()
         # One line a file, which the conflict stop names (`walk._conflict_files`).
-        files = "".join(
-            f"{CONFLICT_FILE_LINE}{p}\n"
-            for p in (exc.paths if isinstance(exc, _builtins.RebaseConflict) else ())
-        )
-        return f"rebase onto {base} failed: {exc}\n{files}", "conflict"
+        files = "".join(f"{CONFLICT_FILE_LINE}{at}{p}\n" for p in paths)
+        return f"rebase onto {base} failed: {exc}\n{files}{named(paths)}", "conflict"
     if not new_head:
         # Said, or the stop reads the pipeline's own first line as the cause.
         return (
             f"rebase onto {base} did not run: no worktree, no base to read, or "
-            "uncommitted changes in the worktree\n",
+            f"uncommitted changes in the worktree\n{named(())}",
             "conflict",
         )
     after = reviewed_head.branch_tip(repo, branch)
@@ -1194,8 +1207,22 @@ def _cause_first(cause: str, log: str) -> str:
 CI_RED_LINE = "CI is red: "
 
 #: Each file a forced rebase's conflict left unmerged, one line a file under
-#: its `rebase onto <base> failed:` line: what the conflict stop names.
+#: its `rebase onto <base> failed:` line: what the conflict stop names. A
+#: workspace member's are given from the item's checkout (`<mount>/<path>`).
 CONFLICT_FILE_LINE = "conflicting file: "
+
+#: A workspace member's forced rebase that failed: this prefix, then a JSON
+#: object naming the member's mount, its own base and the files git left
+#: unmerged, given from the member. `walk` reads it back into the
+#: `RebaseConflict` `builtins.mr_rebase` raises for a member, so the node's
+#: conflict handler is briefed on the member, not the root (Kraft-4rz3o).
+CONFLICT_MEMBER_LINE = "conflicting member: "
+
+
+def _member_line(mount: str, base: str, paths: Sequence[str]) -> str:
+    """The `CONFLICT_MEMBER_LINE` for member `mount`'s failed rebase onto `base`."""
+    named = {"member": mount, "base": base, "paths": list(paths)}
+    return f"{CONFLICT_MEMBER_LINE}{json.dumps(named)}\n"
 
 
 async def _pipeline_stop(db, work_item_id: str, node_id: str, cause: str) -> str:
@@ -1857,6 +1884,7 @@ async def _run_one(
                     run_dirs=run_dirs,
                     push_node_id=node_id,
                     hold_for=node_id if has_rebase_bounce else None,
+                    mount=mount,
                 )
                 log += rebase_log
                 if status == "done" and not has_rebase_bounce:
@@ -2258,6 +2286,7 @@ async def _run_one(
                         run_dirs=run_dirs,
                         node_id=node_id,
                         hold_for=node_id if has_rebase_bounce else None,
+                        mount=mount,
                     )
                     log += rebase_log
                     rebased = gate_status == "done"
