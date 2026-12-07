@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_e76ffebab55e5b0a_harnesses_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-07 01:03 +0000
+            created at 2026-12-07 01:43 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -435,7 +435,7 @@
     <p class="pln"><span class="n"><a id="t353" href="#t353">353</a></span><span class="t">    <span class="com"># restart leaves the row, not the task), and that agent is still writing</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t354" href="#t354">354</a></span><span class="t">    <span class="com"># in the worktree the approved walk is about to launch into. A no-op</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t355" href="#t355">355</a></span><span class="t">    <span class="com"># returning [] when nothing is running, which is most of the time.</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t356" href="#t356">356</a></span><span class="t">    <span class="nam">stopped</span> <span class="op">=</span> <span class="key">await</span> <span class="nam">_stop_live_sessions</span><span class="op">(</span><span class="nam">st</span><span class="op">,</span> <span class="nam">wid</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t356" href="#t356">356</a></span><span class="t">    <span class="nam">stopped</span> <span class="op">=</span> <span class="key">await</span> <span class="nam">_stop_live_sessions</span><span class="op">(</span><span class="nam">st</span><span class="op">,</span> <span class="nam">wid</span><span class="op">,</span> <span class="nam">gate</span><span class="op">=</span><span class="nam">gate</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t357" href="#t357">357</a></span><span class="t">    <span class="key">if</span> <span class="nam">deps</span><span class="op">.</span><span class="nam">task_is_live</span><span class="op">(</span><span class="nam">request</span><span class="op">.</span><span class="nam">app</span><span class="op">,</span> <span class="nam">wid</span><span class="op">)</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t358" href="#t358">358</a></span><span class="t">        <span class="key">await</span> <span class="nam">deps</span><span class="op">.</span><span class="nam">cancel</span><span class="op">(</span><span class="nam">request</span><span class="op">.</span><span class="nam">app</span><span class="op">,</span> <span class="nam">wid</span><span class="op">,</span> <span class="nam">timeout</span><span class="op">=</span><span class="nam">deps</span><span class="op">.</span><span class="nam">CANCEL_TIMEOUT</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t359" href="#t359">359</a></span><span class="t">    <span class="com"># The head this approval lets merge (`kraft.reviewed_head`), None unless</span>&nbsp;</span><span class="r"></span></p>
@@ -582,7 +582,7 @@
     <p class="pln"><span class="n"><a id="t500" href="#t500">500</a></span><span class="t">    <span class="com"># Same reasoning, and same ordering, as approve_gate above: the review</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t501" href="#t501">501</a></span><span class="t">    <span class="com"># this decision outranks is stopped instead of locking the human out for</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t502" href="#t502">502</a></span><span class="t">    <span class="com"># its duration, and both refusals above run before any of it.</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t503" href="#t503">503</a></span><span class="t">    <span class="key">await</span> <span class="nam">_stop_live_sessions</span><span class="op">(</span><span class="nam">st</span><span class="op">,</span> <span class="nam">wid</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t503" href="#t503">503</a></span><span class="t">    <span class="key">await</span> <span class="nam">_stop_live_sessions</span><span class="op">(</span><span class="nam">st</span><span class="op">,</span> <span class="nam">wid</span><span class="op">,</span> <span class="nam">gate</span><span class="op">=</span><span class="nam">gate</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t504" href="#t504">504</a></span><span class="t">    <span class="key">if</span> <span class="nam">deps</span><span class="op">.</span><span class="nam">task_is_live</span><span class="op">(</span><span class="nam">request</span><span class="op">.</span><span class="nam">app</span><span class="op">,</span> <span class="nam">wid</span><span class="op">)</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t505" href="#t505">505</a></span><span class="t">        <span class="key">await</span> <span class="nam">deps</span><span class="op">.</span><span class="nam">cancel</span><span class="op">(</span><span class="nam">request</span><span class="op">.</span><span class="nam">app</span><span class="op">,</span> <span class="nam">wid</span><span class="op">,</span> <span class="nam">timeout</span><span class="op">=</span><span class="nam">deps</span><span class="op">.</span><span class="nam">CANCEL_TIMEOUT</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t506" href="#t506">506</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
@@ -664,7 +664,7 @@
             <a class="nav" href="z_e76ffebab55e5b0a_harnesses_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-07 01:03 +0000
+            created at 2026-12-07 01:43 +0000
         </p>
     </div>
 </footer>
