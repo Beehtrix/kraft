@@ -112,6 +112,35 @@ def test_start_up_removes_a_dead_sessions_copy_after_reattach(dead_copy, client)
 
 
 @pytest.fixture
+def escalation_retries(monkeypatch):
+    """A reattach that hands on two adopted escalations' self-retries for w1,
+    never ending, through the `spawn` startup gives it: the second while the
+    first holds the item's slot."""
+    handed = []
+
+    async def hands_on(*_a, spawn, **_k):
+        for _ in range(2):
+            coro = asyncio.Event().wait()
+            handed.append(coro)
+            spawn("w1", coro)
+        return reattach.ReattachSummary(), {}
+
+    monkeypatch.setattr(reattach, "reattach", hands_on)
+    return handed
+
+
+def test_an_adopted_escalations_retry_runs_as_its_items_own_task(escalation_retries, client):
+    """In the item's slot, where pause, retry and abandon find the walk it
+    starts and a second walk is refused; one refused (the slot taken) is
+    dropped without stopping the boot."""
+    from kraft.api import deps
+
+    assert client.get("/api/health").status_code == 200
+    assert deps.task_is_live(client.app, "w1")
+    assert escalation_retries[1].cr_frame is None, "the refused one is closed, never run"
+
+
+@pytest.fixture
 def left_running(tmp_path, repo):
     """An in-place agent a server stopped between its pause's write and its
     kill: still running, its session written paused."""

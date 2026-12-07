@@ -121,7 +121,9 @@ async def tick(app) -> list[str]:
         if slots <= 0:
             break
         wid = row["id"]
-        if wid in st.tasks:
+        # An adopted session's task as well: an escalation's hands its retry on to the item's
+        # own slot once it has finished, and a turn dispatched before would take that slot.
+        if wid in st.tasks or deps.adopted_tasks(st, wid):
             continue
         if await takeover.held(st.db, st.run_dirs, wid) is not None:
             continue  # a person has its session open: no agent goes into its worktree

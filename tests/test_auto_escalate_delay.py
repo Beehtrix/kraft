@@ -292,26 +292,50 @@ async def test_tick_bounds_dispatches_across_ticks_via_live_tasks(
         del app.state.tasks["w2"]
 
 
+@pytest.mark.parametrize("adopted", [False, True], ids=["its-own", "an-adopted-sessions"])
 async def test_tick_skips_a_row_with_a_live_task_already_running(
-    tmp_path, monkeypatch, repo, stub_app
+    tmp_path, monkeypatch, repo, stub_app, adopted
 ):
     """Two ticks 30s apart must not both dispatch: `review_gates`'s own
     docstring calls a second concurrent run for one item the failure this
     feature most has to avoid, and a slow `gate_review.review` (an agent
-    call) leaves `status` at `awaiting_gate` the whole time it runs."""
+    call) leaves `status` at `awaiting_gate` the whole time it runs. Nor
+    while a session a restart adopted is still finishing, under its own key:
+    an escalation's hands its retry on to the item's slot once it has."""
+    from kraft import ids
+
     monkeypatch.setenv("KRAFT_FAKE_AGENT", "noop")
+    # Due: its delay long past, so only the live task holds it back.
+    monkeypatch.setattr("kraft.executor.gates._seconds_since", lambda evts, pred: 10_000.0)
     pol = policy.Policy(loops={}, default=policy.Cap(3, 3600), auto_escalate_delay_s=600)
 
     app = stub_app(**_state(tmp_path, policy_obj=pol))
     await _seed_awaiting_gate(app, str(repo))
+    key = "w1"
+    if adopted:
+        await app.state.db.write(
+            lambda c: store.create_session(
+                c,
+                id="esc",
+                work_item_id="w1",
+                node_id="a",
+                hook_point="escalation",
+                log_path="/l",
+                result_path="/r",
+            )
+        )
+        await app.state.db.write(
+            lambda c: store.session_exited(c, "esc", "done", work_item_id="w1")
+        )
+        key = ids.qualified("w1", "esc")
     placeholder = asyncio.get_event_loop().create_future()
-    app.state.tasks["w1"] = placeholder
+    app.state.tasks[key] = placeholder
     try:
         attempted = await auto_escalate_delay.tick(app)
         assert attempted == []
     finally:
         placeholder.cancel()
-        del app.state.tasks["w1"]
+        del app.state.tasks[key]
 
 
 async def test_tick_skips_a_row_whose_effective_delay_is_zero(

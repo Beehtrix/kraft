@@ -17,9 +17,9 @@ from support.sessions import _adopted
         ("paused", "gate_review", 0.05, False),
         ("paused", "gate_review", None, True),
         ("running", "gate_review", None, False),
-        ("done", "escalation", None, False),
+        ("done", "escalation", None, True),
     ],
-    ids=["exits-within-the-wait", "still-exiting", "not-stopped", "an-escalations-walk"],
+    ids=["exits-within-the-wait", "still-exiting", "not-stopped", "an-escalations-cleanup"],
 )
 def test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it(
     client, repo, monkeypatch, status, hook_point, exits_in, refused
@@ -27,8 +27,8 @@ def test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_
     """Its adopted task still closes, syncs and sweeps once the process ends:
     a door waits for it, and refuses (starting nothing) only while it is
     still at it after the wait. A session nothing stopped is not its to wait
-    for, nor an escalation's, whose adopted task goes on to run the walk its
-    self-retry asked for."""
+    for. An escalation's is: its self-retry runs as the item's own task, not
+    in the adopted one."""
     from kraft import ids
     from kraft.api import deps
 
@@ -91,7 +91,14 @@ def test_a_door_that_stops_a_session_waits_for_its_exit(
         # retry stops it and cancels that walk before it waits, so a refusal
         # leaves no walk running.
         client.portal.call(
-            lambda: _adopted(client.app, wid, "esc", status="running", hook_point="escalation")
+            lambda: _adopted(
+                client.app,
+                wid,
+                "esc",
+                status="running",
+                hook_point="escalation",
+                exit_path=signalled.wait(),
+            )
         )
         client.portal.call(_spawn_never_returning, client.app, wid)
     # Registered above through the real one: only the door's own walk is closed.

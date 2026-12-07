@@ -9,15 +9,14 @@ import json
 import os
 import signal
 import subprocess
-import sys
 
 import psutil
 import pytest
 from support.harness import fails_once, fake_docker_bin
 from support.local_worker import ScriptedLink
-from support.reattach import _CHAIN, DEAD, IMPLEMENT, _child, _sleeper
+from support.reattach import _CHAIN, DEAD, IMPLEMENT, _child, _held_open, _result, _sleeper
 
-from kraft import events, store
+from kraft import store
 from kraft.remote import local_link
 from kraft.worker import reattach, refstore
 
@@ -34,16 +33,6 @@ _ENVELOPE = json.dumps(
         "total_cost_usd": 1.25,
     }
 )
-
-
-def _held_open():
-    """A child that lives until its stdin closes: a timed sleep raced the scan
-    under a loaded parallel run, and the row tore down instead."""
-    return _child([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
-
-
-def _result(run_dirs, sid, payload='{"status": "done"}'):
-    (run_dirs.results / f"{sid}.json").write_text(payload)
 
 
 def _usage(it, sid="s1"):
@@ -483,87 +472,6 @@ async def test_adopting_a_session_leaves_its_backgrounded_child_alone(
                 os.kill(grandchild, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-
-
-# --- the deferred self-retry of an escalation turn ---------------------------------------
-
-
-@pytest.mark.parametrize("alive", [True, False], ids=["adopted", "resolved-from-file"])
-async def test_reattach_resumes_a_deferred_self_retry_left_by_an_escalation_turn(
-    item, database, run_dirs, monkeypatch, alive
-):
-    """Kraft-atdbw: `lifecycle.retry_work_item` defers a self-retry from a live
-    escalation session by writing `work_item_self_retry_requested`, because the
-    caller's own session is still live. Its only consumer runs inside
-    `escalate.dispatch`'s awaiting frame -- gone if the server restarts
-    mid-turn. So `_adopt`'s tail (a live pid) and the resolved-from-file branch
-    (the session exited while the server was down, the exact reported failure)
-    must both pick the request back up, or the item sits needs_human and
-    `auto_escalate_delay` dispatches a new paid turn on an already-fixed stop.
-    The file branch runs it as a background task: `resume_after_escalation`
-    awaits a whole `walk.run`, which must not block the server's startup."""
-    walk_calls = []
-
-    async def fake_walk_run(database, run_dirs, **kw):
-        walk_calls.append(kw)
-        return "completed"
-
-    async def fake_refresh(worktree, repo, branch, **_kw):
-        return None
-
-    monkeypatch.setattr("kraft.executor.walk.run", fake_walk_run)
-    monkeypatch.setattr("kraft.builtins.refresh_worktree_base", fake_refresh)
-    await database.write(
-        lambda c: store.mark_needs_human(c, "w1", "implementation", "over budget", kind="budget")
-    )
-    await item.session("esc1", "escalation")
-    await database.write(
-        lambda c: events.append(
-            c,
-            "w1",
-            "escalation_message",
-            {"session_id": "esc1", "message": "please fix it", "auto": False},
-        )
-    )
-    # As if the agent ran `kraft item retry` on itself mid-turn: exactly what
-    # lifecycle.retry_work_item writes.
-    await database.write(
-        lambda c: events.append(
-            c,
-            "w1",
-            "work_item_self_retry_requested",
-            {
-                "session_id": "esc1",
-                "node_id": "implementation",
-                "key": None,
-                "gate_key": None,
-                "steer": "fixed it",
-                "seeded": False,
-            },
-        )
-    )
-    _result(run_dirs, "esc1")
-
-    if alive:
-        with _held_open() as (proc, pst):
-            await database.write(lambda c: store.session_running(c, "esc1", proc.pid, pst, **W1))
-            summary, adopted = await reattach.reattach(
-                database, run_dirs, launch_factory=lambda repo: None
-            )
-            proc.stdin.close()
-            await adopted["w1-esc1"]
-    else:
-        await database.write(lambda c: store.session_running(c, "esc1", *DEAD, **W1))
-        summary, adopted = await reattach.reattach(
-            database, run_dirs, launch_factory=lambda repo: None
-        )
-        await adopted["w1-esc1"]
-
-    assert (summary.adopted if alive else summary.resolved_from_file) == ["w1/esc1"]
-    assert [kw["steer"] for kw in walk_calls] == ["fixed it"]
-    # Retried and re-entered -- not needs_human on the already-fixed stop.
-    types = [e["type"] for e in item.events()]
-    assert types.index("work_item_self_retry_requested") < types.index("work_item_retried")
 
 
 # --- sandboxed sessions' containers ------------------------------------------------------

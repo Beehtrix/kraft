@@ -420,6 +420,24 @@ async def refuse_if_taken_over(st, wid: str) -> None:
 STOPPED_EXIT_S = 15.0
 
 
+def adopted_tasks(st, wid: str, *, exited: bool = False) -> list[asyncio.Task]:
+    """The undone tasks of `wid`'s sessions a restart adopted, each keyed by its
+    session (`ids.qualified`), never by `wid`: so `task_is_live` misses them.
+    `exited`: only those whose row is no longer live, still finishing."""
+    rows = st.db.read(
+        lambda c: c.execute(
+            "SELECT id, status FROM worker_sessions WHERE work_item_id = ?", (wid,)
+        ).fetchall()
+    )
+    return [
+        task
+        for r in rows
+        if not (exited and r["status"] in LIVE)
+        and (task := st.tasks.get(ids.qualified(wid, r["id"]))) is not None
+        and not task.done()
+    ]
+
+
 async def refuse_while_a_stopped_session_exits(st, wid: str) -> None:
     """Wait for every session of `wid` that a restart adopted and something
     has since stopped (its row no longer live) to finish exiting, before a
@@ -427,25 +445,10 @@ async def refuse_while_a_stopped_session_exits(st, wid: str) -> None:
     (`ids.qualified`, never `wid`), and once its process ends that task still
     closes its sandbox, syncs its refs and sweeps the worktree. 409 when one
     is still at it after `STOPPED_EXIT_S`: the door starts nothing (a stop it
-    already made stands), and sending it again waits again."""
-    # Not an escalation's: its adopted task goes on to consume a self-retry
-    # (`gates.resume_after_escalation`), which runs a whole walk, and waiting on
-    # that would hold every door for the walk's length (or deadlock the retry of
-    # the escalation that walk dispatches).
-    rows = st.db.read(
-        lambda c: c.execute(
-            "SELECT id, status FROM worker_sessions WHERE work_item_id = ? "
-            "AND hook_point != 'escalation'",
-            (wid,),
-        ).fetchall()
-    )
-    exiting = [
-        task
-        for r in rows
-        if r["status"] not in LIVE
-        and (task := st.tasks.get(ids.qualified(wid, r["id"]))) is not None
-        and not task.done()
-    ]
+    already made stands), and sending it again waits again. An escalation's
+    is waited on too: the self-retry it may hand on runs as the item's own
+    task (`startup._spawn_escalation_retry`), never in the adopted one."""
+    exiting = adopted_tasks(st, wid, exited=True)
     if exiting and (await asyncio.wait(exiting, timeout=STOPPED_EXIT_S))[1]:
         raise HTTPException(
             409, "a session Kraft stopped is still finishing in this item's worktree; try again"

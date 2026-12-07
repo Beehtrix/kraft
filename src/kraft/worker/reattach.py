@@ -6,8 +6,9 @@ import logging
 import os
 import signal
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import psutil
@@ -60,6 +61,10 @@ from kraft.worker.env import worker_env
 from kraft.worker.inject import InjectRule
 
 logger = logging.getLogger(__name__)
+
+#: Runs a coroutine as its work item's own task (`api.deps.spawn`), where a
+#: door sees it and stops it.
+Spawn = Callable[[str, Coroutine], None]
 
 #: Only a session started this recently gets the grace retry below --
 #: Kraft-s7c04.51. The live incident this fixes was 13.6s old
@@ -299,6 +304,8 @@ async def _resume_adopted_escalation(
     launch_factory: Callable[[str], LaunchContext] | None,
     bd_cwd: str | None,
     on_approve: OnApprove | None,
+    #: False for a turn a person stopped: its merge-node hold stands, its self-retry does not.
+    retry: bool = True,
 ) -> None:
     """`_adopt` just recorded this escalation session's exit, but a deferred
     self-retry request it may have left on the timeline
@@ -343,6 +350,12 @@ async def _resume_adopted_escalation(
     )
     if sent is None:
         return  # not an escalation turn this item's timeline knows about
+    if not retry:
+        from kraft.executor import walk  # local: walk imports gates, as gates imports it
+
+        turn = db.read(lambda c: events.read_after(c, sent["seq"] - 1, work_item_id))
+        await walk.hold_after_escalation(db, run_dirs, work_item_id, turn)
+        return
     row = db.read(
         lambda c: c.execute("SELECT repo FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
     )
@@ -370,7 +383,8 @@ async def _guarded_resume_adopted_escalation(
     launch_factory: Callable[[str], LaunchContext] | None,
     bd_cwd: str | None,
     on_approve: OnApprove | None,
-) -> None:
+    retry: bool = True,
+) -> bool:
     """`_resume_adopted_escalation`, guarded like `_guarded_adopt` guards
     `_adopt`: this runs as a backgrounded task off `reattach`'s own loop
     (Kraft-atdbw), so an uncaught exception here would otherwise vanish into
@@ -386,7 +400,9 @@ async def _guarded_resume_adopted_escalation(
             launch_factory=launch_factory,
             bd_cwd=bd_cwd,
             on_approve=on_approve,
+            retry=retry,
         )
+        return True
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -402,6 +418,7 @@ async def _guarded_resume_adopted_escalation(
             )
         except Exception:  # noqa: BLE001
             logger.exception("could not mark %s needs_human after resume crash", work_item_id)
+        return False
 
 
 def _is_agent_hook(db, row) -> bool:
@@ -579,7 +596,9 @@ async def _adopt(
     #: Called once its process is gone, before anything is resolved from what it left: the
     #: moment its local slot is free again.
     on_gone: Callable[[], None] = lambda: None,
-) -> None:
+    #: An escalation's self-retry is returned, for the caller to hand on, not awaited here.
+    hand_on: bool = False,
+) -> Coroutine | None:
     row = db.read(
         lambda c: c.execute(
             "SELECT * FROM worker_sessions WHERE work_item_id = ? AND id = ?",
@@ -685,7 +704,13 @@ async def _adopt(
     if row["hook_point"] == ESCALATION_HOOK and run_dirs is not None:
         # Checked before the retry it may have asked for is consumed.
         await _sweep_after(db, run_dirs, row, launch_factory)
-        await _resume_adopted_escalation(
+        # Stopped by a person (a door's stop, or Stop agent): the turn hands on no retry, as a
+        # live one the door cancels does not, and the door waiting on this task goes first.
+        stopped = SessionStatus.PAUSED == db.read(
+            lambda c: store.session_status(c, session_id, work_item_id=work_item_id)
+        )
+        resume = partial(
+            _resume_adopted_escalation,
             db,
             run_dirs,
             work_item_id=row["work_item_id"],
@@ -695,6 +720,13 @@ async def _adopt(
             bd_cwd=bd_cwd,
             on_approve=on_approve,
         )
+        if hand_on and not stopped:
+            # The merge-node hold here, so a retry whose hand-on is refused still leaves the
+            # turn's commit held for review; the retry runs it again, a no-op by then.
+            await resume(retry=False)
+            return resume()
+        await resume(retry=not stopped)
+    return None
 
 
 #: How long a capped adopted session's group gets after SIGTERM before
@@ -768,6 +800,7 @@ async def _guarded_adopt(
     #: The test scope's `concurrency_group` the session held: held again, so the next scope
     #: of that group waits for it.
     concurrency_group: str | None = None,
+    spawn: Spawn | None = None,
 ) -> None:
     """`_adopt`, but a crash marks the work item needs_human instead of
     vanishing. `reattach` hands its tasks to the caller directly rather than
@@ -780,12 +813,13 @@ async def _guarded_adopt(
     (Kraft-mjwz)."""
     adopted = False
     cancelled = False
+    retry = None
     link = _local_link.current() if local else None
     key = ids.session_ref(work_item_id, session_id)
     if link is not None:
         link.adopt(key, concurrency_group)
     try:
-        await _adopt(
+        retry = await _adopt(
             db,
             session_id,
             pid,
@@ -796,6 +830,7 @@ async def _guarded_adopt(
             bd_cwd=bd_cwd,
             on_approve=on_approve,
             on_gone=(lambda: link.release(key)) if link is not None else (lambda: None),
+            hand_on=spawn is not None,
         )
         adopted = True
     except asyncio.CancelledError:
@@ -813,25 +848,35 @@ async def _guarded_adopt(
         except Exception:  # noqa: BLE001
             logger.exception("could not mark %s needs_human after adopt crash", work_item_id)
     finally:
-        if link is not None:
-            link.release(key)
-        # A clean stop that leaves running local sessions running leaves this one alone too:
-        # its sandbox, its route out and its refs stay for the next start's adoption.
-        keep = cancelled and await asyncio.shield(_kept_through_stop(db, work_item_id, session_id))
-        if not keep:
-            # However this adopted session ends -- its client pid exiting, a
-            # crash, or a shutdown cancelling this task -- its container is
-            # parented by the docker daemon and outlives all three unless
-            # something says so (Kraft-rki). Closing is a no-op for a session
-            # that was never sandboxed, which is why this does not first work out
-            # whether this one was: deciding that per call path is how the third
-            # path got missed twice.
-            await asyncio.shield(_close_sandbox(sandbox, work_item_id, session_id, egress=egress))
-            if run_dirs is not None:
-                # An in-place reply agent's or checks-first reviewer's copy of the branch.
-                copy = inplace.copy_path(run_dirs, work_item_id, session_id)
-                await asyncio.shield(asyncio.to_thread(inplace.remove_copy, copy))
-                await asyncio.shield(_sync_item_refs(db, run_dirs, work_item_id))
+        try:
+            if link is not None:
+                link.release(key)
+            # A clean stop that leaves running local sessions running leaves this one alone too:
+            # its sandbox, its route out and its refs stay for the next start's adoption.
+            keep = cancelled and await asyncio.shield(
+                _kept_through_stop(db, work_item_id, session_id)
+            )
+            if not keep:
+                # However this adopted session ends -- its client pid exiting, a
+                # crash, or a shutdown cancelling this task -- its container is
+                # parented by the docker daemon and outlives all three unless
+                # something says so (Kraft-rki). Closing is a no-op for a session
+                # that was never sandboxed, which is why this does not first work out
+                # whether this one was: deciding that per call path is how the third
+                # path got missed twice.
+                await asyncio.shield(
+                    _close_sandbox(sandbox, work_item_id, session_id, egress=egress)
+                )
+                if run_dirs is not None:
+                    # An in-place reply agent's or checks-first reviewer's copy of the branch.
+                    copy = inplace.copy_path(run_dirs, work_item_id, session_id)
+                    await asyncio.shield(asyncio.to_thread(inplace.remove_copy, copy))
+                    await asyncio.shield(_sync_item_refs(db, run_dirs, work_item_id))
+        except BaseException:
+            # Cancelled at shutdown, mid-cleanup: no retry starts now, nor stays unawaited.
+            if retry is not None:
+                retry.close()
+            raise
     # After the sandbox is closed, as dispatch sweeps once its launch is over;
     # before the resumed walk, which awaits this task, moves past the node.
     if adopted and run_dirs is not None:
@@ -844,6 +889,11 @@ async def _guarded_adopt(
         # An escalation's ran in `_adopt`, before its self-retry.
         if row["hook_point"] != ESCALATION_HOOK:
             await _sweep_after(db, run_dirs, row, launch_factory)
+    if retry is not None:
+        # Once the sandbox is closed and the refs synced, as a live turn's retry starts: as the
+        # item's own walk, not this session's task, where a pause, retry or abandon stops it and
+        # no second walk starts beside it.
+        spawn(work_item_id, retry)
 
 
 async def _kept_through_stop(db, work_item_id: str, session_id: str) -> bool:
@@ -994,6 +1044,9 @@ async def reattach(
     launch_factory: Callable[[str], LaunchContext] | None = None,
     bd_cwd: str | None = None,
     on_approve: OnApprove | None = None,
+    #: Runs an adopted escalation's self-retry as its item's own task (`_adopt`); None runs
+    #: it in the session's adopted task.
+    spawn: Spawn | None = None,
     #: Overridable so a test exercising the retry *logic* doesn't also pay
     #: the real delay -- every dead-pid test seeds its session moments
     #: before calling this, so it is always "young" by construction and
@@ -1135,6 +1188,7 @@ async def reattach(
                     concurrency_group=None
                     if r["runner"]
                     else _concurrency_group(db, r, launch_factory),
+                    spawn=spawn,
                 )
             )
             summary.adopted.append(ids.session_ref(r["work_item_id"], sid))
@@ -1214,18 +1268,26 @@ async def reattach(
 
     for pending in pending_escalation_resumes:
         sid = pending["session_id"]
-        adopted_tasks[ids.qualified(pending["work_item_id"], sid)] = asyncio.create_task(
-            _guarded_resume_adopted_escalation(
-                db,
-                run_dirs,
-                work_item_id=pending["work_item_id"],
-                node_id=pending["node_id"],
-                session_id=sid,
-                policy=policy,
-                launch_factory=launch_factory,
-                bd_cwd=bd_cwd,
-                on_approve=on_approve,
-            )
+        resume = partial(
+            _guarded_resume_adopted_escalation,
+            db,
+            run_dirs,
+            work_item_id=pending["work_item_id"],
+            node_id=pending["node_id"],
+            session_id=sid,
+            policy=policy,
+            launch_factory=launch_factory,
+            bd_cwd=bd_cwd,
+            on_approve=on_approve,
         )
+        if spawn is None:
+            adopted_tasks[ids.qualified(pending["work_item_id"], sid)] = asyncio.create_task(
+                resume()
+            )
+        else:
+            # The hold first, as `_adopt` runs it: a refused hand-on still leaves it standing.
+            # One that crashed has stopped the item already; its retry would only crash again.
+            if await resume(retry=False):
+                spawn(pending["work_item_id"], resume())
 
     return summary, adopted_tasks

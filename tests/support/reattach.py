@@ -44,3 +44,13 @@ def _child(argv, **popen):
 
 def _sleeper(seconds=2):
     return _child([sys.executable, "-c", f"import time; time.sleep({seconds})"])
+
+
+def _held_open():
+    """A child that lives until its stdin closes: a timed sleep raced the scan
+    under a loaded parallel run, and the row tore down instead."""
+    return _child([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+
+
+def _result(run_dirs, sid, payload='{"status": "done"}'):
+    (run_dirs.results / f"{sid}.json").write_text(payload)
