@@ -22,6 +22,11 @@
       "node": "implementation",
       "walk": true
     },
+    "paused_session_exiting": {
+      "status": "paused",
+      "node": "implementation",
+      "exiting": true
+    },
     "paused_agent": {
       "status": "paused",
       "node": "implementation",
@@ -66,6 +71,12 @@
       "node": "spec_approval",
       "gate": "spec_approval",
       "must_fix": true
+    },
+    "gate_session_exiting": {
+      "status": "needs_human",
+      "node": "spec_approval",
+      "gate": "spec_approval",
+      "exiting": true
     },
     "question": {
       "status": "needs_human",
@@ -391,6 +402,7 @@
         "rate_limited",
         "paused",
         "paused_walk_live",
+        "paused_session_exiting",
         "paused_agent",
         "paused_after_abandoned",
         "not_started",
@@ -398,6 +410,7 @@
         "gate_under_review",
         "gate_with_escalation",
         "gate_must_fix",
+        "gate_session_exiting",
         "question",
         "stuck",
         "stuck_on_ci",
@@ -434,6 +447,7 @@
         "rate_limited",
         "paused",
         "paused_walk_live",
+        "paused_session_exiting",
         "paused_agent",
         "paused_after_abandoned",
         "not_started",
@@ -441,6 +455,7 @@
         "gate_under_review",
         "gate_with_escalation",
         "gate_must_fix",
+        "gate_session_exiting",
         "question",
         "stuck",
         "stuck_on_ci",
@@ -521,6 +536,7 @@
         "rate_limited",
         "paused",
         "paused_walk_live",
+        "paused_session_exiting",
         "paused_agent",
         "paused_after_abandoned",
         "not_started",
@@ -528,6 +544,7 @@
         "gate_under_review",
         "gate_with_escalation",
         "gate_must_fix",
+        "gate_session_exiting",
         "question",
         "stuck",
         "stuck_on_ci",
@@ -562,6 +579,7 @@
       "takes": [
         "paused",
         "paused_walk_live",
+        "paused_session_exiting",
         "paused_agent",
         "paused_after_abandoned",
         "not_started",

@@ -940,6 +940,17 @@ reviewer before the retry's re-run starts.
 enforced-by: tests/api/test_escalate.py::test_a_strangers_retry_stops_what_still_runs_on_the_stop_and_proceeds[gate-reviewer]
 origin: src/kraft/api/routes/lifecycle.py §_retry
 
+## REQ a-door-waits-for-a-stopped-sessions-exit
+
+WHILE a session a restart adopted has been stopped but its task is still
+finishing (closing its sandbox, syncing its refs, sweeping the worktree), the
+system SHALL NOT start a walk or an agent in the item's worktree through an
+approval, rejection, retry, resume, skip or escalation: the door SHALL wait a
+bounded time for it and, if it is still finishing, SHALL refuse without
+starting anything. A stop the door itself already made stands.
+enforced-by: tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[exits-within-the-wait], tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[still-exiting], tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[not-stopped], tests/api/test_deps_stopped_exits.py::test_a_door_waits_for_a_stopped_sessions_exit_and_refuses_only_one_still_at_it[an-escalations-walk], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[approve-exits-after-the-stop], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[approve-still-exiting], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[retry-exits-after-the-stop], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[retry-still-exiting], tests/api/test_deps_stopped_exits.py::test_a_door_that_stops_a_session_waits_for_its_exit[retry-over-a-strangers-turn-still-exiting], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[approve], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[reject], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[retry], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[resume], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[skip], tests/api/test_lifecycle_doors.py::test_a_door_takes_only_the_states_this_table_lists[escalate]
+origin: src/kraft/api/deps.py §refuse_while_a_stopped_session_exits
+
 ## REQ retry-overrides-are-policy-bounded
 
 An operator MAY change task configuration or policy for a retry when the

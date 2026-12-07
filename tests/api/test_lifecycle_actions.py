@@ -36,7 +36,12 @@ def _listed(client, wid: str, archived: bool) -> dict:
     return next(i for i in items if i["id"] == wid)
 
 
-@pytest.mark.parametrize("state", list(DOORS["states"]))
+#: A stopped session still exiting refuses the doors for a moment (`deps.STOPPED_EXIT_S`),
+#: read from the server's tasks, which `actions` never reads: a retry of the door answers.
+EXITING = {state for state, row in DOORS["states"].items() if row.get("exiting")}
+
+
+@pytest.mark.parametrize("state", [s for s in DOORS["states"] if s not in EXITING])
 def test_actions_are_the_doors_this_table_lists(client, repo, state):
     row = DOORS["states"][state]
     wid = _in_state(client, repo, row)

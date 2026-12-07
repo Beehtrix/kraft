@@ -59,7 +59,7 @@ from kraft.templates.library import (
     TemplateLibrary,
     TemplateLibraryError,
 )
-from kraft.vocab import ENDED, ChainEvent, StopKind
+from kraft.vocab import ENDED, LIVE, ChainEvent, StopKind
 from kraft.worker import steering as steering_mod
 
 logger = logging.getLogger(__name__)
@@ -413,6 +413,42 @@ async def refuse_if_taken_over(st, wid: str) -> None:
             409,
             f"a person has this item's session open (since {takeover.since(lock)}); "
             f"exit it first, or `kraft item takeover {wid} --release`",
+        )
+
+
+#: How long a door waits for a stopped session a restart adopted to finish exiting.
+STOPPED_EXIT_S = 15.0
+
+
+async def refuse_while_a_stopped_session_exits(st, wid: str) -> None:
+    """Wait for every session of `wid` that a restart adopted and something
+    has since stopped (its row no longer live) to finish exiting, before a
+    door starts work in the worktree. An adopted session runs as its own task
+    (`ids.qualified`, never `wid`), and once its process ends that task still
+    closes its sandbox, syncs its refs and sweeps the worktree. 409 when one
+    is still at it after `STOPPED_EXIT_S`: the door starts nothing (a stop it
+    already made stands), and sending it again waits again."""
+    # Not an escalation's: its adopted task goes on to consume a self-retry
+    # (`gates.resume_after_escalation`), which runs a whole walk, and waiting on
+    # that would hold every door for the walk's length (or deadlock the retry of
+    # the escalation that walk dispatches).
+    rows = st.db.read(
+        lambda c: c.execute(
+            "SELECT id, status FROM worker_sessions WHERE work_item_id = ? "
+            "AND hook_point != 'escalation'",
+            (wid,),
+        ).fetchall()
+    )
+    exiting = [
+        task
+        for r in rows
+        if r["status"] not in LIVE
+        and (task := st.tasks.get(ids.qualified(wid, r["id"]))) is not None
+        and not task.done()
+    ]
+    if exiting and (await asyncio.wait(exiting, timeout=STOPPED_EXIT_S))[1]:
+        raise HTTPException(
+            409, "a session Kraft stopped is still finishing in this item's worktree; try again"
         )
 
 

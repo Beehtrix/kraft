@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from support.api import _cancel_task, _in_state, _spawn_never_returning
+from support.sessions import _adopted
 
 DOORS = json.loads((Path(__file__).parent / "lifecycle_doors.json").read_text())
 
@@ -25,6 +26,7 @@ def test_a_door_takes_only_the_states_this_table_lists(client, repo, monkeypatch
     One server per door, each state tried on a fresh item in turn (a server
     per state was four fifths of this grid's time). Every state that fails is
     named, not only the first."""
+    from kraft import ids
     from kraft.api import deps
     from kraft.api.routes import lifecycle
 
@@ -44,11 +46,15 @@ def test_a_door_takes_only_the_states_this_table_lists(client, repo, monkeypatch
         lifecycle.forge_mod.run, "resolve", lambda _b: lifecycle.forge_mod.FakeForge(**red)
     )
     monkeypatch.setattr(lifecycle, "_terminate", lambda pid, **_: None)
+    # An `exiting` state's stopped session never finishes: each door gives up on it at once.
+    monkeypatch.setattr(deps, "STOPPED_EXIT_S", 0.01)
     spec, wrong = DOORS["doors"][door], []
     for state, row in DOORS["states"].items():
         wid = _in_state(client, repo, row)
         if row.get("walk"):
             client.portal.call(_spawn_never_returning, client.app, wid)
+        if row.get("exiting"):
+            client.portal.call(_adopted, client.app, wid)
         try:
             # Only the door's own call runs with spawn closed: the walk above
             # registers its task through the real one.
@@ -67,4 +73,6 @@ def test_a_door_takes_only_the_states_this_table_lists(client, repo, monkeypatch
         finally:
             if row.get("walk"):
                 client.portal.call(_cancel_task, client.app, wid)
+            if row.get("exiting"):
+                client.portal.call(_cancel_task, client.app, ids.qualified(wid, "x1"))
     assert not wrong, f"{door} takes the wrong states:\n" + "\n".join(wrong)
