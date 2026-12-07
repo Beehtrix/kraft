@@ -49,7 +49,7 @@ attempts on the same failing test, so it is a failed task: retry with a steer."
 | Time cap | a person raises it: `set_work_item_policy(policy={"time_cap_minutes": N})`, then `retry`. A total time cap is `total_time_cap_minutes` |
 | `rate_limit retries exhausted` | wait for the limit to reset, then `retry` |
 | Config or install problem (missing skill, unresolved chain) | `kraft:check`, or `kraft:doctor` if the server itself is unwell |
-| `git rebase failed for ...` (a retry's or resume's conflict, before the merge request opens) | `retry` at a task node, by the person or by you: it hands the conflict to the library's `resolve_rebase_conflict` agent first, which is an agent run. A resume, an escalation's own retry, a pushed branch, a retry at a gate or a slice group get no agent: they stop again |
+| `git rebase failed for ...`, or a `[forge]` task's rebase conflict (a forced rebase after a rejection, a CI wait) | `retry` at that task node, by the person or by you: it hands the conflict to the library's `resolve_rebase_conflict` agent first, which is an agent run. A resume, an escalation's own retry, a retry at a gate or a slice group get no agent: they stop again |
 | Anything else (a conflict, a closed merge request, a forge login) | match the first words of the reason to the first column at https://kraft-sdlc.dev/troubleshooting#find-your-reason |
 
 The time-cap call replaces the item's whole override, so send its existing

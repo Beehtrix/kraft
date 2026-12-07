@@ -173,19 +173,22 @@ If the agent reports `failed`, or aborts the rebase, the item stops with a `conf
 
 _Added in next_
 
-This is for a branch Kraft hasn't pushed yet. A retry first rebases the item onto its base branch, but not once the draft merge request is open. When that rebase conflicts and the node the retry starts at has no `on_conflict` of its own, Kraft hands the conflict to `resolve_rebase_conflict`: your library's, else `kraft-default`'s. A retry is you choosing to go on, so the conflict doesn't stop for you first.
+A retry first rebases the item onto its base branch, but not once the draft merge request is open. When that rebase conflicts and the node the retry starts at has no `on_conflict` of its own, Kraft hands the conflict to `resolve_rebase_conflict`: your library's, else `kraft-default`'s. A retry is you choosing to go on, so the conflict doesn't stop for you first.
+
+The same goes for a conflict that node's own tasks hit as the retry runs it: `draft_merge_request` rebasing a pushed branch after a gate rejection, or a CI wait rebasing it.
 
 If the agent resolves it, that node runs again on the new base, and the gates after it ask again as the walk reaches them. If it can't, the item stops with a `conflict` stop. A steer you gave the retry goes to the node, not to the agent that resolves the conflict, and it waits for your next retry if the item stops.
 
 The same goes for a retry through `retry_work_item` or `kraft item retry`. A node's own `on_conflict` still wins. These still stop for you:
 
 - a resume, and a conflict nobody retried;
+- a conflict in a node after the one the retry started at;
 - a retry an escalation agent asks for, which runs with no one watching when auto-escalation started it; the agent can resolve the rebase itself;
 - a retry at a node after a `chain_finalized` gate, whose approval would let the agent's resolution reach the merge unseen;
 - a retry that starts at a gate or a group of slices, not at a node that runs a task;
 - a library with no `resolve_rebase_conflict`.
 
-A branch that was already pushed isn't rebased by a retry, so a conflict Kraft's own rebase hit while it waited on CI comes back after a retry: escalate it instead. The shipped chains don't change, and none of them names `on_conflict`.
+The shipped chains don't change, and none of them names `on_conflict`.
 
 ## on_merge_rejected
 
