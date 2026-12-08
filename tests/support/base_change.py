@@ -12,13 +12,14 @@ def _sub(task_id):
     return {"id": task_id, "kind": "subprocess", "command": shlex.join(["true"])}
 
 
-def _sync():
-    return {"id": "sync", "kind": "forge", "target": "mr.sync"}
+def _sync(target="mr.sync"):
+    return {"id": "sync", "kind": "forge", "target": target}
 
 
-def _chain(**rebase_fields):
-    """verify (with a fix loop) -> rebase (sync, then open) -> publish."""
-    steps = [{"id": "sync", "tasks": [_sync()]}, {"id": "open", "tasks": [_sub("open")]}]
+def _chain(sync="mr.sync", **rebase_fields):
+    """verify (with a fix loop) -> rebase (sync, a forge task on `sync`, then
+    open) -> publish."""
+    steps = [{"id": "sync", "tasks": [_sync(sync)]}, {"id": "open", "tasks": [_sub("open")]}]
     return [
         v1_node("verify", tasks=[_sub("check")], fix_loop={"tasks": [_sub("fix")]}),
         v1_node("rebase", steps=steps, **rebase_fields),
