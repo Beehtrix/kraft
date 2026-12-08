@@ -1676,8 +1676,13 @@ conflict, the member's checkout), THEN the system SHALL stop the
 item with a conflict stop instead of restarting its span; for an operation in
 progress, the reason names the `git checkout -f` of the item's branch that
 recovers it, except in the person's own checkout, where it never does.
-enforced-by: tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[rebase-left-paused], tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[head-left-detached], tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[rebase-state-left], tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[in-place-rebase-left-paused], tests/executor/test_door_conflict.py::test_a_workspace_members_conflict_goes_to_the_nodes_handler[a-rebase-left-under-way], tests/executor/test_door_conflict.py::test_a_workspace_members_conflict_goes_to_the_nodes_handler[the-member-left-off-its-branch]
-origin: src/kraft/executor/walk.py §_resolve_conflict -- Kraft-bih7g: a rebase paused on its conflict leaves HEAD detached on the new base, which the ancestry check alone took for a finished one.
+IF the root's worktree, or the person's own checkout for an in-place item,
+then contains the new base but has lost a commit the item's branch had before
+the handler, one found neither by patch nor by the author, date, message and
+files a rebase keeps, THEN the system SHALL stop the item with a conflict stop
+naming the lost commits, as it does for a workspace member's.
+enforced-by: tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[the-branch-reset-to-its-base], tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[an-item-commit-dropped], tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[in-place-branch-reset-to-its-base], tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[rebase-left-paused], tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[head-left-detached], tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[rebase-state-left], tests/executor/test_base_change.py::test_a_conflict_handler_that_did_not_resolve_it_stops_for_a_human[in-place-rebase-left-paused], tests/executor/test_door_conflict.py::test_a_workspace_members_conflict_goes_to_the_nodes_handler[a-rebase-left-under-way], tests/executor/test_door_conflict.py::test_a_workspace_members_conflict_goes_to_the_nodes_handler[the-member-left-off-its-branch]
+origin: src/kraft/executor/walk.py §_resolve_conflict -- Kraft-bih7g: a rebase paused on its conflict leaves HEAD detached on the new base, which the ancestry check alone took for a finished one. Kraft-0w6hn: a handler that reset the root onto its base passed the same check with the item's commits gone.
 
 ## REQ a-workspace-members-conflict-goes-to-the-nodes-handler
 
