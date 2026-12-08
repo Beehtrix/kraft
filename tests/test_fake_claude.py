@@ -151,3 +151,14 @@ def test_the_python_fake_reads_no_field_from_a_method_on_any_channel(argv):
 )
 def test_the_rebase_target_is_never_read_from_a_method(instruction, target):
     assert fake_agent._rebase_target(["fake", "-p", instruction]) == target
+
+
+@pytest.mark.parametrize(
+    "title, expected",
+    [("t KRAFT_COST_5", 5.0), ("t KRAFT_COST_5.0", 5.0), ("t KRAFT_COST_12", 12.0)],
+)
+def test_a_cost_marker_is_a_number_even_with_one_digit(tmp_path, title, expected):
+    """`KRAFT_COST_5` used to capture nothing, so the result line was `"total_cost_usd":,`."""
+    out = _run(tmp_path, title).communicate(timeout=30)[0]
+    result = json.loads(out.splitlines()[-1])
+    assert result["total_cost_usd"] == expected
