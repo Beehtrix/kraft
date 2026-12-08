@@ -10,7 +10,7 @@ from pathlib import Path
 
 from kraft import store
 from support.base_change import _chain
-from support.harness import Item, commit_all, git, write
+from support.harness import Item, commit_all, git, v1_node, write
 from support.workspace import workspace_item
 
 
@@ -90,13 +90,15 @@ _IN_THE_MEMBER = {
 _BOTH = {"resolved": [], "unresolved": ["repos/pkg/calc.py", "repos/pkg/notes.txt"]}
 
 
-async def _workspace_at(database, run_dirs, tmp_path, fields, sync="mr.sync"):
-    """A workspace item on `_chain(sync, **fields)` standing at `rebase`: its
-    member `repos/pkg`, whose own base is `develop`, changed `calc.py` and
-    `notes.txt` on the item's branch, then added `lib.py`, its pointer
-    committed in the root; and the member's `develop` changed both files too.
-    Returns the item and the member's checkout."""
-    nodes = _chain(sync, **fields)
+async def _workspace_at(database, run_dirs, tmp_path, fields, sync="mr.sync", gates=()):
+    """A workspace item on `_chain(sync, **fields)`, with the gates `gates`
+    straight after `rebase`, standing at `rebase`: its member `repos/pkg`,
+    whose own base is `develop`, changed `calc.py` and `notes.txt` on the
+    item's branch, then added `lib.py`, its pointer committed in the root; and
+    the member's `develop` changed both files too. Returns the item and the
+    member's checkout."""
+    verify, rebase, publish = _chain(sync, **fields)
+    nodes = [verify, rebase, *(v1_node(g, "gate") for g in gates), publish]
     row, _, root = await workspace_item(database, run_dirs, tmp_path, [], nodes=nodes)
     member, origin = root / "repos" / "pkg", tmp_path / "pkg"
     git(origin, "checkout", "-qb", "develop")

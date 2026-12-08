@@ -2193,38 +2193,25 @@ async def mr_rebase(
     # still refuses to overwrite a person's commits.
     rejected = db.read(lambda c: store.rejected_since_completed(c, work_item_id, node_id))
     try:
-        hold_for = node_id if has_rebase_bounce else None
-        moved = await _rebase_members(
+        moved, new_head = await rebase_with_members(
             db,
-            work_item_id,
+            run_dirs,
+            row,
             Path(worktree),
+            Path(repo),
             branch,
-            base,
-            remaining,
-            hold_for=hold_for,
+            base=base,
+            remaining=remaining,
+            members=True,
             force=rejected,
+            hold_for=node_id if has_rebase_bounce else None,
         )
-        try:
-            new_head = await (
-                inplace.rebase(run_dirs, row, base=base, force=rejected, timeout=remaining())
-                if inplace.is_in_place(row)
-                else refresh_worktree_base(
-                    Path(worktree),
-                    Path(repo),
-                    branch,
-                    base=base,
-                    timeout=remaining(),
-                    force=rejected,
-                )
-            )
-            # `refresh_worktree_base` now reports the upstream head even when
-            # the branch already contained it (Kraft-jypzx), so `base_ref` can
-            # catch up after a hand-rebase -- but that is not a rebase *this*
-            # call performed, and must not trip `on_base_changed`'s bounce.
-            if new_head == prior_base_ref:
-                new_head = None
-        except RebaseConflict as exc:
-            raise _explain_gitlink_conflict(exc, {rel for rel, _ in moved}, branch, base) from None
+        # `refresh_worktree_base` now reports the upstream head even when
+        # the branch already contained it (Kraft-jypzx), so `base_ref` can
+        # catch up after a hand-rebase -- but that is not a rebase *this*
+        # call performed, and must not trip `on_base_changed`'s bounce.
+        if new_head == prior_base_ref:
+            new_head = None
     except (BaseBranchMissing, git.UnsafeWorktree) as exc:
         # Nothing an agent could fix: `config_error` stops the item for a
         # person rather than sending a fix loop round against a missing base.
@@ -2297,6 +2284,54 @@ async def mr_rebase(
     )
     # The session is `done` either way -- the rebase itself succeeded.
     return BASE_MOVED if ((new_head or moved) and has_rebase_bounce) else recorded
+
+
+async def rebase_with_members(
+    db,
+    run_dirs,
+    row,
+    folder: Path,
+    repo: Path,
+    branch: str,
+    *,
+    base: str,
+    remaining,
+    members: bool,
+    force: bool,
+    hold_for: str | None = None,
+) -> tuple[list[tuple[str, str]], str | None]:
+    """Kraft's own rebase of `row`'s branch in `folder` onto `base`: first, when
+    `members`, each changed workspace member onto its own base
+    (`_rebase_members`, which commits the root's repoint), then the root, so
+    its rebase carries that commit; `force` rebases a pushed branch too, the
+    members' and the root's alike. `remaining()` is the seconds left of the
+    one time cap all of them share (None: unbounded). Returns the members that
+    moved and what `refresh_worktree_base` (or `inplace.rebase`) answered for
+    the root.
+
+    `mr_rebase` always takes the members; `/retry`'s door only when it forces
+    the rebase of a conflict stop (`lifecycle.refresh_base`, Kraft-ite53). A
+    member's conflict raises its own `RebaseConflict`, naming it, before the
+    root is touched; a root conflict over a pointer the members just moved
+    says how to resolve it (`_explain_gitlink_conflict`)."""
+    moved = (
+        await _rebase_members(
+            db, row["id"], folder, branch, base, remaining, hold_for=hold_for, force=force
+        )
+        if members
+        else []
+    )
+    try:
+        head = await (
+            inplace.rebase(run_dirs, row, base=base, force=force, timeout=remaining())
+            if inplace.is_in_place(row)
+            else refresh_worktree_base(
+                folder, repo, branch, base=base, timeout=remaining(), force=force
+            )
+        )
+    except RebaseConflict as exc:
+        raise _explain_gitlink_conflict(exc, {rel for rel, _ in moved}, branch, base) from None
+    return moved, head
 
 
 async def _rebase_members(
