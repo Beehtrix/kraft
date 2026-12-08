@@ -149,7 +149,10 @@ done
 # every argument at once (a title may carry several), unlike the arm above.
 cost="0.035"
 case "$*" in
-  *KRAFT_COST_[0-9]*) cost="$(printf '%s' "$*" | sed -n 's/.*KRAFT_COST_\([0-9][0-9.]*[0-9]\).*/\1/p' | head -1)" ;;
+  # One digit is a cost too: the old pattern needed a digit at both ends, so
+  # KRAFT_COST_5 captured nothing and wrote `"total_cost_usd":,`, which is not
+  # JSON. Trailing dots are trimmed because `[0-9.]*` can end on one.
+  *KRAFT_COST_[0-9]*) cost="$(printf '%s' "$*" | sed -n 's/.*KRAFT_COST_\([0-9][0-9.]*\).*/\1/p' | head -1 | sed 's/\.*$//')" ;;
 esac
 many_files=""
 case "$*" in *KRAFT_MANY_FILES*) many_files=1 ;; esac
