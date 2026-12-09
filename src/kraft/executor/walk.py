@@ -456,6 +456,7 @@ def _task_cause(
     # memory limit killed it, or a `just` scope's recipe is missing, is the
     # cause; the task's first line is not.
     # So is the forge's `rebase onto <base> failed: <git's words>` (`forge.run`),
+    # or its `rebase onto <base> was clean ...` when the forge still reads a conflict,
     # which follows a pipeline's own first line, and the `CI is red: ...` line a
     # CI-watching review wait leads an observation with: its session's log is
     # appended to, so that line is not the file's first.
@@ -1505,7 +1506,11 @@ async def _resolve_member_conflict(
         )
         is not None
     )
-    if not contained:
+    # A member already on its base before the handler (the merge's clean rebase the forge
+    # still reads as conflicting, Kraft-3stmj) passes every check below untouched: as the
+    # root's must move its base, the member's HEAD must move, or nothing was resolved.
+    moved = _config.git_read(sub, "rev-parse", "HEAD", expected_failure=True) != old_tip
+    if not (contained and moved):
         return await stop(
             f"{stopped}; the conflict handler finished without rebasing {rel} onto "
             f"origin/{base}: {member}. {advice(base)}"

@@ -218,22 +218,39 @@ async def test_merge_hands_a_pending_pipeline_back_to_the_scheduler(
     ]
 
 
+@pytest.mark.parametrize(
+    ("state", "no_checks", "expected"),
+    [
+        ("pending", True, "waiting"),
+        # Settled green and confirmed: git left nothing to resolve, and the cause says so
+        # (Kraft-3stmj). A single repo's names no member.
+        ("success", False, "conflict"),
+    ],
+    ids=["no-checks-yet", "a-settled-head"],
+)
 async def test_merge_waits_when_the_rebased_head_still_reads_conflicting(
-    run_forge, repo, monkeypatch
+    run_forge, repo, monkeypatch, state, no_checks, expected
 ):
     """Kraft-09ze6: just after the rebase's push GitHub can still report the
-    old conflict and no checks. That is a head to wait for, not a stop."""
+    old conflict and no checks. That is a head to wait for, not a stop. A
+    settled green head the forge still reads as conflicting is a conflict,
+    whose cause says the rebase was clean (Kraft-3stmj)."""
 
     async def forced(*_, **__):
         return "new-head"
 
     monkeypatch.setattr(forge.run._builtins, "mr_rebase_forced", forced)
     fake = await _opened(
-        forge.FakeForge(ci_states=["pending"], ci_no_checks=True, mergeable=False), repo
+        forge.FakeForge(ci_states=[state], ci_no_checks=no_checks, mergeable=False), repo
     )
 
-    assert (await run_forge(fake, "merge", "r1", repo=repo))[0] == "waiting"
+    assert (await run_forge(fake, "merge", "r1", repo=repo))[0] == expected
     assert fake.merged == []
+    log = run_forge.log("r1")
+    assert ("rebase onto main was clean, but the forge still reads" in log) is (
+        expected == "conflict"
+    )
+    assert forge.run.CONFLICT_MEMBER_LINE not in log
 
 
 async def test_merge_waits_for_a_missing_approval_instead_of_failing(run_forge, tmp_path):
