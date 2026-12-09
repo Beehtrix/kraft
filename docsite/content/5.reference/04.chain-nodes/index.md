@@ -183,9 +183,10 @@ branch, and points the root at it, as before the draft opens. A member's
 conflict goes to the agent as a member's: see
 [Builtin task keys](#builtin-task-keys).
 
-The root isn't rebased on that retry:
-once the agent resolves the member, the node runs again without it, and the
-root waits for a later retry. Any other retry, and a resume, leaves every
+Once the agent resolves the member, the retry's rebase goes on to the members
+after it and the root, and a conflict there goes to the same agent. A member
+that conflicts a second time stops the item for you, and so does any other
+failure of that rebase, as `infra`. Any other retry, and a resume, leaves every
 member as it is.
 
 When that rebase conflicts and the node the retry starts at has no `on_conflict` of its own, Kraft hands the conflict to `resolve_rebase_conflict`: your library's, else `kraft-default`'s. A retry is you choosing to go on, so the conflict doesn't stop for you first.

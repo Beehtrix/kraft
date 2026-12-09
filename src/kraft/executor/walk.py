@@ -5,13 +5,14 @@ import json
 import logging
 import math
 import sqlite3
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
 from kraft import builtins as _builtins
-from kraft import ci_reruns, events, inplace, item_paths, node_runs, reviewed_head, store
+from kraft import caps, ci_reruns, events, inplace, item_paths, node_runs, reviewed_head, store
 from kraft import config as _config
 from kraft import findings as _findings
 from kraft import policy as _policy
@@ -3742,10 +3743,17 @@ async def _door_conflict(
     A workspace member's conflict (a `RebaseConflict` naming its `member`, from
     a retry's forced rebase, Kraft-ite53) goes to the same handler, briefed on
     the member (`_resolve_member_conflict`); with none, the stop names the
-    member's files from the item's checkout and the member's own base."""
+    member's files from the item's checkout and the member's own base.
+
+    Resolved, the forced rebase the member's conflict cut short goes on
+    (`_rebase_the_rest`, Kraft-9h6rc): the members after it, then the root,
+    whose own conflict goes to the same handler. Each member is handed over
+    once: one that conflicts again stops for a person."""
     member = (
         conflict if isinstance(conflict, _builtins.RebaseConflict) and conflict.member else None
     )
+    # On the node the person retried, a gate included, not one it borrowed.
+    stopped = nodes[index].id
     at = _door_node(nodes, index) if fallback else index
     borrowed = at is not None and at != index
     node = nodes[index if at is None else at]
@@ -3758,51 +3766,80 @@ async def _door_conflict(
     # The person's steer is for the node they retried, not for a handler they
     # never named: it waits for the rerun, or on the row if it stops.
     withheld = taken is not None or borrowed
-    if not handled:
+
+    async def stop(reason: str, unresolved, kind=StopKind.CONFLICT, facts=None) -> str:
+        # The steer waits on the row for the attempt that follows.
         if carried:
             text = carried.take()
             await db.write(lambda c: store.set_steer(c, work_item_id, text))
-        # On the node the person retried, a gate included, not one it borrowed.
-        stopped = nodes[index].id
-        reason = str(conflict)
-        if member is not None:
-            unresolved = _member_files(member)
-            branch = store.branch_for(row)
-            reason = (
-                f"{_member_stopped(member, stopped)}: {member}. "
-                f"{_member_advice(member.member, branch, member.base)}"
-            )
-        else:
-            unresolved = _conflicted_paths(worktree)
-        facts = {"resolved": [], "unresolved": unresolved} if unresolved is not None else None
+        if unresolved is not None:
+            facts = {"resolved": [], "unresolved": unresolved}
         await db.write(
             lambda c: store.mark_needs_human(
-                c, work_item_id, stopped, reason, kind=StopKind.CONFLICT, facts=facts
+                c, work_item_id, stopped, reason, kind=kind, facts=facts
             )
         )
         return "needs_human"
+
+    def member_stop(member: _builtins.RebaseConflict, again: str = "") -> str:
+        advice = _member_advice(member.member, store.branch_for(row), member.base)
+        return f"{_member_stopped(member, stopped)}{again}: {member}. {advice}"
+
+    if not handled:
+        if member is not None:
+            return await stop(member_stop(member), _member_files(member))
+        return await stop(str(conflict), _conflicted_paths(worktree))
     budget = store.effective_budget(row, policy.budget if policy else _policy.NO_BUDGET)
-    result = await _resolve_conflict(
-        db,
-        run_dirs,
-        work_item_id,
-        node,
-        row,
-        worktree,
-        [],
-        str(conflict),
-        steer=None if withheld else carried,
-        launch=launch,
-        budget=budget,
-        round=0,
-        loop_severities=policy.loop_severities if policy else _policy.DEFAULT_LOOP_SEVERITIES,
-        member=member,
-    )
-    if result != CONFLICT_RESOLVED:
-        if withheld and carried:
-            text = carried.take()
-            await db.write(lambda c: store.set_steer(c, work_item_id, text))
-        return result
+    handed: set[str] = set()
+    while True:
+        result = await _resolve_conflict(
+            db,
+            run_dirs,
+            work_item_id,
+            node,
+            row,
+            worktree,
+            [],
+            str(conflict),
+            steer=None if withheld else carried,
+            launch=launch,
+            budget=budget,
+            round=0,
+            loop_severities=policy.loop_severities if policy else _policy.DEFAULT_LOOP_SEVERITIES,
+            member=member,
+        )
+        if result != CONFLICT_RESOLVED:
+            if withheld and carried:
+                text = carried.take()
+                await db.write(lambda c, text=text: store.set_steer(c, work_item_id, text))
+            return result
+        if member is None:
+            # The root's is the forced rebase's last: nothing after it to rebase.
+            break
+        # The forced rebase stopped at this member, before the members after
+        # it and the root: it goes on, or the root stays on its old base
+        # until a later retry (Kraft-9h6rc).
+        handed.add(member.member)
+        try:
+            conflict = await _rebase_the_rest(db, run_dirs, work_item_id, row, worktree, stopped)
+        except RuntimeError as exc:
+            reason = str(exc)
+            cause = (
+                forge_mod.failure_cause(
+                    reason,
+                    {"reason": exc.reason} if isinstance(exc, forge_mod.ForgeError) else None,
+                )
+                or "git"
+            )
+            return await stop(reason, None, kind=StopKind.INFRA, facts={"cause": cause})
+        if conflict is None:
+            break
+        member = conflict if conflict.member else None
+        if member is not None and member.member in handed:
+            # Its handler's resolution did not hold: no second hand-over, so a
+            # handler that resolves to no effect cannot loop.
+            again = " again after its conflict handler resolved it"
+            return await stop(member_stop(member, again), _member_files(member))
     target = await _restart_span(
         db,
         work_item_id,
@@ -3832,6 +3869,53 @@ async def _door_conflict(
         text = carried.take()
         await db.write(lambda c: store.set_steer(c, work_item_id, text))
     return "needs_human" if target is None else target
+
+
+async def _rebase_the_rest(
+    db, run_dirs, work_item_id: str, row, worktree, node_id: str
+) -> _builtins.RebaseConflict | None:
+    """The retry's forced rebase again, once a member's conflict that cut it
+    short is resolved (Kraft-9h6rc): what `lifecycle.refresh_base` runs, under
+    the same time cap. A member already on its base is not rebased again;
+    the members after it and the root are. Their conflict, or None; a root
+    that moved records its new `base_ref`, as the retry would have."""
+    repo = Path(row["repo"])
+    base = await _builtins.base_branch(db, work_item_id, repo)
+    hit = db.read(lambda c: caps.for_turn(c, row, node_id))
+    deadline = None if hit is None or hit.remaining_s <= 0 else time.monotonic() + hit.remaining_s
+    # No `reviewed_head.repin`: the resolved member and the root (its repoint) have moved, so no pin
+    # matches them; a later member is re-pinned at the final review the span restart reopens.
+    try:
+        _, head = await _builtins.rebase_with_members(
+            db,
+            run_dirs,
+            row,
+            Path(worktree),
+            repo,
+            store.branch_for(row),
+            base=base,
+            remaining=lambda: None if deadline is None else max(0.0, deadline - time.monotonic()),
+            members=True,
+            force=True,
+        )
+    except _builtins.RebaseConflict as exc:
+        return exc
+    if head and head != dispatch._current_base_ref(db, work_item_id):
+        verified = {
+            "reported_head": head,
+            "worktree_head": _config.git_read(
+                Path(worktree), "rev-parse", "HEAD", expected_failure=True
+            ),
+        }
+
+        def moved(c) -> None:
+            events.append(
+                c, work_item_id, ChainEvent.WORKTREE_REBASE_VERIFIED, verified, node_id=node_id
+            )
+            store.set_base_ref(c, work_item_id, head)
+
+        await db.write(moved)
+    return None
 
 
 def _door_node(nodes, index: int) -> int | None:
@@ -4168,7 +4252,7 @@ async def run_once(
         )
         if isinstance(target, str):
             return target
-        # The door's conflict was this retry's one lend: a second conflict stops.
+        # The door's conflicts were this retry's one lend: one in the walk stops.
         i, step, preserve, lend_at = target, 0, frozenset(), None
     while i < len(nodes):
         # Kraft-e7pm: a session verdict of "paused" is not the only way a walk
