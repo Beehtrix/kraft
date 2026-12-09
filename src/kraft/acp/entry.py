@@ -33,6 +33,16 @@ class OptionInput(BaseModel):
     config: StrictStr
 
 
+class ToolNameInput(BaseModel):
+    """Where a tool call's name is when its `name` is empty: one of a dotted path under
+    `_meta`, or the title before a separator (`acp.tools.source_name`)."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    meta: StrictStr | None = None
+    title_before: StrictStr | None = None
+
+
 @dataclass(frozen=True)
 class AsksEverything:
     env: dict[str, str]
@@ -55,6 +65,8 @@ class AcpEntry:
     settles_itself: tuple[str, ...]
     #: Kraft option name -> the agent's session config option id.
     options: dict[str, str]
+    #: Where a call with no `name` is named from: `{"meta": path}` or `{"title_before": sep}`.
+    tool_name: dict[str, str] | None = None
 
 
 def build(
@@ -63,10 +75,11 @@ def build(
     always_deny: list[str],
     settles_itself: list[str],
     options: dict[str, OptionInput],
+    tool_name: ToolNameInput | None = None,
     *,
     where: str,
 ) -> AcpEntry:
-    """Validate the four entry-only fields (already shape-checked by pydantic) and
+    """Validate the entry-only fields (already shape-checked by pydantic) and
     build the `AcpEntry`; raise `HarnessError` prefixed `where`."""
     from kraft.harness import HarnessError
 
@@ -89,12 +102,22 @@ def build(
     unknown = [k for k in options if k not in OPTIONS]
     if unknown:
         raise HarnessError(f"{where}: 'options' takes only {list(OPTIONS)}, not {unknown}")
+    source = None
+    if tool_name is not None:
+        given = {k: v for k, v in tool_name.model_dump().items() if v is not None}
+        if len(given) != 1 or not next(iter(given.values())):
+            raise HarnessError(
+                f"{where}: 'tool_name' takes exactly one of meta or title_before, "
+                "a non-empty string"
+            )
+        source = given
     return AcpEntry(
         asks_everything=asks,
         reports=frozenset(reports),
         always_deny=tuple(always_deny),
         settles_itself=tuple(settles_itself),
         options={k: v.config for k, v in options.items()},
+        tool_name=source,
     )
 
 

@@ -2,6 +2,7 @@ import pytest
 from support.harness import write
 
 from kraft import harness
+from kraft.acp import launch
 
 ACP = {
     "id": "fake-acp",
@@ -62,6 +63,26 @@ def test_an_acp_entry_takes_an_interactive_block_for_takeover():
     ]
 
 
+@pytest.mark.parametrize(
+    "source",
+    [{"meta": "goose.toolCall.toolName"}, {"title_before": ": "}, None],
+    ids=["meta", "title-before", "absent"],
+)
+def test_an_acp_entry_takes_one_tool_name_source(source, tmp_path):
+    raw = ACP if source is None else {**ACP, "tool_name": source}
+    h = harness.Harness.from_mapping(raw, where="t")
+    assert h.acp.tool_name == source
+    spec = launch.spec_for(
+        h,
+        agent_argv=["a"],
+        cwd=tmp_path,
+        prompt="p",
+        context="c",
+        result_path=tmp_path / "r.json",
+    )
+    assert spec.tool_name == source
+
+
 def test_a_command_given_as_one_string_is_one_word_not_split():
     # `command` is a list of argv words. A bare string is one word (`Prefix` wraps it, as it does
     # for kind: cli), so `"agent acp"` would try to run a program named `agent acp`: the docs say
@@ -90,6 +111,13 @@ def test_a_command_given_as_one_string_is_one_word_not_split():
             "command_resume",
         ),
         ({"command": []}, "command"),
+        ({"tool_name": {"meta": "a", "title_before": ": "}}, "tool_name"),
+        ({"tool_name": {}}, "tool_name"),
+        ({"tool_name": {"meta": ""}}, "tool_name"),
+        ({"tool_name": {"title_before": ""}}, "tool_name"),
+        ({"tool_name": {"meta": 3}}, "tool_name"),
+        ({"tool_name": {"path": "x"}}, "tool_name"),
+        ({"tool_name": "meta"}, "tool_name"),
     ],
     ids=[
         "unknown-report",
@@ -106,6 +134,13 @@ def test_a_command_given_as_one_string_is_one_word_not_split():
         "permission-rules",
         "interactive-via-without-its-prefix",
         "no-command",
+        "tool-name-two-sources",
+        "tool-name-no-source",
+        "tool-name-empty-meta",
+        "tool-name-empty-separator",
+        "tool-name-meta-not-a-string",
+        "tool-name-unknown-source",
+        "tool-name-not-a-mapping",
     ],
 )
 def test_a_malformed_acp_entry_is_refused_naming_the_key(patch, expect):
@@ -119,6 +154,7 @@ def test_a_cli_harness_ignores_the_acp_only_keys_in_any_shape(tmp_path):
     bundled = (harness.BUNDLED / "codex.yaml").read_text()
     stray = (
         "options: [a]\nreports: tokens\nasks_everything: 1\nalways_deny: x\nsettles_itself: {}\n"
+        "tool_name: 1\n"
     )
     write(tmp_path, "harnesses/codex.yaml", bundled + stray)
     loaded = harness.load(tmp_path / "harnesses")

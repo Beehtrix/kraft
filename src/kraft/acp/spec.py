@@ -46,6 +46,7 @@ class LaunchSpec(BaseModel):
     asks_config: dict[str, str] = {}  # `asks_everything.config`: option id -> value
     asks_mode: str | None = None  # `asks_everything.mode`
     tool_names: dict[str, list[str]] = {}  # the entry's ACP name/kind -> Kraft tool names
+    tool_name: dict[str, str] | None = None  # the entry's `tool_name` source, if any
     always_deny: list[str] = []
     deny_tools: list[str] = []  # the task's own deny list: only to name the limit in a stop
     settles_itself: list[str] = []

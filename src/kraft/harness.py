@@ -32,7 +32,7 @@ from pydantic import (
 )
 
 from kraft.acp import entry as acp_entry
-from kraft.acp.entry import AcpEntry, AsksEverythingInput, OptionInput
+from kraft.acp.entry import AcpEntry, AsksEverythingInput, OptionInput, ToolNameInput
 from kraft.paths import default_harnesses_dir
 from kraft.policy import DEFAULT_SENTINEL, SandboxCredential, host_pattern
 from kraft.takeover_lookup import LOOKUPS
@@ -445,7 +445,7 @@ class Harness:
                 raise HarnessError(
                     f"{where}: {key!r} is not available on kind 'acp': an ACP agent tells "
                     "Kraft what it can do at initialize; an entry declares only command, "
-                    "reports, asks_everything, tool_names, always_deny, settles_itself, "
+                    "reports, asks_everything, tool_names, tool_name, always_deny, settles_itself, "
                     "options, interactive, launch_env, network, proxy_aware, credentials and "
                     "min_version"
                 )
@@ -460,6 +460,7 @@ class Harness:
             acp.always_deny,
             acp.settles_itself,
             acp.options,
+            acp.tool_name,
             where=where,
         )
         requires = _check_shared(parsed, where)
@@ -672,6 +673,7 @@ class HarnessInput(BaseModel):
     always_deny: object = None
     settles_itself: object = None
     options: object = None
+    tool_name: object = None
     interactive: InteractiveInput | None = None
 
 
@@ -685,6 +687,7 @@ class AcpOnlyInput(BaseModel):
     always_deny: list[StrictStr] = []
     settles_itself: list[StrictStr] = []
     options: dict[StrictStr, OptionInput] = {}
+    tool_name: ToolNameInput | None = None
 
 
 _VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
@@ -754,6 +757,8 @@ def _shape_problem(exc: ValidationError) -> str:
             return "'asks_everything' takes exactly one of env, config or mode"
         case ("reports" | "always_deny" | "settles_itself" as key, *_):
             return f"{key!r} must be a list of strings"
+        case ("tool_name", *_):
+            return "'tool_name' takes exactly one of meta or title_before, a non-empty string"
         case ("options", *_):
             return "'options' maps model or effort to {config: <the agent's option id>}"
     return "expected a top-level mapping"

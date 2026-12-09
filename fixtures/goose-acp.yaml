@@ -1,7 +1,7 @@
 # Goose over ACP (`goose acp`, 1.62.0 from Homebrew's `block-goose-cli`).
 # Copy to $KRAFT_HOME/config/harnesses/goose-acp.yaml. Kraft never installs goose: it must be on the
 # PATH Kraft's workers get.
-# Measured by `kraft admin acp-probe` over goose 1.62.0 on 7 December 2026, with a turn
+# Measured by `kraft admin acp-probe` over goose 1.62.0 on 7 and 9 December 2026, with a turn
 # (docs: reference/harnesses/acp-measured#goose).
 id: goose-acp
 kind: acp
@@ -23,12 +23,23 @@ options:
 # Measured: `usage_update.cost` is the session's running cost, and it carries on across a resume.
 # The prompt's `usage` is the last request's context, not the turn's spend, so no `tokens`.
 reports: [cost]
-# No `asks_everything`, although goose can ask. Measured: its `mode` config option `approve` made
-# it send `session/request_permission` before each of 5 calls. But a tool call has no `name` and
-# no `kind` Kraft can map (none on the call, `other` on the ask): goose names the tool only in
-# `_meta.goose.toolCall.toolName` and the title (`shell · cat notes.txt`). With the switch on, a
-# deny list would launch and then let every call through. So a task with a tool policy refuses to
-# launch on this entry, and `acp-probe` reports each call as unmapped.
+# Measured: the `mode` config option `approve` makes goose send `session/request_permission`
+# before each call. A call has no `name`, and its `kind` is `other` on every call. goose's title
+# is the tool's name, " · ", then its arguments (`shell · cat notes.txt`), on the call and on its
+# ask; a call with no arguments is titled with the bare name (`tree`). `_meta.goose.toolCall.toolName` names it too, but a `delegate` sub-agent's ask carries no
+# `_meta`, so the title is the source. Under a deny list of [Bash] on goose 1.62.0, 9 December
+# 2026, the shell call was rejected and never ran, the write after it ran, and a sub-agent's
+# shell call was rejected too, and under [Glob] a bare `tree` was. A deny list holds only for the
+# tools mapped here: `delegate`, `analyze` and an extension's tools name no Kraft tool, so a deny
+# list lets them through and an allowlist rejects them. goose reads and searches with `shell` (`cat`, `rg`), so a
+# limit on Read or Grep alone holds nothing those can't do.
+asks_everything: { config: { mode: approve } }
+tool_name: { title_before: " · " }
+tool_names:
+  shell: [Bash]
+  write: [Write]
+  edit: [Edit]
+  tree: [Glob]
 # `kraft item takeover`: the ACP session id is goose's own (`20261207_10`), so a person continues it
 # with their own `goose session --resume --session-id ID`, in the item's worktree. Measured on goose
 # 1.62.0, 7 December 2026: the CLI showed the ACP turns' history, the person's turn landed in that

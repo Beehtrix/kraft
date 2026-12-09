@@ -16,14 +16,15 @@ from kraft.addons import harnesses
 TOOLS = {"read": "Read", "edit": "Write", "execute": "Bash"}
 
 
-def entry(*, asks=True, reports=("tokens", "cost"), settles=()):
+def entry(*, asks=True, reports=("tokens", "cost"), settles=(), names=TOOLS, source=None):
     body = {
         "id": "x",
         "kind": "acp",
         "command": ["x"],
         "reports": list(reports),
-        "tool_names": TOOLS,
+        "tool_names": names,
         "settles_itself": list(settles),
+        **({"tool_name": source} if source else {}),
     }
     if asks:
         body["asks_everything"] = {"mode": "default"}
@@ -31,8 +32,8 @@ def entry(*, asks=True, reports=("tokens", "cost"), settles=()):
 
 
 def session(calls, *, asked=(), tokens=True, cost=True, stop="end_turn"):
-    """The log lines of one session: `calls` is [(id, name, kind, status)]; `asked` the ids that
-    sent session/request_permission."""
+    """The log lines of one session: `calls` is [(id, name, kind, status, {more fields}?)];
+    `asked` the ids that sent session/request_permission."""
 
     def from_agent(msg):
         return log.message("from_agent", {"jsonrpc": "2.0", **msg})
@@ -41,8 +42,9 @@ def session(calls, *, asked=(), tokens=True, cost=True, stop="end_turn"):
         log.event("starting", agent=["x"]),
         from_agent({"id": 1, "result": {"agentInfo": {"name": "bridge", "version": "1.2.3"}}}),
     ]
-    for cid, name, kind, status in calls:
+    for cid, name, kind, status, *more in calls:
         update = {"sessionUpdate": "tool_call", "toolCallId": cid, "kind": kind, "status": status}
+        update.update(*more)
         out.append(
             from_agent(
                 {
@@ -127,6 +129,50 @@ def test_the_probe_judges_each_call_by_what_the_entry_declares(asked, settles, m
         mismatch is not None,
     )
     assert (note is None) or any(note in n for n in got.notes)
+
+
+@pytest.mark.parametrize(
+    ("source", "calls"),
+    [
+        (
+            {"title_before": ": "},
+            [("c1", None, "read", "completed", {"title": "read_files: probe-notes.txt"})],
+        ),
+        (
+            {"meta": "goose.toolCall.toolName"},
+            [
+                (
+                    "c1",
+                    None,
+                    "read",
+                    "completed",
+                    {"_meta": {"goose": {"toolCall": {"toolName": "read_files"}}}},
+                )
+            ],
+        ),
+        (
+            {"meta": "goose.toolCall.toolName"},
+            [
+                (
+                    "c1",
+                    None,
+                    "read",
+                    "pending",
+                    {"_meta": {"goose": {"toolCall": {"toolName": "read_files"}}}},
+                ),
+                ("c1", None, "read", "completed", {"_meta": {"toolNotification": {"type": "x"}}}),
+            ],
+        ),
+    ],
+    ids=["title-before", "meta", "a-later-meta-keeps-the-name"],
+)
+def test_the_probe_names_a_call_from_the_entrys_source(source, calls):
+    got = conformance.analyze(
+        session(calls, asked={"c1"}),
+        entry(names={"read_files": "Read", "read": "Glob"}, source=source),
+    )
+    # keyed on the sourced name; a name from the agent's text keeps its kind's names too
+    assert [(c.key, c.kraft) for c in got.calls] == [("read_files", ("Read", "Glob"))]
 
 
 def test_the_report_lists_every_tool_that_ran_unasked():

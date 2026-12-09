@@ -98,7 +98,7 @@ def analyze(lines: Iterable[str], h, *, exit_code: int = 0) -> Report:
 
     calls = []
     for cid, info in seen.items():
-        tool = tools.resolve(info, tool_names)
+        tool = tools.resolve(info, tool_names, entry.tool_name if entry else None)
         calls.append(Call(cid, tool.key, tool.names, cid in asked, info.get("status")))
 
     used = usage.READERS["acp"].stream(lines, {})
@@ -172,9 +172,7 @@ def _merge(seen: dict[str, dict], call: dict) -> None:
     if not isinstance(cid, str):
         return
     known = seen.setdefault(cid, {"toolCallId": cid})
-    for key in ("name", "kind", "title", "status"):
-        if call.get(key):
-            known[key] = call[key]
+    tools.merge(known, call, ("name", "kind", "title", "status", "_meta"))
 
 
 NOTES = "kraft conformance probe\n"

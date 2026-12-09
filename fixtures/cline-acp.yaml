@@ -1,7 +1,7 @@
 # Cline over ACP (`cline --acp`, 3.0.76 from npm's `cline`).
 # Copy to $KRAFT_HOME/config/harnesses/cline-acp.yaml. Kraft never installs cline: it must be on the
 # PATH Kraft's workers get.
-# Measured by `kraft admin acp-probe` over cline 3.0.76 on 7 December 2026, with a turn
+# Measured by `kraft admin acp-probe` over cline 3.0.76 on 7 and 9 December 2026, with a turn
 # (docs: reference/harnesses/acp-measured#cline).
 id: cline-acp
 kind: acp
@@ -23,10 +23,18 @@ reports: []
 # `session/request_permission` before each top-level call. A sub-agent's calls run unasked once
 # `spawn_agent` (kind `think`) or `ux_verifier` (kind `other`) is allowed, and `other` names no
 # Kraft tool, so a deny list couldn't stop it. Any tool policy therefore refuses at launch.
-# Measured: calls carry no `name`, only a `kind`; the title starts with Cline's tool name.
-# read_files is `read`, search_codebase `search`, editor `edit` (it writes and edits),
+# Measured: calls carry no `name`; the title starts with Cline's tool name and ": ", on the
+# `tool_call` and on the ask. Each name is mapped, and each kind too, for a tool a newer Cline
+# adds: read_files is `read`, search_codebase `search`, editor `edit` (it writes and edits),
 # run_commands `execute`, fetch_web_content `fetch` and spawn_agent `think`.
+tool_name: { title_before: ": " }
 tool_names:
+  read_files: [Read]
+  search_codebase: [Grep, Glob]
+  editor: [Write, Edit]
+  run_commands: [Bash]
+  fetch_web_content: [WebFetch]
+  spawn_agent: [Agent]
   read: [Read]
   search: [Grep, Glob]
   edit: [Write, Edit]

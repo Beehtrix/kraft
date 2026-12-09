@@ -145,6 +145,7 @@ def spec_for(
         asks_config=dict(asks.config) if asks else {},
         asks_mode=asks.mode if asks else None,
         tool_names={k: list(v) for k, v in h.tool_names.items()},
+        tool_name=dict(entry.tool_name) if entry.tool_name else None,
         always_deny=list(entry.always_deny),
         deny_tools=list(deny_tools),
         settles_itself=list(entry.settles_itself),
