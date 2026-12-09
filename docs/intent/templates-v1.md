@@ -970,9 +970,12 @@ origin: src/kraft/worker/reattach.py §_exit_from_file
 
 WHEN a node skip returns, the system SHALL have moved the item's cursor to the node after the skipped
 one, so that a pause, cancel or restart before the next walk runs does not rerun the skipped node. The
-chain's last node has no next node: its skip leaves the cursor, and a resume then stops the item for a
-person.
-enforced-by: tests/api/test_skip.py::test_a_node_skip_moves_the_cursor_before_its_walk_runs[paused], tests/api/test_skip.py::test_a_node_skip_moves_the_cursor_before_its_walk_runs[restarted]
+chain's last node has no next node: its skip leaves the cursor there, and a walk from the cursor (a
+person's resume, a crash resume) SHALL count that node passed rather than run it again. A walk past it
+that stops first (a set-up failure, a blocked bead, the door's rebase conflict) SHALL stop on that node
+without entering it, so the skip still stands. Any other node the cursor stands on, a skip of it older
+than the cursor's move notwithstanding, is run.
+enforced-by: tests/api/test_skip.py::test_a_node_skip_moves_the_cursor_before_its_walk_runs[paused], tests/api/test_skip.py::test_a_node_skip_moves_the_cursor_before_its_walk_runs[restarted], tests/executor/test_resuming.py::test_a_skipped_last_node_is_not_walked_again[the-last-node-crash-resume], tests/executor/test_resuming.py::test_a_skipped_last_node_is_not_walked_again[the-last-node-walk-from-the-cursor], tests/executor/test_resuming.py::test_a_skipped_last_node_is_not_walked_again[a-node-the-cursor-came-back-to-crash-resume], tests/executor/test_resuming.py::test_a_skipped_last_node_is_not_walked_again[a-node-the-cursor-came-back-to-walk-from-the-cursor], tests/executor/test_resuming.py::test_a_walk_past_a_skipped_last_node_stops_without_entering_it[setup-fails], tests/executor/test_resuming.py::test_a_walk_past_a_skipped_last_node_stops_without_entering_it[bead-blocked], tests/executor/test_resuming.py::test_a_walk_past_a_skipped_last_node_stops_without_entering_it[rebase-conflict], tests/store/test_chain_gates.py::test_passed_by_skip_is_a_skip_newer_than_entering_in_the_fork[never-reached], tests/store/test_chain_gates.py::test_passed_by_skip_is_a_skip_newer_than_entering_in_the_fork[entered], tests/store/test_chain_gates.py::test_passed_by_skip_is_a_skip_newer_than_entering_in_the_fork[skipped-after-entering], tests/store/test_chain_gates.py::test_passed_by_skip_is_a_skip_newer_than_entering_in_the_fork[skipped-unentered], tests/store/test_chain_gates.py::test_passed_by_skip_is_a_skip_newer_than_entering_in_the_fork[entered-again], tests/store/test_chain_gates.py::test_passed_by_skip_is_a_skip_newer_than_entering_in_the_fork[a-fork-after-the-skip], tests/store/test_chain_gates.py::test_passed_by_skip_is_a_skip_newer_than_entering_in_the_fork[another-node-entered]
 origin: src/kraft/store/chain.py §skip_node
 
 ## REQ a-node-skip-walks-on-once-its-stopped-sessions-have-left

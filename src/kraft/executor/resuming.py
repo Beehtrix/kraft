@@ -58,6 +58,10 @@ async def reconcile_current_node(
     )
     if stopped is not None and tuple(stopped) == ("needs_human", StopKind.CHECKOUT):
         return "needs_human"
+    # Its sessions are the ones a skip cut short, never its outcome: walked from the cursor, which
+    # stands past it (`skip_node`) or, on the last node, counts it passed (`walk.run_once`).
+    if db.read(lambda c: store.passed_by_skip(c, work_item_id, node_id)):
+        return None
     # Ahead of every shape: a node that can remediate itself would otherwise
     # be walked again, and walking a dropped merge asks the forge to merge.
     row = db.read(

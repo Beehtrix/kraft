@@ -180,6 +180,46 @@ async def test_skip_node_marks_active_and_appends_event(database):
     ]
 
 
+@pytest.mark.parametrize(
+    ("steps", "passed"),
+    [
+        ([], False),
+        (["enter"], False),
+        (["enter", "skip"], True),
+        (["skip"], True),
+        (["enter", "skip", "enter"], False),
+        (["enter", "skip", "fork"], False),
+        (["enter", "skip", "enter-other"], True),
+    ],
+    ids=[
+        "never-reached",
+        "entered",
+        "skipped-after-entering",
+        "skipped-unentered",
+        "entered-again",
+        "a-fork-after-the-skip",
+        "another-node-entered",
+    ],
+)
+async def test_passed_by_skip_is_a_skip_newer_than_entering_in_the_fork(
+    item_on, database, steps, passed
+):
+    it = await item_on(
+        "- {id: a, kind: exec, tasks: [{id: run, kind: subprocess, command: 'true'}]}\n"
+        "- {id: b, kind: exec, tasks: [{id: run, kind: subprocess, command: 'true'}]}\n",
+        "a",
+    )
+    act = {
+        "enter": lambda c: store.enter_node(c, it.id, "b"),
+        "enter-other": lambda c: store.enter_node(c, it.id, "a"),
+        "skip": lambda c: store.skip_node(c, it.id, "b", None, None),
+        "fork": lambda c: store.fork_run(c, it.id, None, by_person=True),
+    }
+    for step in steps:
+        await database.write(act[step])
+    assert database.read(lambda c: store.passed_by_skip(c, it.id, "b")) is passed
+
+
 async def test_skip_node_records_the_gate_it_bypassed(database):
     await mk_item(database)
     await database.write(lambda c: store.skip_node(c, "w1", "env_setup", "spec_approval", None))

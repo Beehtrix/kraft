@@ -595,6 +595,18 @@ def skipped_nodes(conn: sqlite3.Connection, work_item_id: str) -> dict[str, str]
     return dict(rows)
 
 
+def passed_by_skip(conn: sqlite3.Connection, work_item_id: str, node_id: str) -> bool:
+    """Whether a skip passed `node_id` since the walk last entered it, in the current run fork:
+    `node_skipped` is the newer of that node's `node_started` and `node_skipped`."""
+    row = conn.execute(
+        "SELECT type FROM events WHERE work_item_id = ? AND node_id = ? AND type IN (?, ?) "
+        "AND seq > (SELECT COALESCE(MAX(after_seq), 0) FROM run_forks WHERE work_item_id = ?) "
+        "ORDER BY seq DESC LIMIT 1",
+        (work_item_id, node_id, ChainEvent.NODE_STARTED, ChainEvent.NODE_SKIPPED, work_item_id),
+    ).fetchone()
+    return row is not None and row[0] == ChainEvent.NODE_SKIPPED
+
+
 def materialized_chain_of(row):
     """`row["materialized_chain"]` as the model that wrote it, or None.
 

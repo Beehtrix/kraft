@@ -4060,6 +4060,13 @@ async def run_once(
     nodes = chain_of(row).chain.nodes
     if start_index is None:
         start_index, cursor_step = _cursor(row, nodes)
+        # A skip of the last node has no next node to stand the cursor on (`skip_node`): a walk
+        # from the cursor counts it passed. Only the last: a rejection's re-run or a held restart
+        # stands the cursor on a node, with no `node_started`, that must run.
+        if start_index == len(nodes) - 1 and db.read(
+            lambda c: store.passed_by_skip(c, work_item_id, nodes[-1].id)
+        ):
+            start_index, cursor_step = len(nodes), 0
         start_step = cursor_step if start_step is None else start_step
     elif start_step is None:
         start_step = 0
@@ -4067,7 +4074,11 @@ async def run_once(
     # rejection's re-run, whichever door started it (a person's reject, a gate
     # reviewer's verdict, a held re-run's resume): its note is for that node.
     rejected = db.read(lambda c: store.last_rejection(c, work_item_id)) if carried else None
-    if rejected is not None and rejected.get("node") == nodes[start_index].id:
+    if (
+        rejected is not None
+        and start_index < len(nodes)
+        and rejected.get("node") == nodes[start_index].id
+    ):
         carried.node = rejected["node"]
     # Record the chain as loaded before touching the filesystem: this is
     # bookkeeping about the item, not about the worktree, and a work item
@@ -4126,7 +4137,7 @@ async def run_once(
         if blocked_by:
             await db.write(
                 lambda c: store.mark_blocked_by_dependency(
-                    c, work_item_id, nodes[start_index].id, blocked_by
+                    c, work_item_id, nodes[min(start_index, len(nodes) - 1)].id, blocked_by
                 )
             )
             return "paused"
@@ -4196,7 +4207,9 @@ async def run_once(
             else None
         )
     except (RuntimeError, _config.ConfigError) as exc:
-        failing_node = nodes[start_index].id
+        # Past the end (a skip passed the last node): stopped on the last, never entered, or
+        # its `node_started` would undo the skip (`store.passed_by_skip`).
+        failing_node = nodes[min(start_index, len(nodes) - 1)].id
         reason = str(exc)
         kind = StopKind.CONFIG if isinstance(exc, _config.ConfigError) else StopKind.INFRA
         # A token stop (a base fetch the account's token could not authenticate) names it.
@@ -4204,7 +4217,10 @@ async def run_once(
             reason, {"reason": getattr(exc, "reason", None)}
         )
         facts = {"cause": cause, "account": exc.account, "source": exc.source} if cause else None
-        await node_runs.entered(db, inplace.item_folder(run_dirs, row), work_item_id, failing_node)
+        if start_index < len(nodes):
+            await node_runs.entered(
+                db, inplace.item_folder(run_dirs, row), work_item_id, failing_node
+            )
         await db.write(
             lambda c: store.mark_needs_human(
                 c, work_item_id, failing_node, reason, kind=kind, facts=facts
@@ -4240,7 +4256,8 @@ async def run_once(
             run_dirs,
             work_item_id,
             nodes,
-            i,
+            # Past the end: the last node's handler, as when the cursor stood on it.
+            min(i, len(nodes) - 1),
             row,
             worktree,
             conflict,
