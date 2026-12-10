@@ -86,12 +86,26 @@ def test_schedule_ops_rewrite_schedules_in_place(client, connected):
             "repo": connected,
             "chain": "default",
             "title": "Weekly sweep",
-            "description": "",
         }
     ]
     assert [s["index"] for s in body["resolved"]["schedules"]] == [0]
     assert ops(client, {"op": "remove_schedule", "index": 4}).status_code == 422
     assert ops(client, {"op": "set_schedule", "index": 0, "patch": {"x": 1}}).status_code == 422
+
+
+def test_a_description_is_kept_only_while_it_has_text(client, connected):
+    """A schedule with no description is written without the key, and setting
+    one to `""` removes it again; the resolved view still reports a string."""
+    resolved(client, schedule(connected))
+    assert "description" not in written(client, "intake.yaml")["schedules"][0]
+    body = resolved(
+        client, {"op": "set_schedule", "index": 0, "patch": {"description": "Nightly sweep"}}
+    )
+    assert written(client, "intake.yaml")["schedules"][0]["description"] == "Nightly sweep"
+    assert body["resolved"]["schedules"][0]["description"] == "Nightly sweep"
+    body = resolved(client, {"op": "set_schedule", "index": 0, "patch": {"description": ""}})
+    assert "description" not in written(client, "intake.yaml")["schedules"][0]
+    assert body["resolved"]["schedules"][0]["description"] == ""
 
 
 @pytest.mark.parametrize(

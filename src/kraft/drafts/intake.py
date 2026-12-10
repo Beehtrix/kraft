@@ -23,6 +23,19 @@ INTAKE_FIELDS = ("enabled", "interval_s", "priority_ceiling", "repos")
 SCHEDULE_FIELDS = ("cron", "repo", "chain", "title", "description")
 
 
+def _description(entry: dict, value) -> None:
+    """`description` is optional: an empty or missing one is no key at all.
+
+    As `extending.py` does for an override, a field set to `None` or `""` is
+    removed rather than written, so `intake.yaml` only carries a line someone
+    typed.
+    """
+    if value in (None, ""):
+        entry.pop("description", None)
+    else:
+        entry["description"] = value
+
+
 def working(st, key, files, *, exists):
     return config.ConfigDraft(st, key, files, exists=exists, names=FILES)
 
@@ -56,9 +69,9 @@ def _schedule(d, index: int) -> dict:
 
 
 def add_schedule(d, cron: str, repo: str, chain: str, title: str, description: str = "") -> None:
-    _triggers(d).append(
-        {"cron": cron, "repo": repo, "chain": chain, "title": title, "description": description}
-    )
+    entry = {"cron": cron, "repo": repo, "chain": chain, "title": title}
+    _description(entry, description)
+    _triggers(d).append(entry)
 
 
 def set_schedule(d, index: int, patch: dict) -> None:
@@ -67,6 +80,8 @@ def set_schedule(d, index: int, patch: dict) -> None:
     entry = _schedule(d, index)
     d.file(INTAKE)
     entry.update(patch)
+    if "description" in patch:
+        _description(entry, patch["description"])
 
 
 def remove_schedule(d, index: int) -> None:
@@ -183,11 +198,15 @@ def resolve(st, key, raw, files, published) -> dict:
 
     chains = set(getattr(getattr(st, "library", None), "chain_ids", ()) or ())
     raw_schedules = data.get("schedules")
-    schedules = [
-        {"index": i, **{f: t.get(f) for f in SCHEDULE_FIELDS}}
-        for i, t in enumerate(raw_schedules if isinstance(raw_schedules, list) else ())
-        if isinstance(t, dict)
-    ]
+    schedules = []
+    for i, t in enumerate(raw_schedules if isinstance(raw_schedules, list) else ()):
+        if not isinstance(t, dict):
+            continue
+        entry = {"index": i, **{f: t.get(f) for f in SCHEDULE_FIELDS}}
+        # Both Settings screens type the description as a string, so a schedule
+        # with no key still resolves to `""`.
+        entry["description"] = t.get("description") or ""
+        schedules.append(entry)
     for s in schedules:
         out["problems"] += _schedule_problems(st, s["index"], s, chains, scoped)
     out["resolved"] = {
