@@ -509,6 +509,23 @@ class Policy:
         return with_cap_override(self.loops.get(key, self.default), override)
 
 
+#: `loc` parts pydantic adds for a union arm or a validator, never a key of
+#: the authored file: `float`, `int`, `function-after[...]`, `union[...]`.
+#: A union field's error location carried all of these into the message (#1692).
+_LOC_NOISE = re.compile(
+    r"^(?:function-(?:after|before|wrap)\[.*\]|union\[.*\]|(?:int|float|str|bool)(?:-[\w-]+)?)$"
+)
+
+
+def authored_loc(loc: Iterable[object]) -> tuple[object, ...]:
+    """`loc` without the parts pydantic adds for a union arm or a validator."""
+    return tuple(
+        part
+        for part in loc
+        if isinstance(part, str) and part != "args" and not _LOC_NOISE.match(part)
+    )
+
+
 def _field_error(name: str, exc: ValidationError) -> PolicyError:
     """The message names the offending key, as the hand-rolled checks did."""
     err = exc.errors()[0]
@@ -516,7 +533,7 @@ def _field_error(name: str, exc: ValidationError) -> PolicyError:
         return PolicyError(
             f"{name}: unknown severity {err['input']!r}; expected one of {SEVERITIES}"
         )
-    key = ".".join(str(p) for p in err["loc"] if p != "args")
+    key = ".".join(str(p) for p in authored_loc(err["loc"]))
     if err["type"] == "extra_forbidden" and len(err["loc"]) == 1:
         known = sorted(PolicyInput.model_fields)
         return PolicyError(f"{name}: unknown key {key!r}; expected one of {known}")

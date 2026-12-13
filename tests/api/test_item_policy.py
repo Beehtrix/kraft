@@ -92,6 +92,9 @@ _REFUSALS = [
         {"paths": {_CI: {"wait_timeout_minutes": 30}}},
         f"policy.paths.{_CI}.wait_timeout_minutes",
     ),
+    # #1692: a union field put pydantic's own parts in the location.
+    ({"budget_usd": "x"}, "policy.budget_usd"),
+    ({"budget_usd": 0}, "policy.budget_usd"),
 ]
 _REFUSAL_IDS = [
     "attempts-over-maximum",
@@ -99,6 +102,8 @@ _REFUSAL_IDS = [
     "structural",
     "unknown-path",
     "retired-wait-timeout",
+    "budget-not-a-number",
+    "budget-not-positive",
 ]
 
 

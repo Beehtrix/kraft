@@ -62,6 +62,7 @@ from kraft.policy import (
     TaskPolicyOverride,
     TemplatePolicyOverride,
     WorkItemPolicy,
+    authored_loc,
     deprecated,
 )
 from kraft.templates.environment import (
@@ -2823,9 +2824,14 @@ class MaterializedChain:
                 item = WorkItemPolicy.model_validate(raw)
             except ValidationError as exc:
                 error = exc.errors()[0]
-                where = ".".join(["policy", *(str(p) for p in error["loc"])])
+                where = ".".join(["policy", *(str(p) for p in authored_loc(error["loc"]))])
+                message = error["msg"]
+                if where == "policy.budget_usd":
+                    # The union (`PositiveUsd | "none"`) reports the validator
+                    # arm instead of what an operator can write (#1692).
+                    message = "must be a positive number, or `none`"
                 raise PolicyError(
-                    f"{where}: {error['msg']} (a work item's policy override sets policy "
+                    f"{where}: {message} (a work item's policy override sets policy "
                     "fields only; it cannot change the chain's structure)",
                     field=where,
                 ) from exc
