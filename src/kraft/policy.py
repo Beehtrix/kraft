@@ -509,6 +509,31 @@ class Policy:
         return with_cap_override(self.loops.get(key, self.default), override)
 
 
+#: Type names a pydantic union branch appends to `loc`, and the machinery
+#: prefixes it puts before them. Neither names a key in the authored file.
+_UNION_BRANCH_TYPES = frozenset({"float", "int", "str", "bool", "decimal", "list", "dict", "none"})
+_UNION_MACHINERY_PREFIXES = ("function-", "union[", "literal[", "self_instance")
+
+
+def policy_key_path(loc) -> list[str]:
+    """The key path a pydantic error's `loc` names, without its union branches.
+
+    A union field reports one error per branch, and each `loc` carries the
+    branch's validator chain and type (`budget_usd`, `function-after[...]`,
+    `float`). Those parts are not keys in the authored file, so a message built
+    from the whole `loc` names a field that does not exist.
+    """
+    keys: list[str] = []
+    for part in loc:
+        text = str(part)
+        if text.startswith(_UNION_MACHINERY_PREFIXES):
+            break
+        keys.append(text)
+    while keys and keys[-1] in _UNION_BRANCH_TYPES:
+        keys.pop()
+    return keys
+
+
 def _field_error(name: str, exc: ValidationError) -> PolicyError:
     """The message names the offending key, as the hand-rolled checks did."""
     err = exc.errors()[0]
@@ -516,7 +541,7 @@ def _field_error(name: str, exc: ValidationError) -> PolicyError:
         return PolicyError(
             f"{name}: unknown severity {err['input']!r}; expected one of {SEVERITIES}"
         )
-    key = ".".join(str(p) for p in err["loc"] if p != "args")
+    key = ".".join(p for p in policy_key_path(err["loc"]) if p != "args")
     if err["type"] == "extra_forbidden" and len(err["loc"]) == 1:
         known = sorted(PolicyInput.model_fields)
         return PolicyError(f"{name}: unknown key {key!r}; expected one of {known}")

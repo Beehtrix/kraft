@@ -796,3 +796,31 @@ def test_the_docsite_policy_example_leaves_allowed_tools_unset(tmp_path):
     path.write_text(block)
     instance = policy.PolicyInput.from_yaml(path).instance_policy()
     assert instance.allowed_tools is None and instance.maxima.allowed_tools is None
+
+
+def test_a_union_field_names_only_its_key_in_the_error():
+    """pydantic appends its union branch to `loc`; that is not a key in the file."""
+    from pydantic import ValidationError
+
+    from kraft.policy import _field_error
+    from kraft.templates.models import WorkItemPolicy
+
+    with pytest.raises(ValidationError) as caught:
+        WorkItemPolicy.model_validate({"budget_usd": "x"})
+
+    message = str(_field_error("policy.yaml", caught.value))
+
+    assert message.startswith("policy.yaml: 'budget_usd': "), message
+    assert "function-after" not in message and "float" not in message, message
+
+
+def test_policy_key_path_drops_a_union_branch_and_its_type():
+    from kraft.policy import policy_key_path
+
+    assert policy_key_path(("maxima", "work_item", "budget_usd", "float")) == [
+        "maxima",
+        "work_item",
+        "budget_usd",
+    ]
+    assert policy_key_path(("budget_usd", "function-after[...]", "int")) == ["budget_usd"]
+    assert policy_key_path(("maxima", "work_item")) == ["maxima", "work_item"]

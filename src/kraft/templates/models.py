@@ -63,6 +63,7 @@ from kraft.policy import (
     TemplatePolicyOverride,
     WorkItemPolicy,
     deprecated,
+    policy_key_path,
 )
 from kraft.templates.environment import (
     FallbackEntry,
@@ -2823,7 +2824,7 @@ class MaterializedChain:
                 item = WorkItemPolicy.model_validate(raw)
             except ValidationError as exc:
                 error = exc.errors()[0]
-                where = ".".join(["policy", *(str(p) for p in error["loc"])])
+                where = ".".join(["policy", *policy_key_path(error["loc"])])
                 raise PolicyError(
                     f"{where}: {error['msg']} (a work item's policy override sets policy "
                     "fields only; it cannot change the chain's structure)",
