@@ -95,6 +95,9 @@ _REFUSALS = [
     # #1692: a union field put pydantic's own parts in the location.
     ({"budget_usd": "x"}, "policy.budget_usd"),
     ({"budget_usd": 0}, "policy.budget_usd"),
+    # #1692: list indices stay in the authored location.
+    ({"allowed_tools": ["git", 3]}, "policy.allowed_tools.1"),
+    ({"allowed_harnesses": ["claude", 3]}, "policy.allowed_harnesses.1"),
 ]
 _REFUSAL_IDS = [
     "attempts-over-maximum",
@@ -104,7 +107,26 @@ _REFUSAL_IDS = [
     "retired-wait-timeout",
     "budget-not-a-number",
     "budget-not-positive",
+    "allowed-tools-index",
+    "allowed-harnesses-index",
 ]
+
+
+@pytest.mark.parametrize("door", ["intake", "patch"])
+@pytest.mark.parametrize(
+    "override",
+    [{"budget_usd": "x"}, {"budget_usd": 0}],
+    ids=["budget-not-a-number", "budget-not-positive"],
+)
+def test_budget_refusal_keeps_the_positive_number_wording(bounded, repo, door, override):
+    if door == "intake":
+        refused = _file(bounded, repo, policy=override)
+    else:
+        wid = _file(bounded, repo, policy={"max_attempts": 2}).json()["id"]
+        refused = bounded.patch(f"/api/work-items/{wid}", json={"policy": override})
+
+    assert refused.status_code == 422, refused.text
+    assert "must be a positive number, or `none`" in refused.json()["detail"]
 
 
 @pytest.mark.parametrize(("override", "field"), _REFUSALS, ids=_REFUSAL_IDS)

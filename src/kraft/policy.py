@@ -518,11 +518,17 @@ _LOC_NOISE = re.compile(
 
 
 def authored_loc(loc: Iterable[object]) -> tuple[object, ...]:
-    """`loc` without the parts pydantic adds for a union arm or a validator."""
+    """`loc` without the parts pydantic adds for a union arm or a validator,
+    keeping list indices so an error inside a list still names its position."""
     return tuple(
         part
         for part in loc
-        if isinstance(part, str) and part != "args" and not _LOC_NOISE.match(part)
+        if (
+            isinstance(part, str)
+            and part != "args"
+            and not _LOC_NOISE.match(part)
+        )
+        or (isinstance(part, int) and not isinstance(part, bool))
     )
 
 
