@@ -523,11 +523,7 @@ def authored_loc(loc: Iterable[object]) -> tuple[object, ...]:
     return tuple(
         part
         for part in loc
-        if (
-            isinstance(part, str)
-            and part != "args"
-            and not _LOC_NOISE.match(part)
-        )
+        if (isinstance(part, str) and part != "args" and not _LOC_NOISE.match(part))
         or (isinstance(part, int) and not isinstance(part, bool))
     )
 
