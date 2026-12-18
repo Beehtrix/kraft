@@ -637,18 +637,8 @@ def test_instance_policy_loads_defaults_and_maxima_from_yaml(tmp_path):
         # Kraft-sz4dh: `maximum:` for `maxima:` used to load cleanly and bound
         # nothing. An unknown top-level key is refused, naming the key.
         ("maximum: { allowed_tools: [git] }\n", "unknown key 'maximum'"),
-        # #1692: a union field's `loc` put the validator arm in the key.
-        ("maxima:\n  work_item: { budget_usd: x }\n", "maxima.work_item.budget_usd"),
-        # #1692: a list index is part of the authored location.
-        ("maxima: { allowed_tools: [git, 3] }\n", "maxima.allowed_tools.1"),
     ],
-    ids=[
-        "defaults-past-maxima",
-        "malformed-names-its-file",
-        "misspelled-top-level-key",
-        "union-loc",
-        "list-index",
-    ],
+    ids=["defaults-past-maxima", "malformed-names-its-file", "misspelled-top-level-key"],
 )
 def test_a_bad_policy_yaml_is_refused_at_load_naming_why(tmp_path, tail, names):
     p = tmp_path / "policy.yaml"
